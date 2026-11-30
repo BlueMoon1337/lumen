@@ -6,7 +6,7 @@ import { countdownFade, songCrossfade } from '../countdowns';
 import { canShowInFinder, FINDER_LABEL, missingEntries, offerReconnect, showInFinder, useIsMissing } from '../finder';
 import { loadMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
-import { AUDIO_LIBRARY, mimeFromName, useStore } from '../store';
+import { AUDIO_LIBRARY, mimeFromName, upcomingAudio, useStore } from '../store';
 import type { MediaItem, MediaPlaylist } from '../types';
 import { formatDuration } from '../util';
 import { NamePopup, openContextMenu, openPopupAtMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
@@ -472,11 +472,81 @@ function AudioRow({ m }: { m: MediaItem }) {
   );
 }
 
+/** A track in Up Next: its place in the queue, name and length; click to play it now. */
+function QueueTrack({ m, index, from }: { m: MediaItem; index: number; from: string }) {
+  const seconds = useDuration(m.id);
+  return (
+    <li className="audio-row track queue-track" onClick={() => st().playAudio(m.id, from)} title="Click to play it now">
+      <span className="track-number">{index + 1}</span>
+      <span className="list-label">{m.name}</span>
+      <span className="track-length">{length(seconds)}</span>
+    </li>
+  );
+}
+
+/**
+ * Up Next: while a playlist (or the shuffled Audio Library) plays, the track playing and the ones
+ * that follow, in the order they'll play, shuffled or not.
+ */
+function UpNext() {
+  const audioId = useStore((s) => s.live.audioId);
+  const from = useStore((s) => s.live.audioFrom);
+  const looping = useStore((s) => s.live.audioLoop);
+  const upcoming = useStore(useShallow((s) => upcomingAudio(s)));
+  const media = useStore((s) => s.media);
+  const playlist = useStore((s) => s.audioPlaylists.find((pl) => pl.id === s.live.audioFrom));
+  const open = useAudioTabView((v) => v.queueOpen !== false);
+  if (!audioId || !from || (!playlist && from !== AUDIO_LIBRARY)) return null;
+  const byId = new Map(media.map((m) => [m.id, m]));
+  const now = byId.get(audioId);
+  const tracks = upcoming.map((id) => byId.get(id)).filter((m): m is MediaItem => !!m);
+  const shuffle = from === AUDIO_LIBRARY || !!playlist?.shuffle;
+  const after = looping
+    ? 'This track repeats until its ↻ is turned off.'
+    : shuffle && playlist?.loop
+      ? 'Then a new shuffled round.'
+      : !shuffle && playlist?.loop
+        ? 'Then the playlist starts over.'
+        : tracks.length
+          ? 'Then the music stops.'
+          : 'This is the last track: then the music stops.';
+  return (
+    <>
+      <SectionHeader
+        title={`Up Next · ${playlist?.name ?? 'Audio Library'}${shuffle ? ' (shuffled)' : ''}`}
+        collapsed={!open}
+        onToggle={() => useAudioTabView.setState({ queueOpen: !open })}
+      />
+      {open && (
+        <div className="up-next">
+          {now && (
+            <div className="audio-row track live up-next-now" title="Playing now">
+              <Icon name="music" size={12} />
+              <span className="list-label">{now.name}</span>
+              <span className="up-next-badge">Now</span>
+            </div>
+          )}
+          {!looping && tracks.length > 0 && (
+            <ol className="audio-list tracks up-next-list">
+              {tracks.map((m, i) => (
+                <QueueTrack key={m.id} m={m} index={i} from={from} />
+              ))}
+            </ol>
+          )}
+          <p className="muted small-print up-next-after">{after}</p>
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * Which of the Audio tab's sections and playlists are open: kept when another tab is chosen (the
  * tab's contents go away then) and from one launch to the next.
  */
 interface AudioTabView {
+  /** Up Next, while a playlist plays. */
+  queueOpen?: boolean;
   playlistsOpen: boolean;
   audioOpen: boolean;
   /** Playlists closed (their tracks hidden). */
@@ -520,6 +590,7 @@ export function AudioTab() {
         if (e.dataTransfer.files.length) void importAudio(Array.from(e.dataTransfer.files));
       }}
     >
+      <UpNext />
       {/* The same as the Timers tab's: the countdown, and the music fading out with it, are managed together here. */}
       <RandomCountdown />
       <CountdownFade />

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installHistory, redo, undo } from './history';
-import { AUDIO_LIBRARY, nextAudio, useStore } from './store';
+import { AUDIO_LIBRARY, nextAudio, upcomingAudio, useStore } from './store';
 import type { MediaItem } from './types';
 
 const s = () => useStore.getState();
@@ -169,6 +169,65 @@ describe('skipping songs', () => {
     expect(second).not.toBe('b');
     s().previousTrack();
     expect(s().live).toMatchObject({ audioId: 'b', audioFrom: pl, audioPlayed: ['b'] });
+  });
+});
+
+describe('up next', () => {
+  beforeEach(() => {
+    useStore.setState({ media: ['a', 'b', 'c', 'd', 'e'].map(track) });
+  });
+
+  it('is the rest of the playlist, in order (and round again when it loops)', () => {
+    const pl = s().createAudioPlaylist('Walk-in');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c', 'd']);
+    s().playAudio('b', pl);
+    expect(upcomingAudio(s())).toEqual(['c', 'd']);
+    s().updateAudioPlaylist(pl, { loop: true });
+    expect(upcomingAudio(s())).toEqual(['c', 'd', 'a']);
+    s().clearLayers(['audio']);
+    expect(upcomingAudio(s())).toEqual([]);
+  });
+
+  it('shuffled, is the order the tracks will really play in', () => {
+    const pl = s().createAudioPlaylist('Shuffled');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c', 'd', 'e']);
+    s().updateAudioPlaylist(pl, { shuffle: true });
+    s().shuffleAudio(pl);
+    const first = s().live.audioId!;
+    const queue = upcomingAudio(s());
+    expect(new Set([first, ...queue])).toEqual(new Set(['a', 'b', 'c', 'd', 'e']));
+    // Each next track is the head of the queue, and the rest stay in order.
+    for (const expected of queue) {
+      s().nextTrack();
+      expect(s().live.audioId).toBe(expected);
+    }
+    expect(upcomingAudio(s())).toEqual([]);
+  });
+
+  it('shuffled, keeps its order when a track is added, and when going back', () => {
+    const pl = s().createAudioPlaylist('Shuffled');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c', 'd']);
+    s().updateAudioPlaylist(pl, { shuffle: true });
+    s().shuffleAudio(pl);
+    const queue = upcomingAudio(s());
+    s().addToAudioPlaylist(pl, ['e']);
+    expect(upcomingAudio(s())).toEqual([...queue, 'e']);
+    const now = s().live.audioId;
+    s().nextTrack();
+    s().previousTrack();
+    expect(s().live.audioId).toBe(now);
+    expect(upcomingAudio(s())).toEqual([...queue, 'e']);
+  });
+
+  it('shuffle turned on while a playlist plays queues the rest of it', () => {
+    const pl = s().createAudioPlaylist('Walk-in');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c', 'd']);
+    s().playAudio('a', pl);
+    s().updateAudioPlaylist(pl, { shuffle: true });
+    const queue = upcomingAudio(s());
+    expect([...queue].sort()).toEqual(['b', 'c', 'd']);
+    s().nextTrack();
+    expect(s().live.audioId).toBe(queue[0]);
   });
 });
 
