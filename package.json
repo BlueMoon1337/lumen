@@ -1,7 +1,7 @@
 {
   "name": "lumen-presenter",
   "private": true,
-  "version": "1.0.20",
+  "version": "1.0.21",
   "description": "Live presentation software for worship services and events",
   "type": "module",
   "scripts": {
