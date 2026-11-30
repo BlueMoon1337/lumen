@@ -219,6 +219,57 @@ describe('up next', () => {
     expect(upcomingAudio(s())).toEqual([...queue, 'e']);
   });
 
+  it('can be rearranged, for this time through: in order', () => {
+    const pl = s().createAudioPlaylist('Walk-in');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c', 'd', 'e']);
+    s().playAudio('a', pl);
+    s().moveInAudioQueue(['e'], 'b');
+    expect(upcomingAudio(s())).toEqual(['e', 'b', 'c', 'd']);
+    s().nextTrack();
+    expect(s().live.audioId).toBe('e');
+    expect(upcomingAudio(s())).toEqual(['b', 'c', 'd']);
+    // Back goes to what played before, and the track gone back from is next again.
+    s().previousTrack();
+    expect(s().live.audioId).toBe('a');
+    expect(upcomingAudio(s())).toEqual(['e', 'b', 'c', 'd']);
+    // The playlist itself keeps its order.
+    expect(items(pl)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    // Played through, then the music stops (it doesn't loop), with nothing played twice.
+    const order = [];
+    for (let i = 0; i < 6 && s().live.audioId; i++) {
+      order.push(s().live.audioId);
+      s().audioEnded();
+    }
+    expect(order).toEqual(['a', 'e', 'b', 'c', 'd']);
+  });
+
+  it('rearranged, a looping playlist starts over in its own order', () => {
+    const pl = s().createAudioPlaylist('Loop');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c']);
+    s().updateAudioPlaylist(pl, { loop: true });
+    s().playAudio('a', pl);
+    s().moveInAudioQueue(['c'], 'b');
+    const order = [];
+    for (let i = 0; i < 6; i++) {
+      order.push(s().live.audioId);
+      s().audioEnded();
+    }
+    expect(order).toEqual(['a', 'c', 'b', 'a', 'b', 'c']);
+  });
+
+  it('can be rearranged, for this time through: shuffled', () => {
+    const pl = s().createAudioPlaylist('Shuffled');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c', 'd', 'e']);
+    s().updateAudioPlaylist(pl, { shuffle: true });
+    s().shuffleAudio(pl);
+    const queue = upcomingAudio(s());
+    const last = queue[queue.length - 1];
+    s().moveInAudioQueue([last], queue[0]);
+    expect(upcomingAudio(s())).toEqual([last, ...queue.slice(0, -1)]);
+    s().nextTrack();
+    expect(s().live.audioId).toBe(last);
+  });
+
   it('shuffle turned on while a playlist plays queues the rest of it', () => {
     const pl = s().createAudioPlaylist('Walk-in');
     s().addToAudioPlaylist(pl, ['a', 'b', 'c', 'd']);

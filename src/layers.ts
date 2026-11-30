@@ -67,7 +67,15 @@ export function clearLive(live: LiveState, layers: ClearLayer[]): LiveState {
   const next = { ...live };
   for (const layer of layers) {
     if (layer === 'audio')
-      Object.assign(next, { audioId: null, audioPaused: false, audioFrom: null, audioPlayed: [], audioQueue: [], audioLoop: false });
+      Object.assign(next, {
+        audioId: null,
+        audioPaused: false,
+        audioFrom: null,
+        audioPlayed: [],
+        audioQueue: [],
+        audioArranged: false,
+        audioLoop: false,
+      });
     if (layer === 'messages') next.messageId = null;
     if (layer === 'logo') next.logo = false;
     if (layer === 'announcements') next.announcement = null;

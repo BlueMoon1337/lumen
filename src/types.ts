@@ -686,8 +686,10 @@ export interface LiveState {
   audioFrom: string | null;
   /** Tracks played from there this round, so shuffling doesn't repeat one before the rest have played. */
   audioPlayed: string[];
-  /** Shuffled: the tracks still to play this round, in the order they'll play (Up Next shows them). */
+  /** Shuffled, or rearranged in Up Next: the tracks still to play this round, in the order they'll play. */
   audioQueue: string[];
+  /** The operator rearranged Up Next: this time through follows audioQueue (then any tracks not played yet). */
+  audioArranged?: boolean;
   /** The playing track loops (its ↻ button); only a playing track can, and it stops looping when it stops. */
   audioLoop: boolean;
   /** A slide on the Announcements layer, over the slide layer. */

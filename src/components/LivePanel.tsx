@@ -84,7 +84,8 @@ function NowPlaying() {
   const s = useStore.getState();
   const image = useStore((s) => s.media.find((m) => m.id === s.live.mediaId && m.kind === 'image'));
   const hasNext = useStore(
-    (s) => !!s.live.audioId && !!nextAudio(s, s.live.audioId, s.live.audioFrom, s.live.audioPlayed, s.live.audioQueue),
+    (s) =>
+      !!s.live.audioId && !!nextAudio(s, s.live.audioId, s.live.audioFrom, s.live.audioPlayed, s.live.audioQueue, s.live.audioArranged),
   );
   if (!video && !image && !audio && !live.videoInput) return <div className="transport-name">Nothing playing</div>;
   return (

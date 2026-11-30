@@ -6570,6 +6570,10 @@ h3.looks-name {
   box-shadow: inset 0 2px 0 var(--pink);
 }
 
+.audio-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--pink);
+}
+
 .audio-row .track-number {
   width: 18px;
   flex: none;

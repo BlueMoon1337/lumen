@@ -319,6 +319,8 @@ interface Actions {
   advanceLayer(layer: 'slide' | 'announcement'): void;
   /** Plays a track on the Audio layer; from an audio playlist, its next track follows. */
   playAudio(mediaId: string, playlistId?: string | null): void;
+  /** Up Next: moves tracks to before `beforeId` (null: the end), for this time through only. */
+  moveInAudioQueue(ids: string[], beforeId: string | null): void;
   /** The track ended: the next one in its playlist plays, or the Audio layer clears. */
   audioEnded(): void;
   /** Skips to the next track of the playlist playing (nothing after the last, unless it loops). */
@@ -658,23 +660,34 @@ function requeued(s: Pick<LibraryData, 'media'> & { live: LiveState }, audioPlay
  * the tracks before this one), or, shuffled, the rest of this round. Empty when nothing follows.
  */
 export function upcomingAudio(s: Pick<LibraryData, 'media' | 'audioPlaylists'> & { live: LiveState }): string[] {
-  const { audioId, audioFrom, audioQueue } = s.live;
+  const { audioId, audioFrom, audioPlayed, audioQueue, audioArranged } = s.live;
   const src = audioId ? audioSource(s, audioFrom) : null;
   if (!src || !audioId) return [];
-  if (src.shuffle) {
-    const inOrder = new Set(src.order);
-    return audioQueue.filter((x) => x !== audioId && inOrder.has(x));
-  }
-  const at = src.order.indexOf(audioId);
-  if (at < 0) return src.order;
-  const rest = src.order.slice(at + 1);
-  return src.loop ? [...rest, ...src.order.slice(0, at)] : rest;
+  return queueAfter(src, audioId, audioPlayed, src.shuffle || audioArranged ? audioQueue : null);
 }
 
 /**
- * The track after `id` where it was played from: the next in the playlist (back to the first if it
- * loops), or, shuffled, one not yet played this round (a new round if it loops). Null after the last.
+ * The tracks after `id`, in the order they'll play. Shuffled: the round's queue. In order: the rest
+ * of the playlist (round again, if it loops), or, once the operator has rearranged Up Next, that
+ * order (`queue`), with any other tracks not played yet after it.
  */
+function queueAfter(
+  src: { order: string[]; loop: boolean; shuffle: boolean },
+  id: string,
+  played: string[],
+  /** The order the operator arranged (shuffled: the round's queue); null when they haven't. */
+  queue: string[] | null,
+): string[] {
+  const inOrder = new Set(src.order);
+  if (src.shuffle) return (queue ?? []).filter((x) => x !== id && inOrder.has(x));
+  const at = src.order.indexOf(id);
+  const base = at < 0 ? src.order : [...src.order.slice(at + 1), ...(src.loop ? src.order.slice(0, at) : [])];
+  if (!queue) return base;
+  const kept = queue.filter((x) => x !== id && inOrder.has(x));
+  const arranged = new Set(kept);
+  return [...kept, ...base.filter((x) => !arranged.has(x) && !played.includes(x))];
+}
+
 /**
  * The track before `id` where it was played from: the one before in the playlist (the last, if it
  * loops), or, shuffled, the one played before it this round. Null when there's none.
@@ -696,12 +709,19 @@ export function previousAudio(
   return src.loop && src.order.length > 1 ? src.order[src.order.length - 1] : null;
 }
 
+/**
+ * The track after `id` where it was played from: the next in Up Next's order (the playlist's,
+ * back to the first if it loops, unless the operator rearranged it), or, shuffled, the round's
+ * next (a new round if it loops). Null after the last.
+ */
 export function nextAudio(
   s: Pick<LibraryData, 'media' | 'audioPlaylists'>,
   id: string,
   playlistId: string | null,
   played: string[] = [],
   queue: string[] = [],
+  /** In order: the operator rearranged Up Next, so `queue` is the order. */
+  arranged = false,
 ): string | null {
   const src = audioSource(s, playlistId);
   if (!src || !src.order.length) return null;
@@ -714,9 +734,8 @@ export function nextAudio(
     if (!left.length && loop) left = order.length > 1 ? order.filter((x) => x !== id) : order;
     return left.length ? pick(left) : null;
   }
-  const at = order.indexOf(id);
-  if (at + 1 < order.length) return order[at + 1];
-  return loop ? order[0] : null;
+  // In order (as the operator arranged it, if they did); a single track that loops plays again.
+  return queueAfter(src, id, played, arranged ? queue : null)[0] ?? (loop ? order[0] : null);
 }
 
 export function nextMedia(s: Pick<LibraryData, 'media' | 'mediaPlaylists'>, id: string, playlistId: string | null): string | null {
@@ -1486,7 +1505,12 @@ export const useStore = create<AppState>()(
             const played = same ? [...s.live.audioPlayed, mediaId] : [mediaId];
             // Shuffled, the round's queue goes on (a new round gets a new one).
             const src = playlistId ? audioSource(s, playlistId) : null;
-            const queue = src?.shuffle ? shuffleQueue(src.order, mediaId, played, same ? s.live.audioQueue : []) : [];
+            const queue = src?.shuffle
+              ? shuffleQueue(src.order, mediaId, played, same ? s.live.audioQueue : [])
+              : // In order: an order the operator arranged goes on, without the track playing now.
+                same && s.live.audioArranged
+                ? s.live.audioQueue.filter((x) => x !== mediaId)
+                : [];
             return {
               live: {
                 ...s.live,
@@ -1496,13 +1520,22 @@ export const useStore = create<AppState>()(
                 audioFrom: playlistId,
                 audioPlayed: played,
                 audioQueue: queue,
+                audioArranged: same && !!s.live.audioArranged,
                 audioLoop: false,
               },
             };
           }),
+        moveInAudioQueue: (ids, beforeId) =>
+          set((s) => {
+            const up = upcomingAudio(s);
+            const moved = moveBefore(up, (x) => x, ids, beforeId);
+            return moved === up ? {} : { live: { ...s.live, audioQueue: moved, audioArranged: true } };
+          }),
         audioEnded: () => {
           const s = get();
-          const next = s.live.audioId ? nextAudio(s, s.live.audioId, s.live.audioFrom, s.live.audioPlayed, s.live.audioQueue) : null;
+          const next = s.live.audioId
+            ? nextAudio(s, s.live.audioId, s.live.audioFrom, s.live.audioPlayed, s.live.audioQueue, s.live.audioArranged)
+            : null;
           if (next) s.playAudio(next, s.live.audioFrom);
           else s.clearLayers(['audio']);
         },
@@ -1510,16 +1543,21 @@ export const useStore = create<AppState>()(
         moveAudioPlaylists: (ids, beforeId) => set((s) => ({ audioPlaylists: moveBefore(s.audioPlaylists, (pl) => pl.id, ids, beforeId) })),
         nextTrack: () => {
           const s = get();
-          const next = s.live.audioId ? nextAudio(s, s.live.audioId, s.live.audioFrom, s.live.audioPlayed, s.live.audioQueue) : null;
+          const next = s.live.audioId
+            ? nextAudio(s, s.live.audioId, s.live.audioFrom, s.live.audioPlayed, s.live.audioQueue, s.live.audioArranged)
+            : null;
           if (next) s.playAudio(next, s.live.audioFrom);
         },
         previousTrack: () => {
           const s = get();
           const { audioId, audioFrom, audioPlayed } = s.live;
           if (!audioId) return;
-          const before = previousAudio(s, audioId, audioFrom, audioPlayed);
+          // Shuffled, or played in an order the operator arranged: back through what played.
+          const arranged = !!audioSource(s, audioFrom)?.shuffle || !!s.live.audioArranged;
+          const at = audioPlayed.lastIndexOf(audioId);
+          const before = arranged ? (at > 0 ? audioPlayed[at - 1] : null) : previousAudio(s, audioId, audioFrom, audioPlayed);
           if (!before) return s.restartAudio();
-          if (audioSource(s, audioFrom)?.shuffle) {
+          if (arranged) {
             // Back through this round: it ends at the track gone back to.
             const played = audioPlayed.slice(0, audioPlayed.lastIndexOf(audioId));
             return set((st) => ({

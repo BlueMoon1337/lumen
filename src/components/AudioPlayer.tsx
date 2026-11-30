@@ -191,7 +191,8 @@ export function AudioPlayer() {
       if (a.duration - a.currentTime > crossfade.seconds) return;
       asked = true;
       const s = useStore.getState();
-      if (!s.live.audioId || !nextAudio(s, s.live.audioId, s.live.audioFrom, s.live.audioPlayed, s.live.audioQueue)) return;
+      if (!s.live.audioId || !nextAudio(s, s.live.audioId, s.live.audioFrom, s.live.audioPlayed, s.live.audioQueue, s.live.audioArranged))
+        return;
       crossNext.current = true;
       s.audioEnded();
     }, 100);

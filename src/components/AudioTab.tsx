@@ -475,16 +475,69 @@ function AudioRow({ m }: { m: MediaItem }) {
 const SHOWN_IN_QUEUE = 5;
 
 /** A track in Up Next: its place in the queue, name and length; click to play it now. */
-function QueueTrack({ m, index, from }: { m: MediaItem; index: number; from: string }) {
+function QueueTrack({
+  m,
+  index,
+  from,
+  next,
+  first,
+}: {
+  m: MediaItem;
+  index: number;
+  from: string;
+  next: string | null;
+  first: string | null;
+}) {
   const seconds = useDuration(m.id);
+  const [drop, setDrop] = useState<'before' | 'after' | null>(null);
+  const half = (e: DragEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+  };
   return (
-    <li className="audio-row track queue-track" onClick={() => st().playAudio(m.id, from)} title="Click to play it now">
+    <li
+      className={`audio-row track queue-track ${drop ? `drop-${drop}` : ''}`}
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData(DRAG_QUEUE, m.id);
+        setDragLabel(e, m.name);
+      }}
+      onDragOver={(e) => {
+        if (!hasDrag(e, DRAG_QUEUE)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setDrop(half(e));
+      }}
+      onDragLeave={() => setDrop(null)}
+      onDrop={(e) => {
+        const moving = e.dataTransfer.getData(DRAG_QUEUE);
+        const at = half(e);
+        setDrop(null);
+        if (!moving) return;
+        e.preventDefault();
+        e.stopPropagation();
+        st().moveInAudioQueue([moving], at === 'before' ? m.id : next);
+      }}
+      onClick={() => st().playAudio(m.id, from)}
+      onContextMenu={(e) =>
+        openContextMenu(e, [
+          { label: 'Play Now', action: () => st().playAudio(m.id, from) },
+          { label: 'Play Next', disabled: index === 0, action: () => st().moveInAudioQueue([m.id], first) },
+          { label: 'Play Last', disabled: next === null, action: () => st().moveInAudioQueue([m.id], null) },
+        ])
+      }
+      title="Click to play it now. Drag to change the order (only for this time through: the playlist stays as it is)."
+    >
       <span className="track-number">{index + 1}</span>
       <span className="list-label">{m.name}</span>
       <span className="track-length">{length(seconds)}</span>
     </li>
   );
 }
+
+/** Drag payload type for a track moved within Up Next: its id. */
+const DRAG_QUEUE = 'application/x-lumen-queue';
 
 /**
  * Up Next: while a playlist (or the shuffled Audio Library) plays, the track playing and the ones
@@ -533,7 +586,7 @@ function UpNext() {
           {!looping && tracks.length > 0 && (
             <ol className="audio-list tracks up-next-list">
               {(more ? tracks : tracks.slice(0, SHOWN_IN_QUEUE)).map((m, i) => (
-                <QueueTrack key={m.id} m={m} index={i} from={from} />
+                <QueueTrack key={m.id} m={m} index={i} from={from} next={tracks[i + 1]?.id ?? null} first={tracks[0]?.id ?? null} />
               ))}
             </ol>
           )}
