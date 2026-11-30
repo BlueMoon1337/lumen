@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware';
 import { useShallow } from 'zustand/react/shallow';
 import { countdownFade, songCrossfade } from '../countdowns';
 import { canShowInFinder, FINDER_LABEL, missingEntries, offerReconnect, showInFinder, useIsMissing } from '../finder';
-import { loadMedia, useMissingMedia } from '../media';
+import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { AUDIO_LIBRARY, mimeFromName, upcomingAudio, useStore } from '../store';
 import type { MediaItem, MediaPlaylist } from '../types';
@@ -149,33 +149,32 @@ function menuBelow(e: MouseEvent<HTMLElement>, entries: ContextEntries) {
   );
 }
 
-const durations = new Map<string, Promise<number>>();
+/** Track lengths, by the loaded file (a reconnected file is a new one, and is measured again). */
+const durations = new WeakMap<object, Promise<number>>();
 
 /** How long a track is (0 until its file is read). */
 function useDuration(id: string): number {
+  const media = useMedia(id);
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
-    let found = durations.get(id);
+    if (!media) return setSeconds(0);
+    let found = durations.get(media);
     if (!found) {
-      found = loadMedia(id).then(
-        (m) =>
-          new Promise<number>((resolve) => {
-            if (!m) return resolve(0);
-            const a = new Audio();
-            a.preload = 'metadata';
-            a.onloadedmetadata = () => resolve(Number.isFinite(a.duration) ? a.duration : 0);
-            a.onerror = () => resolve(0);
-            a.src = m.url;
-          }),
-      );
-      durations.set(id, found);
+      found = new Promise<number>((resolve) => {
+        const a = new Audio();
+        a.preload = 'metadata';
+        a.onloadedmetadata = () => resolve(Number.isFinite(a.duration) ? a.duration : 0);
+        a.onerror = () => resolve(0);
+        a.src = media.url;
+      });
+      durations.set(media, found);
     }
     let alive = true;
     void found.then((d) => alive && setSeconds(d));
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [media]);
   return seconds;
 }
 

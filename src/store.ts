@@ -552,6 +552,11 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   wav: 'audio/wav',
   aac: 'audio/aac',
   ogg: 'audio/ogg',
+  flac: 'audio/flac',
+  aif: 'audio/aiff',
+  aiff: 'audio/aiff',
+  opus: 'audio/ogg',
+  caf: 'audio/x-caf',
 };
 
 /** A file's type from its name, for files the system gave no type. */

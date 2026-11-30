@@ -73,7 +73,17 @@ export function AudioPlayer() {
   const inMs = useRef(0);
   // Music a countdown video took away at its end, to bring back if the countdown is pushed back
   // (rewound) after all; and where a track brought back starts.
-  const resumable = useRef<{ mediaId: string; audioId: string; from: string | null; time: number } | null>(null);
+  const resumable = useRef<{
+    mediaId: string;
+    audioId: string;
+    from: string | null;
+    time: number;
+    /** Its shuffle round: what had played, and the queue after it. */
+    played: string[];
+    queue: string[];
+  } | null>(null);
+  // The end of the Timers countdown whose end has cleared the music already.
+  const timerCleared = useRef<number | null>(null);
   const startAt = useRef<number | null>(null);
 
   const stopRamp = (a: HTMLAudioElement) => {
@@ -209,7 +219,8 @@ export function AudioPlayer() {
       const v = videoCountdown ? liveVideoElement() : null;
       if (v && !v.ended && Number.isFinite(v.duration) && v.duration > 0) left.push(v.duration - v.currentTime);
       const endsAt = timerRunning ? useStore.getState().timer.endsAt : null;
-      if (endsAt !== null && endsAt - Date.now() > -1000) left.push((endsAt - Date.now()) / 1000);
+      // Once a timer's end has cleared the music, music started after it is left alone.
+      if (endsAt !== null && endsAt !== timerCleared.current && endsAt - Date.now() > -1000) left.push((endsAt - Date.now()) / 1000);
       if (!left.length) return;
       const remaining = Math.min(...left);
       const p = el(curRef.current);
@@ -219,8 +230,16 @@ export function AudioPlayer() {
         // The video's end (not the timer's) keeps the music's place, in case it's pushed back.
         resumable.current =
           v && live.mediaId && live.audioId && v.duration - v.currentTime <= remaining + 0.05
-            ? { mediaId: live.mediaId, audioId: live.audioId, from: live.audioFrom, time: p?.currentTime ?? 0 }
+            ? {
+                mediaId: live.mediaId,
+                audioId: live.audioId,
+                from: live.audioFrom,
+                time: p?.currentTime ?? 0,
+                played: live.audioPlayed,
+                queue: live.audioQueue,
+              }
             : null;
+        if (endsAt !== null && endsAt - Date.now() <= 100) timerCleared.current = endsAt;
         useStore.getState().clearLayers(['audio']);
       }
     };
@@ -247,6 +266,8 @@ export function AudioPlayer() {
       resumable.current = null;
       startAt.current = keep.time;
       useStore.getState().playAudio(keep.audioId, keep.from);
+      // The round goes on where it was: the same songs played, the same ones to come.
+      useStore.setState((s) => ({ live: { ...s.live, audioPlayed: keep.played, audioQueue: keep.queue } }));
     }, 200);
     return () => window.clearInterval(tick);
   }, []);
