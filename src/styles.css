@@ -7224,8 +7224,27 @@ h3.looks-name {
 
 /* Audio tab ▸ Up Next: the track playing, and the queue after it (scrolling when it's long). */
 .up-next-list {
-  max-height: 240px;
+  max-height: 360px;
   overflow-y: auto;
+}
+
+/* "12 more": the rest of a long queue, under an arrow. */
+.up-next-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 2px;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.up-next-more:hover {
+  color: var(--text);
 }
 
 .queue-track {

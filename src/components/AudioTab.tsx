@@ -471,6 +471,9 @@ function AudioRow({ m }: { m: MediaItem }) {
   );
 }
 
+/** How many of the tracks to come Up Next shows before the rest go under an arrow. */
+const SHOWN_IN_QUEUE = 5;
+
 /** A track in Up Next: its place in the queue, name and length; click to play it now. */
 function QueueTrack({ m, index, from }: { m: MediaItem; index: number; from: string }) {
   const seconds = useDuration(m.id);
@@ -495,6 +498,8 @@ function UpNext() {
   const media = useStore((s) => s.media);
   const playlist = useStore((s) => s.audioPlaylists.find((pl) => pl.id === s.live.audioFrom));
   const open = useAudioTabView((v) => v.queueOpen !== false);
+  // The next five; any more wait under an arrow.
+  const [more, setMore] = useState(false);
   if (!audioId || !from || (!playlist && from !== AUDIO_LIBRARY)) return null;
   const byId = new Map(media.map((m) => [m.id, m]));
   const now = byId.get(audioId);
@@ -527,10 +532,16 @@ function UpNext() {
           )}
           {!looping && tracks.length > 0 && (
             <ol className="audio-list tracks up-next-list">
-              {tracks.map((m, i) => (
+              {(more ? tracks : tracks.slice(0, SHOWN_IN_QUEUE)).map((m, i) => (
                 <QueueTrack key={m.id} m={m} index={i} from={from} />
               ))}
             </ol>
+          )}
+          {!looping && tracks.length > SHOWN_IN_QUEUE && (
+            <button type="button" className="up-next-more" onClick={() => setMore(!more)} aria-expanded={more}>
+              <Icon name={more ? 'chevronDown' : 'chevronRight'} size={12} />
+              {more ? 'Show fewer' : `${tracks.length - SHOWN_IN_QUEUE} more`}
+            </button>
           )}
           <p className="muted small-print up-next-after">{after}</p>
         </div>
@@ -589,10 +600,10 @@ export function AudioTab() {
         if (e.dataTransfer.files.length) void importAudio(Array.from(e.dataTransfer.files));
       }}
     >
-      <UpNext />
       {/* The same as the Timers tab's: the countdown, and the music fading out with it, are managed together here. */}
       <RandomCountdown />
       <CountdownFade />
+      <UpNext />
       <SectionHeader title="Playlists" collapsed={!playlistsOpen} onToggle={() => setPlaylistsOpen(!playlistsOpen)}>
         <IconButton
           icon="crossfade"
