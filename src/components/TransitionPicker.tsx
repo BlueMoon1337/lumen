@@ -91,12 +91,15 @@ export function TransitionPicker({
   value,
   inherited,
   inheritedLabel,
+  mixed,
   onChange,
 }: {
   /** This level's own transition; undefined follows `inherited`. */
   value: SlideTransition | undefined;
   inherited?: SlideTransition;
   inheritedLabel?: string;
+  /** The slides it sets have different transitions of their own (so it follows nothing). */
+  mixed?: boolean;
   onChange: (t: SlideTransition | undefined) => void;
 }) {
   const shown = value ?? inherited ?? DEFAULT_TRANSITION;
@@ -108,10 +111,10 @@ export function TransitionPicker({
   return (
     <div className="tp">
       <TransitionPreview transition={previewed} />
-      <div className="tp-current">{transitionLabel(previewed)}</div>
+      <div className="tp-current">{mixed && !hover ? 'Slides have different transitions' : transitionLabel(previewed)}</div>
       {inherited && (
         <label className="check-row tp-inherit">
-          <input type="checkbox" checked={!value} onChange={(e) => onChange(e.target.checked ? undefined : { ...inherited })} />
+          <input type="checkbox" checked={!value && !mixed} onChange={(e) => onChange(e.target.checked ? undefined : { ...inherited })} />
           <span>
             Use {inheritedLabel} <span className="muted">({transitionLabel(inherited)})</span>
           </span>
@@ -189,7 +192,14 @@ type LibraryState = { settings: Settings; presentations: Record<string, Presenta
 export function transitionState(
   s: LibraryState,
   target: TransitionTarget,
-): { value?: SlideTransition; inherited?: SlideTransition; inheritedLabel?: string; title: string } {
+): {
+  value?: SlideTransition;
+  inherited?: SlideTransition;
+  inheritedLabel?: string;
+  title: string;
+  /** Its slides (a group's, or several chosen) have different transitions of their own. */
+  mixed?: boolean;
+} {
   if (target === 'global') return { value: s.settings.transition, title: 'Global Slide Transition' };
   if (target === 'media') return { value: mediaTransitionOf(s.settings), title: 'Media Transition' };
   const p = s.presentations[target.presentationId];
@@ -200,15 +210,15 @@ export function transitionState(
     return { value: p.transition, inherited: global, inheritedLabel: 'the global transition', title: `Transition · ${p.title}` };
   const inherited = p.transition ?? global;
   const inheritedLabel = p.transition ? "the presentation's transition" : 'the global transition';
-  if ('groupId' in scope) {
-    const g = p.groups.find((x) => x.id === scope.groupId);
-    const first = g?.slides[0]?.transition;
-    const common = g?.slides.every((sl) => sameTransition(sl.transition, first)) ? first : undefined;
-    return { value: common, inherited, inheritedLabel, title: `Transition · ${g?.name ?? 'Group'}` };
-  }
-  const slideId = 'slideId' in scope ? scope.slideId : scope.slideIds[0];
-  const slide = p.groups.flatMap((g) => g.slides).find((sl) => sl.id === slideId);
-  return { value: slide?.transition, inherited, inheritedLabel, title: 'Slide Transition' };
+  const group = 'groupId' in scope ? p.groups.find((x) => x.id === scope.groupId) : undefined;
+  const slides =
+    'groupId' in scope
+      ? (group?.slides ?? [])
+      : p.groups.flatMap((g) => g.slides).filter((sl) => ('slideId' in scope ? sl.id === scope.slideId : scope.slideIds.includes(sl.id)));
+  const first = slides[0]?.transition;
+  const mixed = !slides.every((sl) => sameTransition(sl.transition, first));
+  const title = group ? `Transition · ${group.name}` : slides.length > 1 ? `Transition · ${slides.length} Slides` : 'Slide Transition';
+  return { value: mixed ? undefined : first, mixed, inherited, inheritedLabel, title };
 }
 
 export function setTransitionFor(target: TransitionTarget, t: SlideTransition | undefined) {
@@ -234,6 +244,8 @@ const LEVEL_LABELS: Record<Level, string> = {
 interface PanelContext {
   presentationId?: string;
   slideId?: string;
+  /** Several slides chosen together: the Slide tab sets them all. */
+  slideIds?: string[];
   groupId?: string;
   initial: Level;
 }
@@ -245,23 +257,27 @@ function contextFor(target: TransitionTarget): PanelContext {
   if (scope === 'presentation') return { presentationId, initial: 'presentation' };
   if ('groupId' in scope) return { presentationId, groupId: scope.groupId, initial: 'group' };
   const slideId = 'slideId' in scope ? scope.slideId : scope.slideIds[0];
+  const slideIds = 'slideIds' in scope && scope.slideIds.length > 1 ? scope.slideIds : undefined;
   const p = useStore.getState().presentations[presentationId];
   const groupId = p?.groups.find((g) => g.slides.some((sl) => sl.id === slideId))?.id;
-  return { presentationId, slideId, groupId, initial: 'slide' };
+  return { presentationId, slideId, slideIds, groupId, initial: 'slide' };
 }
 
 function targetFor(level: Level, ctx: PanelContext): TransitionTarget {
   if (level === 'global' || level === 'media' || !ctx.presentationId) return level === 'media' ? 'media' : 'global';
+  if (level === 'slide' && ctx.slideIds) return { presentationId: ctx.presentationId, scope: { slideIds: ctx.slideIds } };
   if (level === 'slide' && ctx.slideId) return { presentationId: ctx.presentationId, scope: { slideId: ctx.slideId } };
   if (level === 'group' && ctx.groupId) return { presentationId: ctx.presentationId, scope: { groupId: ctx.groupId } };
   return { presentationId: ctx.presentationId, scope: 'presentation' };
 }
 
 /** What a level covers, in a sentence. */
-function scopeNote(level: Level, p: Presentation | undefined, groupName: string | undefined): string {
+function scopeNote(level: Level, p: Presentation | undefined, groupName: string | undefined, slides = 1): string {
   switch (level) {
     case 'slide':
-      return 'Just this slide. A badge on its thumbnail shows it has its own.';
+      return slides > 1
+        ? `The ${slides} slides chosen. A badge on a thumbnail shows a slide has its own.`
+        : 'Just this slide. A badge on its thumbnail shows it has its own.';
     case 'group':
       return `Every slide in “${groupName ?? 'this group'}”.`;
     case 'presentation':
@@ -299,13 +315,14 @@ export function TransitionPanel(ctx: PanelContext) {
             className={l === level ? 'on' : ''}
             onClick={() => setLevel(l)}
           >
-            {LEVEL_LABELS[l]}
+            {l === 'slide' && ctx.slideIds ? `${ctx.slideIds.length} Slides` : LEVEL_LABELS[l]}
           </button>
         ))}
       </div>
-      <p className="tp-scope">{scopeNote(level, p, groupName)}</p>
+      <p className="tp-scope">{scopeNote(level, p, groupName, ctx.slideIds?.length)}</p>
       <TransitionPicker
         value={state.value}
+        mixed={state.mixed}
         inherited={state.inherited}
         inheritedLabel={state.inheritedLabel}
         onChange={(t) => setTransitionFor(target, t)}
@@ -415,8 +432,14 @@ export function TransitionButton({
   return (
     <button
       type="button"
-      className={`btn transition-btn ${state.value ? '' : 'inherited'} ${className}`}
-      title={state.value ? `${state.title}: click to change` : `Following ${state.inheritedLabel}; click to change`}
+      className={`btn transition-btn ${state.value || state.mixed ? '' : 'inherited'} ${className}`}
+      title={
+        state.mixed
+          ? `${state.title}: the slides have different transitions; click to change`
+          : state.value
+            ? `${state.title}: click to change`
+            : `Following ${state.inheritedLabel}; click to change`
+      }
       onClick={(e) => openPopupBelow(e.currentTarget, <TargetTransitionPicker target={target} />)}
     >
       <TransitionGlyph kind={shown.kind} size={16} />

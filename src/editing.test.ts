@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { adjustInset, centerInset } from './components/EditView';
+import { transitionState } from './components/TransitionPicker';
 import { buildFrame } from './frame';
 import { getSequence, presentationToText } from './lyrics';
 import { useStore } from './store';
@@ -32,6 +33,37 @@ describe('slide editing', () => {
     expect(after.style).toEqual({ color: '#ff0000' });
     expect(after.background?.color).toBe('#123456');
     expect(get().groups[1].color).toBe('#00ff00');
+  });
+
+  it('keeps two groups of the same name apart through a reflow', () => {
+    const get = make('[Chorus]\na\n\n[Bridge]\nb');
+    const s = useStore.getState();
+    const [first, second] = get().groups;
+    s.updateGroup(get().id, second.id, { name: 'Chorus' });
+    s.updateSlide(get().id, second.slides[0].id, { background: { type: 'color', color: '#123456', color2: '#123456' } });
+    const text = presentationToText(get());
+    expect(text).toBe('[Chorus]\na\n\n[Chorus 2]\nb');
+
+    s.setPresentationText(get().id, text.replace('\nb', '\nb changed'));
+    const [a, b] = get().groups;
+    expect(a).toMatchObject({ id: first.id, name: 'Chorus' });
+    expect(a.slides[0].background).toBeUndefined();
+    expect(b).toMatchObject({ id: second.id, name: 'Chorus' });
+    expect(b.slides[0]).toMatchObject({ id: second.slides[0].id, text: 'b changed', background: { color: '#123456' } });
+  });
+
+  it('says when the slides chosen (or a group) have different transitions', () => {
+    const get = make('[Verse 1]\na\n\nb\n\nc');
+    const s = useStore.getState();
+    const [a, b, c] = get().groups[0].slides;
+    const push = { kind: 'push', ms: 500, direction: 'left' } as const;
+    s.setTransition(get().id, { slideIds: [a.id, b.id] }, push);
+    expect(get().groups[0].slides.map((sl) => !!sl.transition)).toEqual([true, true, false]);
+    const state = (scope: Parameters<typeof s.setTransition>[1]) =>
+      transitionState(useStore.getState(), { presentationId: get().id, scope });
+    expect(state({ slideIds: [a.id, b.id] })).toMatchObject({ value: push, mixed: false, title: 'Transition · 2 Slides' });
+    expect(state({ slideIds: [b.id, c.id] })).toMatchObject({ value: undefined, mixed: true });
+    expect(state({ groupId: get().groups[0].id })).toMatchObject({ value: undefined, mixed: true });
   });
 
   it('adds, duplicates and deletes slides', () => {

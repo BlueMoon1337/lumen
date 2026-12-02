@@ -69,9 +69,10 @@ export function transitionEntries(target: TransitionTarget): ContextEntries {
   const base = own ?? state.inherited ?? DEFAULT_TRANSITION;
   const set = (patch: Partial<SlideTransition>) => setTransitionFor(target, withChanges(base, patch));
   return [
+    state.mixed && { label: 'Slides Have Different Transitions', disabled: true, action: () => {} },
     state.inherited && {
       label: `${state.inheritedLabel?.includes('presentation') ? 'Presentation Default' : 'Global Default'} (${transitionLabel(state.inherited)})`,
-      checked: !own,
+      checked: !own && !state.mixed,
       action: () => setTransitionFor(target, undefined),
     },
     state.inherited && '-',
@@ -243,7 +244,10 @@ export function slideMenu(
     ...(slide.source ? [] : [...styleEntries(p, slide, group, ids), '-' as const]),
     { label: 'Group', swatch: group.color, submenu: () => slideGroupEntries(p, slide, group) },
     { label: 'Label', swatch: slide.label?.color, submenu: () => labelEntries(p, slide, ids, opts.anchor) },
-    { label: 'Transition', submenu: () => transitionEntries({ presentationId: p.id, scope: { slideId: slide.id } }) },
+    {
+      label: 'Transition',
+      submenu: () => transitionEntries({ presentationId: p.id, scope: ids.length > 1 ? { slideIds: ids } : { slideId: slide.id } }),
+    },
     { label: 'Media', submenu: () => mediaCueEntries(p, slide) },
   ];
 }
@@ -667,7 +671,8 @@ export function mediaMenu(m: MediaItem, playlistId?: string | null, tab?: Specia
       checked: s.settings.outroMediaId === m.id,
       action: () => s.setActiveMedia('outro', s.settings.outroMediaId === m.id ? null : m.id),
     },
-    { label: 'Active Logo', checked: logo, action: () => s.setActiveMedia('logo', logo ? null : m.id) },
+    // The logo is a picture or a video, never a sound.
+    fitsTab(m, 'logo') && { label: 'Active Logo', checked: logo, action: () => s.setActiveMedia('logo', logo ? null : m.id) },
     { label: 'Media Transition…', action: () => openPopupAtMenu(<TargetTransitionPicker target="media" />) },
     '-',
     {

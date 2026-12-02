@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { runHistoryCommand, useHistory } from '../history';
 import { setScreensEnabled, syncBrowserWindows, useDisplays } from '../outputs';
 import { activeOutputs, hostKey } from '../screens';
@@ -19,7 +19,7 @@ import { checkForUpdates, useUpdates } from '../updates';
 import { isSlideshow, REFLOW_NOTICE, slideWords } from '../slideshows';
 import { FontSelect } from './FontSelect';
 import { useToolbarPop, type PopoverName } from './toolbarState';
-import { Icon, IconButton, Popover, shortcut, type IconName } from './ui';
+import { Icon, IconButton, NumberField, Popover, shortcut, type IconName } from './ui';
 
 function Tool({
   icon,
@@ -203,9 +203,13 @@ export function Toolbar({ onSettings, onScreens }: { onSettings: () => void; onS
         <Tool
           icon="more"
           label="More"
-          // Edit's commands work where the focus was before the menu took it.
+          // Edit's commands work where the focus was before the menu took it: on a press, where it
+          // is now; from the keyboard (the focus on More itself), where it was before the toolbar.
           onMouseDown={() => (moreContext = editContext())}
-          onClick={(e) => openMoreMenu(e.currentTarget, { onBible: () => setMode('bible'), onSettings })}
+          onClick={(e) => {
+            if (e.detail === 0) moreContext = editContext(focusBeforeToolbar?.isConnected ? focusBeforeToolbar : document.body);
+            openMoreMenu(e.currentTarget, { onBible: () => setMode('bible'), onSettings });
+          }}
         />
       </div>
       <div className="toolbar-spacer" data-tauri-drag-region />
@@ -299,13 +303,12 @@ function TextPopover() {
       <div className="pop-title">Text · {p.title}</div>
       <div className="pop-row">
         <FontSelect value={eff.fontFamily} onChange={(fontFamily) => set({ fontFamily })} />
-        <input
-          type="number"
+        <NumberField
           className="num"
           min={12}
           max={300}
           value={eff.fontSize}
-          onChange={(e) => set({ fontSize: Number(e.target.value) || 12 })}
+          onChange={(fontSize) => set({ fontSize })}
           aria-label="Size"
           title="Maximum size"
         />
@@ -370,6 +373,8 @@ export function AlignButtons({ theme, onChange }: { theme: Pick<Theme, 'textAlig
 }
 
 const SAMPLE = 'Amazing grace, how sweet the sound\nThat saved a wretch like me';
+/** How long a click on a theme waits for a second one (a double-click edits instead). */
+const DOUBLE_CLICK_MS = 250;
 
 function ThemePopover() {
   const themes = useStore((s) => s.themes);
@@ -377,6 +382,7 @@ function ThemePopover() {
   const p = useStore((s) => (s.selectedPresentationId ? s.presentations[s.selectedPresentationId] : undefined));
   const s = useStore.getState();
   const activeId = p ? (themes.some((t) => t.id === p.themeId) ? p.themeId : defaultId) : null;
+  const applying = useRef<number | undefined>(undefined);
 
   return (
     <>
@@ -389,8 +395,16 @@ function ThemePopover() {
           <div
             key={t.id}
             className={`theme-card ${activeId === t.id ? 'selected' : ''}`}
-            onClick={() => p && s.updatePresentation(p.id, { themeId: t.id })}
-            onDoubleClick={() => s.setUI({ editingThemeId: t.id })}
+            onClick={(e) => {
+              // A double-click opens the theme without applying it: the click waits to see if a second follows.
+              window.clearTimeout(applying.current);
+              if (e.detail > 1 || !p) return;
+              applying.current = window.setTimeout(() => s.updatePresentation(p.id, { themeId: t.id }), DOUBLE_CLICK_MS);
+            }}
+            onDoubleClick={() => {
+              window.clearTimeout(applying.current);
+              s.setUI({ editingThemeId: t.id });
+            }}
           >
             <div className="theme-card-canvas">
               <SlidePreview text={SAMPLE} theme={t} />
@@ -414,6 +428,13 @@ function ThemePopover() {
 
 /** Where the focus was when More was pressed. */
 let moreContext: EditContext | null = null;
+
+/** The last thing focused outside the toolbar (and its menus), for More opened from the keyboard. */
+let focusBeforeToolbar: Element | null = null;
+if (typeof document !== 'undefined')
+  document.addEventListener('focusin', (e) => {
+    if (e.target instanceof Element && !e.target.closest('.toolbar, .context-menu')) focusBeforeToolbar = e.target;
+  });
 
 /**
  * More: the menu bar's File and Edit menus (for a browser, which has no menu bar), and the

@@ -3131,6 +3131,9 @@ body.resizing-y * {
 .output-region {
   position: absolute;
   overflow: hidden;
+  /* A click or double-click on an output mustn't highlight the words in front of everyone. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .output-surface {

@@ -139,6 +139,26 @@ describe('reordering', () => {
     expect(moveBefore(['a', 'b', 'c'], (x) => x, ['a', 'b'], null)).toEqual(['c', 'a', 'b']);
     expect(moveBefore(['a', 'b', 'c'], (x) => x, ['z'], 'a')).toEqual(['a', 'b', 'c']);
   });
+
+  it('moves several before one of themselves: before the next that stays', () => {
+    // B and D dropped just after A (before B, which is moving): A, B, D, C.
+    expect(moveBefore(['a', 'b', 'c', 'd'], (x) => x, ['b', 'd'], 'b')).toEqual(['a', 'b', 'd', 'c']);
+    // Nothing after it stays: to the end.
+    expect(moveBefore(['a', 'b', 'c'], (x) => x, ['a', 'c'], 'c')).toEqual(['b', 'a', 'c']);
+    // One onto itself stays where it is.
+    expect(moveBefore(['a', 'b', 'c'], (x) => x, ['b'], 'b')).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('when the outro ends', () => {
+  it('does what the video says when there is no logo to show', () => {
+    useStore.setState({ media: [video('out', { outro: true, playback: 'clear' })] });
+    s().updateSettings({ logoAfterOutro: true, logoMediaId: undefined });
+    s().setLiveMedia('out');
+    s().mediaEnded();
+    expect(s().live).toMatchObject({ mediaId: null, logo: false });
+    s().updateSettings({ logoAfterOutro: false });
+  });
 });
 
 describe('outros', () => {

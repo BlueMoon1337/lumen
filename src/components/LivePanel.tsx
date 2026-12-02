@@ -339,7 +339,9 @@ function TimersTab() {
               />
             )}
             <button className={`btn small ${timer.running ? 'on' : ''}`} onClick={timer.running ? s.pauseTimer : s.startTimer}>
-              <Icon name={timer.running ? 'pause' : 'play'} size={12} /> {timer.running ? 'Pause' : 'Start'}
+              {/* A countdown to a time of day can't pause: it stops. */}
+              <Icon name={!timer.running ? 'play' : timer.mode === 'toTime' ? 'stop' : 'pause'} size={12} />{' '}
+              {!timer.running ? 'Start' : timer.mode === 'toTime' ? 'Stop' : 'Pause'}
             </button>
             <IconButton icon="reset" title="Reset" onClick={s.resetTimer} />
           </div>

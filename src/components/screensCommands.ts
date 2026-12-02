@@ -75,7 +75,14 @@ export function useScreensCommands() {
         runScreensCommand('edit-looks');
       };
       window.addEventListener('keydown', onKey);
-      const stops = [useStore.subscribe(sync), useCapture.subscribe(sync), bridge.onMenu((id) => void runScreensCommand(id))];
+      // A check item the menu flipped by itself (choosing the live look again, say) is put right
+      // even when the command changed nothing.
+      const run = (id: string) => {
+        if (!runScreensCommand(id)) return;
+        sent = '';
+        sync();
+      };
+      const stops = [useStore.subscribe(sync), useCapture.subscribe(sync), bridge.onMenu(run)];
       return () => {
         stops.forEach((stop) => stop());
         window.removeEventListener('keydown', onKey);

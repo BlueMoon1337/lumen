@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { TimerState, VideoClock } from './types';
+import { nextOccurrence } from './util';
 
 /** Re-renders every `ms` so clocks and countdowns stay current. */
 export function useNow(ms = 250): number {
@@ -34,7 +35,12 @@ export function shownVideoClock(clock: VideoClock | undefined, now: number): num
   return left == null ? null : Math.max(0, left);
 }
 
-/** Time left on the Timers tab's countdown. It stops at 0:00 (there's no overtime). */
+/**
+ * Time left on the Timers tab's countdown. It stops at 0:00 (there's no overtime). A countdown to
+ * a time of day has no length of its own: until it's started it shows the time left until then.
+ */
 export function timerRemaining(t: TimerState, now: number): number {
-  return Math.max(0, t.running && t.endsAt != null ? t.endsAt - now : t.remainingMs);
+  if (t.running && t.endsAt != null) return Math.max(0, t.endsAt - now);
+  if (t.mode === 'toTime') return nextOccurrence(t.targetTime, now) - now;
+  return Math.max(0, t.remainingMs);
 }

@@ -162,7 +162,9 @@ pub fn set_edit_state(menu: tauri::State<'_, EditMenu>, state: EditState) {
 }
 
 /// macOS: with a panel or sheet in front (a Save panel's name field, say), Edit's commands go to
-/// it, as AppKit's own items would. Returns whether it did.
+/// it, as AppKit's own items would. Returns whether it did. With one of Lumen's own windows in
+/// front (an output, say) they go to the operator window as usual: sent to an output, Select All
+/// would highlight the words on the screens.
 #[cfg(target_os = "macos")]
 pub fn forward_to_panel(app: &AppHandle, id: &str) -> bool {
     use objc2::sel;
@@ -178,8 +180,8 @@ pub fn forward_to_panel(app: &AppHandle, id: &str) -> bool {
         "select-all" => sel!(selectAll:),
         _ => return false,
     };
-    let main_is_key = app.get_webview_window("main").and_then(|w| w.is_focused().ok()).unwrap_or(false);
-    if main_is_key {
+    let lumen_window_is_key = app.webview_windows().values().any(|w| w.is_focused().unwrap_or(false));
+    if lumen_window_is_key {
         return false;
     }
     native::send(action);

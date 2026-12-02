@@ -186,13 +186,42 @@ export function titleFromText(text: string): string {
     .trim();
 }
 
+/**
+ * The names groups are written under in text, by group id: their own, or with a number for a name
+ * an earlier group already has ("Chorus 2"), as parseLyrics names a second group of the same name.
+ * Written that way, each group (and each repeat of it) reads back as itself.
+ */
+export function textGroupNames(p: Pick<Presentation, 'groups' | 'arrangement'>): Map<string, string> {
+  const order = p.arrangement.length ? p.arrangement : p.groups.map((g) => g.id);
+  const names = new Map<string, string>();
+  const used = new Set<string>();
+  const name = (g: Group) => {
+    if (names.has(g.id)) return;
+    let written = g.name;
+    if (used.has(written.toLowerCase())) {
+      let n = 2;
+      while (used.has(`${g.name} ${n}`.toLowerCase())) n++;
+      written = `${g.name} ${n}`;
+    }
+    used.add(written.toLowerCase());
+    names.set(g.id, written);
+  };
+  for (const id of order) {
+    const group = p.groups.find((g) => g.id === id);
+    if (group) name(group);
+  }
+  for (const group of p.groups) name(group);
+  return names;
+}
+
 /** Inverse of parseLyrics, used to load a presentation into the text editor. */
 export function presentationToText(p: Presentation): string {
   const seen = new Set<string>();
   const order = p.arrangement.length ? p.arrangement : p.groups.map((g) => g.id);
+  const names = textGroupNames(p);
   const blocks: string[] = [];
   const emit = (group: Group) => {
-    const header = `[${group.name}]`;
+    const header = `[${names.get(group.id) ?? group.name}]`;
     if (seen.has(group.id)) {
       blocks.push(header);
       return;

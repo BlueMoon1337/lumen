@@ -535,7 +535,7 @@ function MediaTile({
         e.preventDefault();
         e.stopPropagation();
         const before = side(e) === 'before' ? item.id : next;
-        if (ids.includes(item.id) || (before && ids.includes(before))) return;
+        if (ids.includes(item.id)) return;
         const pl = playlistId ? s.mediaPlaylists.find((x) => x.id === playlistId) : undefined;
         if (!pl) return s.moveMedia(ids, before);
         // Into a playlist from elsewhere, they join the playlist there.

@@ -188,6 +188,9 @@ class Visibility {
 }
 
 const LAYERS = ['videoInput', 'background', 'cover', 'slide', 'announcement', 'message', 'logo'] as const;
+
+/** How long a video or picture goes undrawn before the capture lets go of its copy. */
+const UNUSED_MS = 10_000;
 type LayerName = (typeof LAYERS)[number];
 
 /** Draws an audience screen at a size, frame after frame. */
@@ -200,6 +203,8 @@ export class ScreenRenderer {
   >;
   private shown = Object.fromEntries(LAYERS.map((l) => [l, new Visibility()])) as Record<LayerName, Visibility>;
   private media = new Map<string, Drawable | null | 'loading'>();
+  /** When each picture or video was last drawn, so copies of videos no longer shown can stop. */
+  private drawnAt = new Map<string, number>();
   private words = new Map<string, HTMLCanvasElement>();
   private camera: { deviceId: string; video: HTMLVideoElement; stream: MediaStream | null } | null = null;
 
@@ -218,6 +223,7 @@ export class ScreenRenderer {
 
   /** An image, or a playing copy of a video, once loaded; null until then. */
   private source(mediaId: string, live: boolean): Drawable | null {
+    this.drawnAt.set(mediaId, performance.now());
     if (live) {
       // The operator window's clock of the live video plays its sound only: the capture draws its own copy.
       const v = liveVideoElement();
@@ -439,12 +445,34 @@ export class ScreenRenderer {
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     for (const layer of LAYERS) f[layer].draw(ctx, now, visible[layer]);
     ctx.restore();
+    this.forgetUnused();
+  }
+
+  /** Stops and lets go of videos (and pictures) not drawn for a while: a long capture shows many. */
+  private forgetUnused() {
+    const now = performance.now();
+    for (const [id, at] of this.drawnAt) {
+      if (now - at < UNUSED_MS) continue;
+      const m = this.media.get(id);
+      if (m === 'loading') continue;
+      if (m instanceof HTMLVideoElement) {
+        m.pause();
+        m.removeAttribute('src');
+        m.load();
+      } else if (m instanceof ImageBitmap) m.close();
+      this.media.delete(id);
+      this.drawnAt.delete(id);
+    }
   }
 
   dispose() {
     this.stopCamera();
-    for (const m of this.media.values()) if (m instanceof HTMLVideoElement) m.removeAttribute('src');
+    for (const m of this.media.values()) {
+      if (m instanceof HTMLVideoElement) m.removeAttribute('src');
+      else if (m instanceof ImageBitmap) m.close();
+    }
     this.media.clear();
+    this.drawnAt.clear();
     this.words.clear();
   }
 }
@@ -614,6 +642,8 @@ let starting: Promise<boolean> | null = null;
 export function startCapture(): Promise<boolean> {
   // A second press while the first is still opening the file waits for it, rather than starting another recorder.
   if (session) return Promise.resolve(true);
+  // Nor while the last recording is still being finished: the new file would take its last part.
+  if (useCapture.getState().stopping) return Promise.resolve(false);
   starting ??= beginCapture().finally(() => (starting = null));
   return starting;
 }
@@ -724,4 +754,6 @@ export async function stopCapture(): Promise<void> {
   if (file) notify(window.lumenDesktop ? `Capture saved to ${file}` : `Capture saved as “${file}”.`);
 }
 
-export const toggleCapture = () => (session ? stopCapture() : startCapture().then(() => {}));
+/** Start or Stop Capture. Pressed again while a recording is being finished, it waits for that. */
+export const toggleCapture = () =>
+  session ? stopCapture() : useCapture.getState().stopping ? Promise.resolve() : startCapture().then(() => {});

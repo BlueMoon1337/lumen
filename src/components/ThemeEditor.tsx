@@ -4,7 +4,7 @@ import type { Theme, ThemeTextBox } from '../types';
 import { SlidePreview } from './Canvas';
 import { deleteTheme } from './deleting';
 import { FontSelect } from './FontSelect';
-import { Dialog } from './ui';
+import { Dialog, NumberField } from './ui';
 
 const SAMPLE = 'Amazing grace, how sweet the sound\nThat saved a wretch like me';
 const VERSE = 'For God so loved the world, that he gave his only begotten Son';
@@ -17,6 +17,10 @@ const newCaptionBox = (t: Theme): ThemeTextBox => ({
   verticalAlign: 'bottom',
   fontSize: Math.round(t.fontSize * 0.55),
 });
+
+/** A text box's opposite margins leave at least 5% of the slide for its words. */
+const MAX_MARGINS = 95;
+const OPPOSITE = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' } as const;
 
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -76,13 +80,7 @@ export function ThemeEditorDialog() {
               <FontSelect value={t.fontFamily} onChange={(fontFamily) => set({ fontFamily })} />
             </Row>
             <Row label="Max size">
-              <input
-                type="number"
-                min={12}
-                max={300}
-                value={t.fontSize}
-                onChange={(e) => set({ fontSize: Number(e.target.value) || 12 })}
-              />
+              <NumberField min={12} max={300} value={t.fontSize} onChange={(fontSize) => set({ fontSize })} />
             </Row>
             <Row label="Weight">
               <select value={t.fontWeight} onChange={(e) => set({ fontWeight: Number(e.target.value) })}>
@@ -97,14 +95,7 @@ export function ThemeEditorDialog() {
               <input type="color" value={t.color} onChange={(e) => set({ color: e.target.value })} />
             </Row>
             <Row label="Line height">
-              <input
-                type="number"
-                step={0.05}
-                min={0.8}
-                max={2.5}
-                value={t.lineHeight}
-                onChange={(e) => set({ lineHeight: Number(e.target.value) || 1 })}
-              />
+              <NumberField step={0.05} min={0.8} max={2.5} value={t.lineHeight} onChange={(lineHeight) => set({ lineHeight })} />
             </Row>
             <Row label="Style">
               <span className="checks">
@@ -121,20 +112,13 @@ export function ThemeEditorDialog() {
             </Row>
             <Row label="Outline">
               <span className="pair">
-                <input type="number" min={0} max={20} value={t.outline} onChange={(e) => set({ outline: Number(e.target.value) || 0 })} />
+                <NumberField min={0} max={20} value={t.outline} onChange={(outline) => set({ outline })} />
                 <input type="color" value={t.outlineColor} onChange={(e) => set({ outlineColor: e.target.value })} />
               </span>
             </Row>
             {!box && (
               <Row label="Caption size">
-                <input
-                  type="number"
-                  step={0.05}
-                  min={0.2}
-                  max={1}
-                  value={t.captionScale}
-                  onChange={(e) => set({ captionScale: Number(e.target.value) || 0.5 })}
-                />
+                <NumberField step={0.05} min={0.2} max={1} value={t.captionScale} onChange={(captionScale) => set({ captionScale })} />
               </Row>
             )}
           </fieldset>
@@ -164,13 +148,7 @@ export function ThemeEditorDialog() {
                   <FontSelect value={box.fontFamily ?? t.fontFamily} onChange={(fontFamily) => setBox({ fontFamily })} />
                 </Row>
                 <Row label="Max size">
-                  <input
-                    type="number"
-                    min={12}
-                    max={300}
-                    value={box.fontSize}
-                    onChange={(e) => setBox({ fontSize: Number(e.target.value) || 12 })}
-                  />
+                  <NumberField min={12} max={300} value={box.fontSize} onChange={(fontSize) => setBox({ fontSize })} />
                 </Row>
                 <Row label="Color">
                   <input type="color" value={box.color ?? t.color} onChange={(e) => setBox({ color: e.target.value })} />
@@ -191,12 +169,11 @@ export function ThemeEditorDialog() {
                 </Row>
                 {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
                   <Row key={side} label={`Margin ${side} %`}>
-                    <input
-                      type="number"
+                    <NumberField
                       min={0}
-                      max={95}
+                      max={MAX_MARGINS - box.inset[OPPOSITE[side]]}
                       value={box.inset[side]}
-                      onChange={(e) => setBox({ inset: { ...box.inset, [side]: Number(e.target.value) || 0 } })}
+                      onChange={(v) => setBox({ inset: { ...box.inset, [side]: v } })}
                     />
                   </Row>
                 ))}
@@ -224,7 +201,12 @@ export function ThemeEditorDialog() {
             </Row>
             {(['top', 'right', 'bottom', 'left'] as const).map((side) => (
               <Row key={side} label={`Margin ${side} %`}>
-                <input type="number" min={0} max={95} value={t.inset[side]} onChange={(e) => setInset(side, Number(e.target.value) || 0)} />
+                <NumberField
+                  min={0}
+                  max={MAX_MARGINS - t.inset[OPPOSITE[side]]}
+                  value={t.inset[side]}
+                  onChange={(v) => setInset(side, v)}
+                />
               </Row>
             ))}
             <Row label="Text box fill">
@@ -264,11 +246,13 @@ export function ThemeEditorDialog() {
               <Row label="Media">
                 <select value={t.background.mediaId ?? ''} onChange={(e) => setBg({ mediaId: e.target.value || undefined })}>
                   <option value="">Choose…</option>
-                  {media.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
+                  {media
+                    .filter((m) => m.kind !== 'audio')
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
                 </select>
               </Row>
             )}

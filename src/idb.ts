@@ -32,13 +32,23 @@ function db(): Promise<IDBDatabase> {
   return dbPromise;
 }
 
+/**
+ * Runs one request. A change is done only once its transaction has committed: a write can still
+ * fail then (a full disk is reported as the transaction aborts), after the request said success.
+ */
 export function idbRequest<T>(store: StoreName, mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   return db().then(
     (d) =>
       new Promise<T>((resolve, reject) => {
-        const req = run(d.transaction(store, mode).objectStore(store));
-        req.onsuccess = () => resolve(req.result);
+        const tx = d.transaction(store, mode);
+        const req = run(tx.objectStore(store));
         req.onerror = () => reject(req.error);
+        if (mode === 'readonly') {
+          req.onsuccess = () => resolve(req.result);
+          return;
+        }
+        tx.oncomplete = () => resolve(req.result);
+        tx.onabort = () => reject(tx.error ?? req.error ?? new Error('The change couldn’t be saved.'));
       }),
   );
 }

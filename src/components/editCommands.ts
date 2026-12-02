@@ -260,8 +260,7 @@ export function selectedSlides(s: AppState, p: Presentation): string[] {
   return ids;
 }
 
-export function editContext(): EditContext {
-  const active = document.activeElement;
+export function editContext(active: Element | null = document.activeElement): EditContext {
   const el = textField(active);
   if (el) return { kind: 'text', el, saved: saveSelection(el) };
   const s = st();

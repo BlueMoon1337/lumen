@@ -41,6 +41,20 @@ describe('live control', () => {
     expect(useStore.getState().live.slide).toMatchObject({ presentationId: titled('Holy, Holy, Holy').id, index: 7 });
   });
 
+  it('passes over a playlist item with no slides', () => {
+    const s = useStore.getState();
+    const holy = playlistItem('Holy, Holy, Holy');
+    const empty = s.createPresentation({ title: 'Empty' }, '');
+    const at = useStore.getState().playlists[0].items.findIndex((it) => it.id === holy.id);
+    s.addToPlaylist(empty, at + 1);
+    s.select(titled('Holy, Holy, Holy').id, holy.id);
+    s.goLive(titled('Holy, Holy, Holy').id, 7, holy.id);
+    s.next();
+    expect(useStore.getState().live.slide).toMatchObject({ presentationId: titled('Amazing Grace').id, index: 0 });
+    useStore.getState().prev();
+    expect(useStore.getState().live.slide).toMatchObject({ presentationId: titled('Holy, Holy, Holy').id, index: 7 });
+  });
+
   it('stops at the end when continuing is turned off', () => {
     const s = useStore.getState();
     s.updateSettings({ advanceAcrossItems: false });
@@ -100,6 +114,28 @@ describe('timer', () => {
     expect(useStore.getState().timer.remainingMs).toBeLessThanOrEqual(60_000);
     s.resetTimer();
     expect(useStore.getState().timer.remainingMs).toBe(60_000);
+  });
+
+  it('counts down to a time of day before it starts, and stops rather than pausing', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 0, 4, 9, 0, 0));
+      const s = useStore.getState();
+      s.setTimer({ mode: 'toTime', targetTime: '09:30', durationMs: 5 * 60_000 });
+      expect(timerRemaining(useStore.getState().timer, Date.now())).toBe(30 * 60_000);
+      s.startTimer();
+      vi.advanceTimersByTime(5 * 60_000);
+      s.pauseTimer();
+      expect(useStore.getState().timer).toMatchObject({ running: false, endsAt: null });
+      // Stopped, it still shows the time left until then, and starting again doesn't jump.
+      expect(shownTimer(useStore.getState().timer, Date.now())).toBe(25 * 60_000);
+      s.startTimer();
+      expect(timerRemaining(useStore.getState().timer, Date.now())).toBe(25 * 60_000);
+      s.resetTimer();
+      s.setTimer({ mode: 'duration' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stops at 0:00, with no overtime, back at its length (and takes the music it was fading with it)', () => {

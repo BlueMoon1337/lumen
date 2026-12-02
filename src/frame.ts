@@ -1,4 +1,5 @@
 import { DEFAULT_APP_ICON } from './appIcons';
+import { BIBLE_LIVE_ID } from './bibleSlides';
 import { getSequence } from './lyrics';
 import { adjacentPlaylistItem, type AppState } from './store';
 import { copyrightLine, resolveTheme, slideTheme, toFrameBackground } from './theme';
@@ -50,7 +51,9 @@ export function buildFrame(s: AppState): OutputFrame {
   const slide =
     p && entry && ref
       ? {
-          key: `${p.id}:${ref.index}`,
+          // Every Bible passage goes live as the same presentation: its copy's time tells them apart,
+          // so a new passage comes in with its transition even at the same verse number.
+          key: p.id === BIBLE_LIVE_ID ? `${p.id}:${p.updatedAt}:${ref.index}` : `${p.id}:${ref.index}`,
           text: entry.slide.text,
           caption: entry.slide.caption,
           footer: showCredit ? copyrightLine(p, s.settings) : undefined,

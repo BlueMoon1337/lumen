@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { deleteBibleText, type BibleMeta } from './bible';
 import { BIBLE_DRAFT_ID, BIBLE_LIVE_ID } from './bibleSlides';
-import { colorForGroup, getSequence, parseLyrics } from './lyrics';
+import { colorForGroup, getSequence, parseLyrics, textGroupNames } from './lyrics';
 import { upgradeGroupPresets } from './labels';
 import { deleteMediaBlob, storeMediaFile } from './media';
 import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScreens } from './screens';
@@ -485,7 +485,7 @@ export function activePlaylist(s: LibraryData): Playlist | undefined {
   return s.playlists.find((p) => p.id === s.activePlaylistId) ?? s.playlists[0];
 }
 
-/** The presentation item before/after `itemId` in whichever playlist holds it. */
+/** The presentation item (one with slides) before/after `itemId` in whichever playlist holds it. */
 export function adjacentPlaylistItem(
   s: LibraryData,
   itemId: string | null | undefined,
@@ -496,7 +496,9 @@ export function adjacentPlaylistItem(
   if (i < 0) return null;
   for (i += dir; i >= 0 && i < items.length; i += dir) {
     const it = items[i];
-    if (it.type === 'presentation' && s.presentations[it.presentationId]) return it;
+    // One with no slides is passed over: going live with it would only blank the screen.
+    const p = it.type === 'presentation' ? s.presentations[it.presentationId] : undefined;
+    if (p && getSequence(p).length) return it as Extract<PlaylistItem, { type: 'presentation' }>;
   }
   return null;
 }
@@ -582,7 +584,16 @@ function joinTab(m: MediaItem, tab: MarkedTab): MediaItem {
 /** The list with the items whose keys are `ids` moved, in their order, before `beforeId` (or to the end). */
 export function moveBefore<T>(list: T[], key: (x: T) => string, ids: string[], beforeId: string | null): T[] {
   const moving = list.filter((x) => ids.includes(key(x)));
-  if (!moving.length || (beforeId !== null && ids.includes(beforeId))) return list;
+  if (!moving.length) return list;
+  // Before one of those moving: before the first after it that stays (or at the end).
+  if (beforeId !== null && ids.includes(beforeId)) {
+    const at = list.findIndex((x) => key(x) === beforeId);
+    beforeId =
+      list
+        .slice(at + 1)
+        .map(key)
+        .find((k) => !ids.includes(k)) ?? null;
+  }
   const rest = list.filter((x) => !ids.includes(key(x)));
   const at = beforeId === null ? -1 : rest.findIndex((x) => key(x) === beforeId);
   return at < 0 ? [...rest, ...moving] : [...rest.slice(0, at), ...moving, ...rest.slice(at)];
@@ -747,7 +758,10 @@ export function nextMedia(s: Pick<LibraryData, 'media' | 'mediaPlaylists'>, id: 
 }
 
 function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arrangement'>) {
-  const old = new Map(p.groups.map((g) => [g.name.toLowerCase(), g]));
+  // By the names the text has them under, so two groups of the same name ("Chorus" and, written,
+  // "Chorus 2") each find their own.
+  const written = textGroupNames(p);
+  const old = new Map(p.groups.map((g) => [(written.get(g.id) ?? g.name).toLowerCase(), g]));
   const ids = new Map<string, string>();
   const groups = parsed.groups.map((g) => {
     const prev = old.get(g.name.toLowerCase());
@@ -768,7 +782,9 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
           }
         : slide;
     });
-    return { ...g, id: prev.id, color: prev.color, slides };
+    // Left as written, a numbered name is still the group's own ("Chorus", not "Chorus 2").
+    const name = g.name === written.get(prev.id) ? prev.name : g.name;
+    return { ...g, id: prev.id, name, color: prev.color, slides };
   });
   return { groups, arrangement: parsed.arrangement.map((id) => ids.get(id) ?? id) };
 }
@@ -1751,7 +1767,11 @@ export const useStore = create<AppState>()(
           const item = s.media.find((m) => m.id === s.live.mediaId);
           if (!item || item.kind !== 'video') return;
           // Settings ▸ Outro: the logo (and a playlist with it) when the outro is over.
-          if (item.outro && s.settings.logoAfterOutro) return s.afterOutro();
+          if (item.outro && s.settings.logoAfterOutro) {
+            s.afterOutro();
+            // With no logo to show, the video still does what it's set to (clear, or play the next).
+            if (s.media.some((m) => m.id === s.settings.logoMediaId)) return;
+          }
           // Countdown Videos: the logo when the countdown is over (unless turned off).
           if (item.countdown && s.settings.logoAfterCountdown !== false && s.media.some((m) => m.id === s.settings.logoMediaId))
             return set((st) => ({ live: { ...clearLive(st.live, ['slide', 'media']), logo: true } }));
@@ -1810,6 +1830,8 @@ export const useStore = create<AppState>()(
           whenTimerEnds(get().timer.endsAt);
         },
         pauseTimer: () => {
+          // A countdown to a time of day can't wait for anyone: it stops, ready to start again.
+          if (get().timer.mode === 'toTime') return get().resetTimer();
           set((s) => {
             if (!s.timer.running || s.timer.endsAt == null) return {};
             return { timer: { ...s.timer, running: false, endsAt: null, remainingMs: Math.max(0, s.timer.endsAt - Date.now()) } };

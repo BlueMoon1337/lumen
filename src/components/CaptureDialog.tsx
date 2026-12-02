@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   AUTO_MATRIX,
@@ -18,7 +18,7 @@ import type { CaptureEncoding, CapturePreset, CaptureSettings } from '../types';
 import { uid } from '../util';
 import { promptDialog } from './Ask';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
-import { Dialog, Popover } from './ui';
+import { Dialog, NumberField, Popover } from './ui';
 
 const NO_PRESETS: CapturePreset[] = [];
 const SAVE_PRESET = '\u0000save';
@@ -48,15 +48,19 @@ export function useElapsed(since: number | null) {
 
 function CustomEncoding({ value, onDone }: { value: CaptureEncoding; onDone: (e: CaptureEncoding | null) => void }) {
   const [e, setE] = useState(value);
+  // OK can come straight after a field's value is put in range (Return), before it's drawn again.
+  const latest = useRef(e);
   const field = (key: keyof CaptureEncoding, label: string, min: number, max: number) => (
     <label className="cap-custom-field">
       <span>{label}</span>
-      <input
-        type="number"
+      <NumberField
         min={min}
         max={max}
         value={e[key]}
-        onChange={(ev) => setE({ ...e, [key]: Math.round(Math.min(max, Math.max(min, Number(ev.target.value) || min))) })}
+        onChange={(n) => {
+          latest.current = { ...latest.current, [key]: Math.round(n) };
+          setE(latest.current);
+        }}
         aria-label={label}
       />
     </label>
@@ -66,8 +70,9 @@ function CustomEncoding({ value, onDone }: { value: CaptureEncoding; onDone: (e:
       className="cap-custom"
       onSubmit={(ev) => {
         ev.preventDefault();
+        const done = latest.current;
         // Encoders want even sizes.
-        onDone({ ...e, width: e.width - (e.width % 2), height: e.height - (e.height % 2) });
+        onDone({ ...done, width: done.width - (done.width % 2), height: done.height - (done.height % 2) });
       }}
     >
       <div className="pop-title">Custom Encoding</div>

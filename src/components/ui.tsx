@@ -2,6 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type InputHTMLAttributes,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -169,6 +170,56 @@ export function Dialog({
         <div className="dialog-body">{children}</div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A number field a new value can be typed into. What's typed stays as typed; it goes in as soon as
+ * it's a number in range (so the arrows and a finished value apply at once), and on leaving the
+ * field at the nearest allowed value. Clearing the field and leaving it puts the value back.
+ */
+export function NumberField({
+  value,
+  min,
+  max,
+  onChange,
+  onBlur,
+  onKeyDown,
+  ...rest
+}: {
+  value: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'value' | 'min' | 'max' | 'onChange'>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const parse = (text: string) => (text.trim() === '' ? null : Number(text));
+  return (
+    <input
+      {...rest}
+      type="number"
+      min={min}
+      max={max}
+      value={draft ?? value}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = parse(e.target.value);
+        if (n != null && Number.isFinite(n) && n >= min && n <= max) onChange(n);
+      }}
+      onBlur={(e) => {
+        const n = parse(e.target.value);
+        if (n != null && Number.isFinite(n)) {
+          const kept = Math.min(max, Math.max(min, n));
+          if (kept !== value) onChange(kept);
+        }
+        setDraft(null);
+        onBlur?.(e);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        onKeyDown?.(e);
+      }}
+    />
   );
 }
 

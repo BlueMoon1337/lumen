@@ -73,7 +73,13 @@ export function useViewCommands() {
         bridge.setViewState(state);
       };
       sync();
-      const stops = [useStore.subscribe(sync), bridge.onMenu((id) => void runViewCommand(id))];
+      // A check item the menu flipped by itself is put right even when the command changed nothing.
+      const run = (id: string) => {
+        if (!runViewCommand(id)) return;
+        sent = '';
+        sync();
+      };
+      const stops = [useStore.subscribe(sync), bridge.onMenu(run)];
       return () => stops.forEach((stop) => stop());
     }
     const onKey = (e: KeyboardEvent) => {
