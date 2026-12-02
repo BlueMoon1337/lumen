@@ -58,10 +58,14 @@ function useDelayed<T>(value: T, ms: number): T {
     }, ms);
     timers.current.add(t);
   }, [value, ms]);
+  // A new delay drops the frames still waiting on the old one (and so does closing).
   useEffect(() => {
     const pending = timers.current;
-    return () => pending.forEach(clearTimeout);
-  }, []);
+    return () => {
+      pending.forEach(clearTimeout);
+      pending.clear();
+    };
+  }, [ms]);
   return ms > 0 ? shown : value;
 }
 

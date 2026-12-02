@@ -181,7 +181,7 @@ pub fn finder_file(
 
 /// Saves an item's copy (the request's bytes), named by `x-file-name`, in the folder `x-folder` names.
 #[tauri::command]
-pub fn write_finder_file(app: AppHandle, request: Request<'_>) -> Result<(), String> {
+pub async fn write_finder_file(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     let header = |key: &str| crate::files::header(&request, key);
     let name = header("x-file-name");
     check_name(&name)?;
@@ -191,7 +191,14 @@ pub fn write_finder_file(app: AppHandle, request: Request<'_>) -> Result<(), Str
         return Err("There was nothing to save.".into());
     };
     let path = dir.join(&name);
-    std::fs::write(&path, bytes).map_err(|e| format!("Couldn’t save {}: {e}", path.display()))
+    // Written beside it first, so a failed save (a full disk) never leaves half a copy in its place.
+    let part = dir.join(format!(".{name}.lumen-part"));
+    let saved = std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, &path));
+    if let Err(e) = saved {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("Couldn’t save {}: {e}", path.display()));
+    }
+    Ok(())
 }
 
 /// Opens Finder (Explorer on Windows) with the copy selected.

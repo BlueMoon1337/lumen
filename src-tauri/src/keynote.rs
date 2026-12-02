@@ -102,7 +102,12 @@ pub async fn keynote_export(exports: tauri::State<'_, KeynoteExports>, request: 
     };
     let id = new_id();
     let dir = std::env::temp_dir().join(format!("lumen-keynote-{id}"));
-    let result = export(&dir, bytes);
+    // Keynote can take minutes: off the async runtime's threads, which other commands need meanwhile.
+    let (bytes, at) = (bytes.to_vec(), dir.clone());
+    let result = tauri::async_runtime::spawn_blocking(move || export(&at, &bytes))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
     let (info, images, pptx) = match result {
         Ok(r) => r,
         Err(e) => {

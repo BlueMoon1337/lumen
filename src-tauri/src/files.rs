@@ -225,7 +225,7 @@ pub async fn choose_export_folder(app: AppHandle, folder: tauri::State<'_, Expor
 
 /// Writes one file into the folder chosen last. Its name can't lead out of that folder.
 #[tauri::command]
-pub fn write_export_file(folder: tauri::State<'_, ExportFolder>, request: Request<'_>) -> Result<(), String> {
+pub async fn write_export_file(folder: tauri::State<'_, ExportFolder>, request: Request<'_>) -> Result<(), String> {
     let name = header(&request, "x-file-name");
     if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
         return Err(format!("“{name}” isn’t a file name Lumen can save."));

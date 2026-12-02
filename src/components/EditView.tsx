@@ -28,7 +28,7 @@ import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { ColorButton } from './ColorPicker';
 import { DeckEditor } from './DeckEditor';
 import { canvasMenu, groupMenu, slideMenu } from './menus';
-import { LabelTag, MediaBadge, TransitionBadge, useMediaDrop } from './ShowView';
+import { addSlideAndEdit, LabelTag, MediaBadge, TransitionBadge, useMediaDrop } from './ShowView';
 import { LibraryOptions } from './Sidebar';
 import { AlignButtons } from './Toolbar';
 import { TransitionButton } from './TransitionPicker';
@@ -119,14 +119,7 @@ export function EditOutline({ presentation: p, showObjects }: { presentation: Pr
     <aside className="outline">
       <div className="outline-header">
         <span className="list-label">{p.title}</span>
-        <IconButton
-          icon="plus"
-          title="Add slide"
-          onClick={() => {
-            const id = s.addSlide(p.id, selectedId);
-            s.openEditor(id);
-          }}
-        />
+        <IconButton icon="plus" title="Add slide" onClick={() => addSlideAndEdit(p.id, selectedId)} />
       </div>
       {/* Edit's commands and the Delete key work on the selected slides (editCommands.ts). */}
       <div className="outline-list" tabIndex={-1}>

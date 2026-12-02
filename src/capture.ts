@@ -8,7 +8,7 @@
  * a web page doesn't have.
  */
 import { create } from 'zustand';
-import { audioElement } from './components/AudioPlayer';
+import { audioElements } from './components/AudioPlayer';
 import { CANVAS_H, CANVAS_W, resolveTokens } from './components/Canvas';
 import { liveVideoElement } from './components/MediaClock';
 import { downloadFile } from './components/ui';
@@ -557,8 +557,7 @@ function soundTrack(matrix: CaptureSettings['audio']['matrix']): { track: MediaS
     const out = ctx.createMediaStreamDestination();
     merge.connect(out);
     const connected: AudioNode[] = [];
-    const track = audioElement();
-    if (track) {
+    for (const track of audioElements()) {
       const node = sourceFor(ctx, track, true);
       node.connect(mix);
       connected.push(node);
@@ -609,9 +608,17 @@ let session: {
   done: Promise<void>;
 } | null = null;
 
+let starting: Promise<boolean> | null = null;
+
 /** Starts recording the chosen audience screen with the capture settings. */
-export async function startCapture(): Promise<boolean> {
-  if (session) return true;
+export function startCapture(): Promise<boolean> {
+  // A second press while the first is still opening the file waits for it, rather than starting another recorder.
+  if (session) return Promise.resolve(true);
+  starting ??= beginCapture().finally(() => (starting = null));
+  return starting;
+}
+
+async function beginCapture(): Promise<boolean> {
   const s = useStore.getState();
   const settings = captureSettings(s);
   const type = recorderType(settings.codec);

@@ -46,7 +46,7 @@ fn unique(dir: &Path, name: &str) -> PathBuf {
 
 /// Starts a capture file. Returns its path.
 #[tauri::command]
-pub fn capture_open(app: AppHandle, capture: tauri::State<'_, Capture>, folder: String, name: String) -> Result<String, String> {
+pub async fn capture_open(app: AppHandle, capture: tauri::State<'_, Capture>, folder: String, name: String) -> Result<String, String> {
     if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
         return Err(format!("“{name}” isn’t a file name Lumen can save."));
     }
@@ -65,7 +65,7 @@ pub fn capture_open(app: AppHandle, capture: tauri::State<'_, Capture>, folder: 
 
 /// Adds the next part of the recording (the raw request body) to the file.
 #[tauri::command]
-pub fn capture_write(capture: tauri::State<'_, Capture>, request: Request<'_>) -> Result<(), String> {
+pub async fn capture_write(capture: tauri::State<'_, Capture>, request: Request<'_>) -> Result<(), String> {
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("There was nothing to write.".into());
     };
@@ -77,7 +77,7 @@ pub fn capture_write(capture: tauri::State<'_, Capture>, request: Request<'_>) -
 
 /// Finishes the file.
 #[tauri::command]
-pub fn capture_close(capture: tauri::State<'_, Capture>) -> Result<(), String> {
+pub async fn capture_close(capture: tauri::State<'_, Capture>) -> Result<(), String> {
     if let Some((path, file)) = capture.0.lock().map_err(|e| e.to_string())?.take() {
         file.sync_all().map_err(|e| format!("Couldn’t finish {}: {e}", path.display()))?;
     }

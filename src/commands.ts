@@ -26,6 +26,8 @@ export interface LumenImportResult {
   playlistName: string | null;
   themes: number;
   media: number;
+  /** Media and slide files that couldn't be stored, so were left out. */
+  failed: string[];
 }
 
 /** Imports a Lumen file (File ▸ Export's): its presentations into `category`, and its playlist, themes and media. */
@@ -33,10 +35,25 @@ export async function importLumenFile(file: File, category: Category): Promise<L
   const { file: data, blobs } = readLumenFile(new Uint8Array(await file.arrayBuffer()));
   const s = useStore.getState();
   const plan = planImport(s, data, blobs, category);
-  for (const m of plan.media)
-    await storeMediaFile(m.id, new Blob([blobs.get(m.id)!.slice()], { type: m.mime }), finderName(m), m.kind, m.mime);
-  for (const m of plan.files) await putMediaBlob(m.id, new Blob([blobs.get(m.id)!.slice()], { type: m.mime }));
-  if (plan.media.length) s.addMedia(plan.media);
+  // A file that can't be stored (the disk is full, say) is left out; the rest still come in.
+  const failed: string[] = [];
+  const media = [];
+  for (const m of plan.media) {
+    try {
+      await storeMediaFile(m.id, new Blob([blobs.get(m.id)!.slice()], { type: m.mime }), finderName(m), m.kind, m.mime);
+      media.push(m);
+    } catch (e) {
+      failed.push(`${m.name}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  for (const m of plan.files) {
+    try {
+      await putMediaBlob(m.id, new Blob([blobs.get(m.id)!.slice()], { type: m.mime }));
+    } catch (e) {
+      failed.push(`A slide picture: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  if (media.length) s.addMedia(media);
   if (plan.themes.length) s.addThemes(plan.themes);
   if (plan.presentations.length) s.addPresentations(plan.presentations);
   const playlistId = plan.playlist ? s.addPlaylist(plan.playlist.name, plan.playlist.items) : null;
@@ -45,7 +62,8 @@ export async function importLumenFile(file: File, category: Category): Promise<L
     playlistId,
     playlistName: playlistId ? (useStore.getState().playlists.find((pl) => pl.id === playlistId)?.name ?? null) : null,
     themes: plan.themes.length,
-    media: plan.media.length,
+    media: media.length,
+    failed,
   };
 }
 
@@ -150,6 +168,8 @@ export interface PlaylistImportResult {
   added: number;
   reused: number;
   missing: string[];
+  /** Songs in the file that couldn't be read, with why. */
+  unreadable: string[];
 }
 
 /** Imports a ProPresenter `.proplaylist`: its songs (once each) and then the playlist(s) in order. */
@@ -157,7 +177,7 @@ export async function importPlaylistFile(file: File, category: Category = 'song'
   const bundle = parseProPlaylist(new Uint8Array(await file.arrayBuffer()));
   if (!bundle.playlists.length) throw new Error('This playlist file has no playlists in it.');
   const s = useStore.getState();
-  const result: PlaylistImportResult = { playlistIds: [], names: [], added: 0, reused: 0, missing: [] };
+  const result: PlaylistImportResult = { playlistIds: [], names: [], added: 0, reused: 0, missing: [], unreadable: [] };
   const done = new Map<string, string>();
 
   for (const playlist of bundle.playlists) {
@@ -174,7 +194,14 @@ export async function importPlaylistFile(file: File, category: Category = 'song'
       const key = `${item.file}#${item.arrangementId ?? ''}`;
       let id = done.get(key);
       if (!id) {
-        const data = parseProPresenter7(bundle.files.get(item.file)!, item.name, item.arrangementId);
+        // A song that can't be read is left out; the rest of the playlist still comes in.
+        let data: ImportedPresentation;
+        try {
+          data = parseProPresenter7(bundle.files.get(item.file)!, item.name, item.arrangementId);
+        } catch (e) {
+          result.unreadable.push(`${item.name}: ${e instanceof Error ? e.message : String(e)}`);
+          continue;
+        }
         const r = await reuseOrCreate(data, category);
         id = r.id;
         if (r.reused) result.reused++;
@@ -289,6 +316,7 @@ async function importAll(files: File[], category: Category) {
           const r = await importPlaylistFile(file, category);
           playlists.push(...r.names);
           missing.push(...r.missing);
+          failed.push(...r.unreadable.map((why) => `${file.name} ▸ ${why}`));
           presentations += r.added;
           reused += r.reused;
           openPlaylist = r.playlistIds[0] ?? openPlaylist;
@@ -310,6 +338,7 @@ async function importAll(files: File[], category: Category) {
           }
           themes += r.themes;
           media += r.media;
+          failed.push(...r.failed.map((why) => `${file.name} ▸ ${why}`));
           break;
         }
         case 'pptx':

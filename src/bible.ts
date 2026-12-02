@@ -236,6 +236,13 @@ export const STANDARD_BOOKS: BibleBookMeta[] = VERSE_COUNTS.split('|').map((coun
 export async function lookupOnline(id: string, range: PassageRange): Promise<Passage> {
   const english = STANDARD_BOOKS.find((b) => b.code === range.book.code) ?? range.book;
   const reference = formatRange({ ...range, book: english });
+  // The same limit as an imported Bible, before asking the service for a whole book.
+  let count = 0;
+  for (let c = range.chapter; c <= range.endChapter; c++) {
+    const last = english.verses[c - 1] ?? 0;
+    count += Math.max(0, (c === range.endChapter ? Math.min(range.endVerse, last) : last) - (c === range.chapter ? range.verse : 1) + 1);
+  }
+  if (count > MAX_VERSES) throw new Error(`That passage is over ${MAX_VERSES} verses. Pick a shorter range.`);
   let res: Response;
   try {
     res = await fetch(`https://bible-api.com/${encodeURIComponent(reference)}?translation=${id}`);

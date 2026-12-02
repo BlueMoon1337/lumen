@@ -331,7 +331,12 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
     const move = moves[e.key];
     if (move) {
       e.preventDefault();
-      change((x) => moveElement(x, move[0], move[1]));
+      // Shown as it goes, and kept (one step to undo, one new picture) when the key comes up.
+      const i = selected;
+      setDrag((d) => {
+        const from = d ?? shown;
+        return from && updateElement(from, i, (x) => moveElement(x, move[0], move[1]));
+      });
     } else if (e.key === 'Enter' && element.kind === 'shape') {
       e.preventDefault();
       startTextEditing();
@@ -395,6 +400,10 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
           tabIndex={0}
           data-edit-scope="canvas"
           onKeyDown={onKeyDown}
+          onKeyUp={(e) => {
+            if (drag && e.key.startsWith('Arrow')) commit(drag);
+          }}
+          onBlur={() => drag && commit(drag)}
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest('.float-toolbar, .deck-text-edit')) return;
             if (!(e.target as HTMLElement).closest('.deck-overlay, .element-frame')) {

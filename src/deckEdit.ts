@@ -58,8 +58,9 @@ export function resizeBox(box: Box, dir: HandleDir, dx: number, dy: number, keep
   // The drag in the element's own (unturned) directions.
   const lx = dx * cos + dy * sin;
   const ly = -dx * sin + dy * cos;
-  let w = Math.max(MIN_ELEMENT, box.w + dir.sx * lx);
-  let h = Math.max(MIN_ELEMENT, box.h + dir.sy * ly);
+  // A side not being dragged keeps its size: a straight line (no height) stays straight.
+  let w = dir.sx ? Math.max(MIN_ELEMENT, box.w + dir.sx * lx) : box.w;
+  let h = dir.sy ? Math.max(MIN_ELEMENT, box.h + dir.sy * ly) : box.h;
   if (keepAspect && box.w > 0 && box.h > 0) {
     const ratio = box.w / box.h;
     if (dir.sx && dir.sy) {

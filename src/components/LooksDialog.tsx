@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { DEFAULT_LOOK, LOOK_LAYERS, lookScreen, MASKS, sameLook } from '../looks';
 import { notify } from '../notices';
@@ -73,6 +73,14 @@ export function LooksDialog({ onClose }: { onClose: () => void }) {
   const s = useStore.getState();
 
   const preset = selected === LIVE ? null : looks.find((l) => l.id === selected);
+  // A preset deleted (or undone away) while selected: go back to the live look.
+  const gone = selected !== LIVE && !preset;
+  useEffect(() => {
+    if (gone) {
+      setSelected(LIVE);
+      setDraft(null);
+    }
+  }, [gone]);
   const shown = selected === LIVE ? live : (draft ?? preset ?? DEFAULT_LOOK);
   const ids = screens.map((sc) => sc.id);
   const livePreset = looks.find((l) => l.id === live.id);

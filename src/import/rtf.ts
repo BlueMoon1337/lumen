@@ -26,6 +26,9 @@ const SYMBOLS: Record<string, string> = {
   line: '\n',
   sect: '\n',
   tab: ' ',
+  // A table's cells and rows.
+  cell: ' ',
+  row: '\n',
   emdash: '—',
   endash: '–',
   lquote: '‘',
@@ -252,7 +255,7 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
         else if (word === 'u' && param != null) {
           emit(String.fromCharCode(param < 0 ? param + 65536 : param));
           if (!state.skip) pendingSkip = state.uc;
-        } else if (word === 'par' || word === 'line' || word === 'sect') breakParagraph();
+        } else if (word === 'par' || word === 'line' || word === 'sect' || word === 'row') breakParagraph();
         else if (word === 'f' && param != null) state.fmt.font = param;
         else if (word === 'fs' && param != null) state.fmt.size = param / 2;
         else if (word === 'cf' && param != null) state.fmt.color = param;

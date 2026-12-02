@@ -178,9 +178,10 @@ async function runOnText(cmd: EditCommand, el: TextElement, saved: SavedSelectio
       const text = selectedText(el);
       if (!text) return;
       const start = isInput(el) ? el.selectionStart : null;
-      insertText(TRANSFORMS[cmd](text));
-      // Keep the changed words selected.
-      if (isInput(el) && start !== null) el.setSelectionRange(start, start + text.length);
+      const changed = TRANSFORMS[cmd](text);
+      insertText(changed);
+      // Keep the changed words selected (upper case can be longer: ß becomes SS).
+      if (isInput(el) && start !== null) el.setSelectionRange(start, start + changed.length);
       return;
     }
   }

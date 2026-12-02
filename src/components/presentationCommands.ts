@@ -5,6 +5,8 @@
  * Show Slide on Stage Screens Only. The desktop menu bar, the More menu and the keys run these.
  */
 import { useEffect } from 'react';
+import { BIBLE_LIVE_ID } from '../bibleSlides';
+import { newSlideAfter } from '../deckSlides';
 import { clearGroupsOf } from '../layers';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
@@ -36,6 +38,9 @@ const CLEARS: Record<string, ClearLayer[]> = {
 function showTriggered(ref: LiveSlideRef | null) {
   const s = st();
   if (!ref || !s.presentations[ref.presentationId]) return;
+  // A Bible passage on screen is Bible mode's copy, not a presentation in the library.
+  if (ref.presentationId === BIBLE_LIVE_ID) return s.setUI({ mode: 'bible' });
+  if (s.presentations[ref.presentationId].hidden) return;
   const playlist = ref.playlistItemId ? s.playlists.find((pl) => pl.items.some((it) => it.id === ref.playlistItemId)) : undefined;
   if (playlist) {
     s.setActivePlaylist(playlist.id);
@@ -98,8 +103,11 @@ export function runPresentationCommand(id: string): boolean {
     case 'new-slide': {
       if (!p) break;
       const after = selectedSlides(s, p).at(-1) ?? null;
-      const slide = s.addSlide(p.id, after);
-      if (slide) s.openEditor(slide);
+      // In a PowerPoint or Keynote presentation, a blank slide in its design.
+      void newSlideAfter(p.id, after).then(
+        (slide) => slide && st().openEditor(slide),
+        (e: unknown) => notify(`Couldn’t add a slide: ${e instanceof Error ? e.message : String(e)}`, 'error'),
+      );
       break;
     }
     case 'next-slide':

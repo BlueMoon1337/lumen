@@ -56,5 +56,12 @@ export function screenLook(look: Look, screenId: string, themes: Theme[], fadeMs
 
 /** Whether two looks show the same thing (so the live look still is the preset it came from). */
 export function sameLook(a: Look, b: Look, screenIds: string[]): boolean {
-  return screenIds.every((id) => JSON.stringify(lookScreen(a, id)) === JSON.stringify(lookScreen(b, id)));
+  // Key order and unset keys don't matter: an edited look can hold the same settings in another order.
+  const key = (look: Look, id: string) =>
+    JSON.stringify(
+      Object.entries(lookScreen(look, id))
+        .filter(([, v]) => v !== undefined)
+        .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
+    );
+  return screenIds.every((id) => key(a, id) === key(b, id));
 }

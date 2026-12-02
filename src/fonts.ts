@@ -60,9 +60,19 @@ const WEIGHTS: [RegExp, number][] = [
   [/medium/i, 500],
 ];
 
+const STYLE_WORD = /^(?:extra|ultra|semi|demi)?(?:hairline|thin|light|regular|book|medium|bold|black|heavy)?(?:italic|oblique)?$/i;
+
+/** The style words at the end of a spaced name ("Bodoni Moda Bold Italic"), not ones inside a family ("Blackletter"). */
+function trailingStyle(name: string): string {
+  const words = name.trim().split(/\s+/);
+  let i = words.length;
+  while (i > 1 && words[i - 1] && STYLE_WORD.test(words[i - 1])) i--;
+  return words.slice(i).join(' ');
+}
+
 /** Weight and style from a face name such as "Copperplate-Light" or "OpenSans-BoldItalic". */
 export function styleFromName(name: string): { weight: number; italic: boolean } {
-  const face = name.includes('-') ? name.slice(name.lastIndexOf('-') + 1) : name;
+  const face = name.includes('-') ? name.slice(name.lastIndexOf('-') + 1) : trailingStyle(name);
   return { weight: WEIGHTS.find(([re]) => re.test(face))?.[1] ?? 400, italic: /italic|oblique/i.test(face) };
 }
 

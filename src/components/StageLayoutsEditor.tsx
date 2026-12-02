@@ -337,7 +337,18 @@ function LayoutSection({ layout: l }: { layout: StageLayout }) {
           value={size}
           onChange={(e) => {
             const [width, height] = e.target.value.split('x').map(Number);
-            s.updateStageLayout(l.id, { width, height });
+            // The objects keep their places and sizes on the new size.
+            const sx = width / l.width;
+            const sy = height / l.height;
+            const objects = l.objects.map((o) => ({
+              ...o,
+              x: Math.round(o.x * sx),
+              y: Math.round(o.y * sy),
+              width: Math.round(o.width * sx),
+              height: Math.round(o.height * sy),
+              fontSize: Math.max(1, Math.round(o.fontSize * Math.min(sx, sy))),
+            }));
+            s.updateStageLayout(l.id, { width, height, objects });
           }}
           aria-label="Layout size"
         >

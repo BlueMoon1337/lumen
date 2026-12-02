@@ -132,7 +132,12 @@ export function deleteMedia(id: string) {
   const slides = Object.values(s.presentations).reduce((n, p) => n + usesMedia(p, id), 0);
   const themes = s.themes.filter((t) => t.background.mediaId === id).length;
   const live = s.live.mediaId === id || s.live.audioId === id;
-  const uses = [slides > 0 && count(slides, 'slide'), themes > 0 && count(themes, 'theme'), s.settings.logoMediaId === id && 'the logo']
+  const uses = [
+    slides > 0 && count(slides, 'slide'),
+    themes > 0 && count(themes, 'theme'),
+    s.settings.logoMediaId === id && 'the logo',
+    s.settings.outroMediaId === id && 'the outro',
+  ]
     .filter(Boolean)
     .join(', ');
   confirmThen(

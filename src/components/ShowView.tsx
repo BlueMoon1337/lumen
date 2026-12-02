@@ -1,6 +1,8 @@
 import { moveSlides } from '../slideOps';
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type Ref } from 'react';
+import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
+import { notify } from '../notices';
 import { layerOf, useStore } from '../store';
 import { inkFor, resolveTheme, slideTheme } from '../theme';
 import type { ColorLabel, Playlist, Presentation, SequenceEntry, Slide, Theme } from '../types';
@@ -201,6 +203,14 @@ export function MediaBadge({ presentationId, slide }: { presentationId: string; 
   );
 }
 
+/** Adds a slide (in a PowerPoint or Keynote presentation, a blank one in its design) and opens it in the editor. */
+export function addSlideAndEdit(presentationId: string, afterSlideId: string | null) {
+  void newSlideAfter(presentationId, afterSlideId).then(
+    (id) => id && useStore.getState().openEditor(id),
+    (e: unknown) => notify(`Couldn’t add a slide: ${e instanceof Error ? e.message : String(e)}`, 'error'),
+  );
+}
+
 /** Opens a slide's right-click menu (Show mode). */
 function slideContextMenu(e: ReactMouseEvent, presentationId: string, entry: SequenceEntry, index: number, playlistItemId: string | null) {
   const p = useStore.getState().presentations[presentationId];
@@ -256,8 +266,7 @@ export function ShowView() {
           onClick={() => {
             if (!p) return;
             const last = p.groups.at(-1)?.slides.at(-1);
-            const id = s.addSlide(p.id, last?.id);
-            s.openEditor(id);
+            addSlideAndEdit(p.id, last?.id ?? null);
           }}
         />
         {p && <TransitionButton target={{ presentationId: p.id, scope: 'presentation' }} className="footer-transition" />}
@@ -441,7 +450,7 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
     liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }, [liveIndex]);
 
-  if (seq.length === 0) return <NoSlides />;
+  if (seq.length === 0) return <NoSlides presentationId={p.id} playlistItemId={playlistItemId} />;
 
   return (
     <div
@@ -471,11 +480,19 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
   );
 }
 
-function NoSlides() {
+function NoSlides({ presentationId, playlistItemId }: { presentationId: string; playlistItemId: string | null }) {
   return (
     <div className="show-empty">
       <p>This presentation has no slides yet.</p>
-      <button className="btn" onClick={() => useStore.getState().setUI({ mode: 'reflow' })}>
+      <button
+        className="btn"
+        onClick={() => {
+          // In a continuous playlist this may not be the selected presentation yet.
+          const s = useStore.getState();
+          if (s.selectedPresentationId !== presentationId) s.select(presentationId, playlistItemId);
+          s.setUI({ mode: 'reflow' });
+        }}
+      >
         Type lyrics in Reflow
       </button>
     </div>
@@ -554,7 +571,7 @@ function SlideList({ presentation: p, playlistItemId: own }: { presentation: Pre
   const { base, seq, liveIndex } = useSlides(p, own);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
   const { gap, ...gapDrop } = useGapDrop(p.id);
-  if (seq.length === 0) return <NoSlides />;
+  if (seq.length === 0) return <NoSlides presentationId={p.id} playlistItemId={playlistItemId} />;
   return (
     <div ref={marquee.ref} className={`slide-list ${own ? 'inline' : ''}`} onPointerDown={marquee.onPointerDown} {...gapDrop}>
       {marquee.marquee}

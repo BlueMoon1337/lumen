@@ -420,7 +420,11 @@ export function startScreenManager(): () => void {
       const plan = JSON.stringify(requests);
       if (plan !== lastPlan) {
         lastPlan = plan;
-        void bridge.setOutputs(requests);
+        bridge.setOutputs(requests).catch((e: unknown) => {
+          // Try again on the next change rather than believing the screens are up.
+          if (lastPlan === plan) lastPlan = '';
+          notify(`Couldn’t set up the screens: ${e instanceof Error ? e.message : String(e)}`, 'error');
+        });
       }
     };
     sync();

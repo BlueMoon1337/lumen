@@ -11,7 +11,7 @@ import { parsePptx } from './import/pptx';
 import { readZip } from './import/zip';
 import { getMediaBlob, putMediaBlob } from './media';
 import * as ops from './slideOps';
-import { deckFileOf } from './slideshows';
+import { deckFileOf, isSlideshow } from './slideshows';
 import { useStore } from './store';
 import type { Presentation, Slide, SlideSource } from './types';
 import { uid } from './util';
@@ -81,8 +81,10 @@ export async function imagesFor(fileId: string | undefined, slide: DeckSlide): P
           return blob ? decodeImage(blob) : null;
         })();
         decoded.set(key, image);
+        // A picture that couldn't be read is tried again next time, not remembered as failed.
+        image.catch(() => decoded.delete(key));
       }
-      images.set(path, await image);
+      images.set(path, await image.catch(() => null));
     }),
   );
   return images;
@@ -150,6 +152,16 @@ export async function insertBlankSlide(presentationId: string, afterSlideId: str
   useStore.getState().updatePresentation(presentationId, ops.insertSlides(now, afterSlideId ?? like.id, [slide]));
   const after = useStore.getState().presentations[presentationId]?.groups.flatMap((g) => g.slides) ?? [];
   return after.find((sl) => !before.has(sl.id))?.id ?? null;
+}
+
+/**
+ * A new slide after `afterSlideId` (or at the end), as New Slide and the + buttons add: in a
+ * PowerPoint or Keynote presentation, a blank slide in its design. Returns its id.
+ */
+export async function newSlideAfter(presentationId: string, afterSlideId: string | null): Promise<string | null> {
+  const p = useStore.getState().presentations[presentationId];
+  if (!p) return null;
+  return isSlideshow(p) ? insertBlankSlide(presentationId, afterSlideId) : useStore.getState().addSlide(presentationId, afterSlideId);
 }
 
 /**

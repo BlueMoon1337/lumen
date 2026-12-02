@@ -76,6 +76,8 @@ describe('the slide editor', () => {
     expect(r.y).toBeCloseTo(60);
     // Never smaller than a few pixels.
     expect(resizeBox(b, { sx: 1, sy: 0 }, -500, 0).w).toBeGreaterThan(0);
+    // A straight line (no height) stays straight when its end is dragged.
+    expect(resizeBox({ ...b, h: 0 }, { sx: 1, sy: 0 }, 50, 0).h).toBe(0);
   });
 
   it('adds, duplicates, deletes and restacks, keeping the design at the back', () => {

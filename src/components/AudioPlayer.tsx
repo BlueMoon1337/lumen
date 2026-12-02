@@ -12,6 +12,9 @@ export const useAudioStatus = create<{ time: number; duration: number }>(() => (
 let element: HTMLAudioElement | null = null;
 /** The Audio layer's element (the track playing now): the capture records its sound. */
 export const audioElement = () => element;
+let elements: HTMLAudioElement[] = [];
+/** Both decks' elements: during a crossfade the outgoing track still sounds, so the capture records both. */
+export const audioElements = () => elements;
 
 export function seekAudio(seconds: number) {
   if (element && Number.isFinite(seconds)) element.currentTime = Math.max(0, seconds);
@@ -118,10 +121,12 @@ export function AudioPlayer() {
 
   useEffect(() => {
     element = el(cur);
+    elements = refs.map((r) => r.current).filter((a): a is HTMLAudioElement => !!a);
   });
   useEffect(
     () => () => {
       element = null;
+      elements = [];
       ramps.current.forEach((id) => window.clearInterval(id));
     },
     [],

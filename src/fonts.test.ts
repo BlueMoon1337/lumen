@@ -135,6 +135,10 @@ describe('font names', () => {
     expect(styleFromName('Montserrat-ExtraLightItalic')).toEqual({ weight: 200, italic: true });
     expect(styleFromName('Avenir-SemiBold')).toEqual({ weight: 600, italic: false });
     expect(styleFromName('Helvetica')).toEqual({ weight: 400, italic: false });
+    // Spaced names: only the style words at the end count, not ones inside the family.
+    expect(styleFromName('Bodoni Moda Semi Bold Italic')).toEqual({ weight: 600, italic: true });
+    expect(styleFromName('Blackletter')).toEqual({ weight: 400, italic: false });
+    expect(styleFromName('Lightfoot Sans')).toEqual({ weight: 400, italic: false });
     expect(faceName({ weight: 300, italic: false })).toBe('Light');
     expect(faceName({ weight: 400, italic: true })).toBe('Italic');
   });

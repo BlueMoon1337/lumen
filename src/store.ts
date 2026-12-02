@@ -51,6 +51,7 @@ import type {
 import { fitsTab, type LibraryIcon } from './types';
 import { versesLibrary } from './libraryIcons';
 import { nextOccurrence, uid } from './util';
+import { notify } from './notices';
 
 /** The part of the state that is saved and exported. */
 export interface LibraryData {
@@ -230,7 +231,7 @@ interface Actions {
   deleteLook(id: string): void;
 
   addStageLayout(layout: StageLayout): string;
-  updateStageLayout(id: string, patch: Partial<Omit<StageLayout, 'id' | 'objects'>>): void;
+  updateStageLayout(id: string, patch: Partial<Omit<StageLayout, 'id'>>): void;
   deleteStageLayout(id: string): void;
   addStageObject(layoutId: string, object: StageObject): void;
   updateStageObject(layoutId: string, objectId: string, patch: Partial<StageObject>): void;
@@ -1089,6 +1090,8 @@ export const useStore = create<AppState>()(
           set((s) => {
             if (s.playlists.length <= 1) return {};
             const playlists = s.playlists.filter((p) => p.id !== id);
+            // Deleting another playlist leaves the open one (and its selection) as it is.
+            if (s.activePlaylistId !== id) return { playlists };
             return { playlists, activePlaylistId: playlists[0].id, selectedPlaylistItemId: null };
           }),
         setActivePlaylist: (id) => set({ activePlaylistId: id, selectedPlaylistItemId: null }),
@@ -1218,6 +1221,7 @@ export const useStore = create<AppState>()(
 
         addMediaFiles: async (files, playlistId, options) => {
           const added: MediaItem[] = [];
+          const failed: string[] = [];
           for (const file of files) {
             // Some systems give no type for .mp4, .mov or .m4v files; go by the name then.
             const mime = file.type || mimeFromName(file.name);
@@ -1240,9 +1244,17 @@ export const useStore = create<AppState>()(
             // Backgrounds: images or videos imported into the Backgrounds tab, or named like one.
             else if (kind !== 'audio' && (options?.background || isBackgroundName(item.name))) item.background = true;
             // In the desktop app, saved in Documents ▸ Lumen ▸ Media ▸ Assets (or Audio) and played from there.
-            await storeMediaFile(item.id, file, file.name, kind, item.mime);
+            // One file that can't be saved (the disk is full, say) doesn't lose the others.
+            try {
+              await storeMediaFile(item.id, file, file.name, kind, item.mime);
+            } catch (e) {
+              failed.push(`${file.name}: ${e instanceof Error ? e.message : String(e)}`);
+              continue;
+            }
             added.push(item);
           }
+          if (failed.length)
+            notify(`Couldn’t add ${failed.length === 1 ? failed[0] : `${failed.length} files:\n${failed.join('\n')}`}`, 'error', 12000);
           if (added.length) set((s) => ({ media: [...s.media, ...added] }));
           for (const tab of ['outro', 'logo'] as const) {
             const first = added.find((m) => m[tab]);
@@ -1379,6 +1391,8 @@ export const useStore = create<AppState>()(
           set((s) => {
             const audio = new Set(s.media.filter((m) => m.kind === 'audio').map((m) => m.id));
             const adding = [...new Set(mediaIds)].filter((id) => audio.has(id));
+            // Dropped just before one of themselves: they stay where they are.
+            if (before && adding.includes(before)) return {};
             const audioPlaylists = s.audioPlaylists.map((pl) => {
               if (pl.id !== playlistId) return pl;
               const rest = pl.items.filter((x) => !adding.includes(x));
@@ -1806,6 +1820,8 @@ export const useStore = create<AppState>()(
         importLibrary: (data) =>
           set({
             ...upgradeTransitions(data),
+            // Settings added since the backup was made take their defaults, as at launch (merge).
+            settings: { ...defaultSettings, ...data.settings },
             bibles: data.bibles ?? [],
             mediaPlaylists: data.mediaPlaylists ?? [],
             audioPlaylists: data.audioPlaylists ?? [],
@@ -1817,7 +1833,14 @@ export const useStore = create<AppState>()(
             screens: normalizeScreens(data.screens),
             selectedPresentationId: null,
             selectedPlaylistItemId: null,
+            selectedSlideIds: [],
+            editSlideId: null,
             editingThemeId: null,
+            // What was open belonged to the library being replaced.
+            mediaFilter: 'all',
+            mediaPlaylistId: null,
+            stageLayoutId: null,
+            stageObjectId: null,
             live: emptyLive,
           }),
       };

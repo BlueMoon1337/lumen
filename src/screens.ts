@@ -279,16 +279,17 @@ export function planOutputs(setup: ScreenSetup, displays: DetectedDisplay[]): Pl
 
   const operator = (d: DetectedDisplay) => (displays.some((x) => x.current) ? d.current : d.primary);
   const spare = () => displays.filter((d) => !used.has(d) && !operator(d)).sort((a, b) => Number(!!a.internal) - Number(!!b.internal))[0];
-  let shared: DetectedDisplay | undefined;
+  // Split outputs of the same screen share one display; another screen's don't.
+  const shared = new Map<ScreenConfig, DetectedDisplay>();
   for (const e of entries) {
     if (e.output.display || e.status === 'placeholder') continue;
     const split = e.output.target.type !== 'full';
-    const d = (split && shared) || spare();
+    const d = (split && shared.get(e.screen)) || spare();
     if (d) {
       e.display = d;
       e.status = 'display';
       used.add(d);
-      if (split) shared = d;
+      if (split) shared.set(e.screen, d);
     }
   }
 
