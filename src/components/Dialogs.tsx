@@ -238,17 +238,15 @@ function UpdatesSection() {
   const u = useUpdates();
   const ready = u.status === 'available' || u.status === 'installing';
   const status =
-    u.hasToken === false
-      ? 'Set up updates to get new versions of Lumen with one click.'
-      : u.status === 'checking'
-        ? 'Checking for updates…'
-        : ready && u.found
-          ? `Lumen ${u.found.version} is available.`
-          : u.status === 'none'
-            ? 'Lumen is up to date.'
-            : u.status === 'error'
-              ? 'The last check for updates didn’t work.'
-              : '';
+    u.status === 'checking'
+      ? 'Checking for updates…'
+      : ready && u.found
+        ? `Lumen ${u.found.version} is available.`
+        : u.status === 'none'
+          ? 'Lumen is up to date.'
+          : u.status === 'error'
+            ? 'The last check for updates didn’t work.'
+            : '';
   return (
     <section className="settings-section">
       <h4>Updates</h4>
@@ -266,7 +264,7 @@ function UpdatesSection() {
             if (!ready) void checkForUpdates();
           }}
         >
-          {ready ? 'Update…' : u.hasToken === false ? 'Set Up Updates…' : 'Check for Updates…'}
+          {ready ? 'Update…' : 'Check for Updates…'}
         </button>
       </div>
       <ZipUpdates />
@@ -438,11 +436,14 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
           <span>Logo</span>
           <select value={settings.logoMediaId ?? ''} onChange={(e) => s.setActiveMedia('logo', e.target.value || null)}>
             <option value="">None</option>
-            {media.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
+            {/* A logo is a picture or a video, as Media ▸ Logo takes. */}
+            {media
+              .filter((m) => m.kind !== 'audio')
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
           </select>
         </label>
         <label className="field-row">

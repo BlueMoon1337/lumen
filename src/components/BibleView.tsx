@@ -176,7 +176,8 @@ export function BibleView() {
   const s = useStore.getState();
 
   const b = bibleSettings(settings, bibles[0]?.id);
-  const update = (patch: Partial<BibleSettings>) => s.updateSettings({ bible: { ...settings.bible, ...patch } });
+  // Merges into the settings as they are now: the typing timer calls this after other options may have changed.
+  const update = (patch: Partial<BibleSettings>) => s.updateSettings({ bible: { ...useStore.getState().settings.bible, ...patch } });
   // Where saved passages go: the library chosen, or the one for scripture if that's gone.
   const libraries = useStore((st) => st.libraries);
   const library = versesLibrary(libraries, b.library);
@@ -186,7 +187,8 @@ export function BibleView() {
   const primary = sources[0];
 
   const [input, setInput] = useState(b.reference);
-  const [passages, setPassages] = useState<(Passage | null)[] | null>(null);
+  // With the translations they were looked up in, so a changed list doesn't mix them up.
+  const [passages, setPassages] = useState<{ sources: string; found: (Passage | null)[] } | null>(null);
   const [status, setStatus] = useState<{ loading?: boolean; error?: string }>({});
   const [pop, setPop] = useState<'options' | 'license' | null>(null);
   const [saving, setSaving] = useState(false);
@@ -207,7 +209,8 @@ export function BibleView() {
     // update() reads the latest settings each render; re-run only when the typing or translation changes.
   }, [input, primary.local]);
 
-  const fetchKey = JSON.stringify(['error' in range ? range.error : formatRange(range), sources.map((x) => x.id)]);
+  const sourceKey = JSON.stringify(sources.map((x) => x.id));
+  const fetchKey = JSON.stringify(['error' in range ? range.error : formatRange(range), sourceKey]);
   useEffect(() => {
     if ('error' in range) {
       setPassages(null);
@@ -220,7 +223,7 @@ export function BibleView() {
     Promise.all(sources.map((src, i) => fetchPassage(src, range).catch((e: Error) => (i === 0 ? Promise.reject(e) : null))))
       .then((found) => {
         if (!alive) return;
-        setPassages(found);
+        setPassages({ sources: sourceKey, found });
         setStatus({});
       })
       .catch((e: Error) => {
@@ -238,11 +241,13 @@ export function BibleView() {
   // Measured in the template's font: again once fonts finish loading, so slides split as they'll show.
   const fontsVersion = useFontsVersion();
   const content = useMemo(() => {
-    const first = passages?.[0];
-    if (!passages || !first) return null;
-    return { title: `${first.reference} (${first.translation_id})`, slides: buildBibleSlides(passages, b, slideCapacity(template)) };
+    // Until the new list's lookup is back, the old passages aren't shown under the new translations.
+    const found = passages?.sources === sourceKey ? passages.found : null;
+    const first = found?.[0];
+    if (!found || !first) return null;
+    return { title: `${first.reference} (${first.translation_id})`, slides: buildBibleSlides(found, b, slideCapacity(template)) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [passages, optionsKey, template, fontsVersion]);
+  }, [passages, sourceKey, optionsKey, template, fontsVersion]);
   const colors = useStore(useShallow((st) => splitVerseColors(st.settings)));
   useEffect(() => {
     if (!content) return;
@@ -461,7 +466,7 @@ export function BibleView() {
                       translations: [
                         ...b.translations,
                         {
-                          bibleId: bibles.find((x) => !b.translations.some((t) => t.bibleId === x.id))?.id ?? 'kjv',
+                          bibleId: [...bibles, ...ONLINE_BIBLES].find((x) => !b.translations.some((t) => t.bibleId === x.id))?.id ?? 'kjv',
                           verse: 'text',
                           reference: 'none',
                         },
@@ -489,6 +494,7 @@ export function BibleView() {
             {seq.map(({ group, slide }, i) => (
               <div
                 key={slide.id}
+                ref={i === liveIndex ? liveRef : undefined}
                 role="button"
                 tabIndex={-1}
                 className={`slide-row ${i === liveIndex ? 'live' : ''}`}

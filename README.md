@@ -54,7 +54,7 @@ An app you build runs on your own computer. Before it can be handed to other Mac
 
 The desktop app's **Update** button (at the top of **Settings**; also **Lumen ▸ Check for Updates…** on a Mac, **Help ▸ Check for Updates…** elsewhere, and **More ▸ Check for Updates…**) installs new versions of Lumen without building anything:
 
-1. The first time, it asks for a GitHub token, because the repository is private. Make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to **Only select repositories ▸ lumen** and **Contents: Read-only**, and paste it in. Lumen keeps it in a file in its settings folder, on this computer only.
+1. The repository is public, so Lumen checks and downloads without signing in. A GitHub token is only needed if GitHub says its limit for checks without one has been reached (or the repository is made private): **Add Token…** in the Update window takes a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to **Only select repositories ▸ lumen** and **Contents: Read-only**. Lumen keeps it in a file in its settings folder, on this computer only.
 2. Lumen looks for a newer release when it starts and every six hours. When there is one, the **Settings** button gets a pink dot, and Settings says which version is ready.
 3. Click it to see what's new, then **Install and Restart**. Lumen downloads the new version, checks its signature, replaces itself and starts again. Your library, playlists and settings are kept.
 
@@ -297,7 +297,7 @@ The function keys are ProPresenter's: F4 now clears the logo and F6 the messages
 
 **From Player.** [Player](https://github.com/BlueMoon1337/Player), the multitrack player, has **Random Countdown** and **Fade Out Music** boxes before its song list and an **Outro** box after it: clicking one plays a random countdown or the active outro here, as the buttons do, or fades the music on the Audio layer out (over Player's Fade Length) and clears the screen to the logo: everything else on it (slide, media, messages, announcements, video input) goes at once and the active logo comes up, music playing or not, whether Player is on this computer or another one on the same network. Player's boxes show what's here: how many countdowns, the track playing, the outro's name. Lumen answers Player on the local network (UDP port 57312) and never sends anything by itself; the first time, macOS asks to let Lumen use the local network: click **Allow**. **Settings ▸ Player ▸ Player can play the countdown and outro, and fade the music** (on unless you untick it) turns this off.
 
-**Pairing Player.** Player on another computer has to be paired before Lumen does anything it asks, so nobody else on the network can. In Player, click a Lumen box (it says **Pair with Lumen**) or **Settings ▸ Connections ▸ Lumen ▸ Pair…**: Lumen shows a six-digit code for two minutes; type it into Player. **Don't Pair** (or closing the code) stops it working. **Settings ▸ Player** lists the paired Players, each with **Remove**. Player on this computer needs no pairing. Lumen keeps only a fingerprint of each Player's key, not the key itself.
+**Pairing Player.** Player on another computer has to be paired before Lumen does anything it asks, so nobody else on the network can. In Player, click a Lumen box (it says **Pair with Lumen**) or **Settings ▸ Connections ▸ Lumen ▸ Pair…**: Lumen shows a six-digit code for two minutes; type it into Player. The code shows in a corner of the operator window, so the slides stay usable underneath; only the computer that asked can type it in. **Don't Pair** stops it working, and Lumen turns down new requests for a minute. Lumen shows no code while **Settings ▸ Player** is off. **Settings ▸ Player** lists the paired Players, each with **Remove**. Player on this computer needs no pairing. Lumen keeps only a fingerprint of each Player's key, not the key itself.
 
 **Logos.** The **Logo** tab, under Outro, works the same way for logos: images or videos named like one ("Church Logo"), imported while the tab is open, or marked with right-click ▸ **Logo**. The **active logo** has the corner bookmark (right-click ▸ **Active Logo**, the logo button on an item, or the Logo setting chooses it), and **Logo**, the button after Outro, shows it over everything on the audience screen, clearing the slide's words and the background (the Media layer) as it does, or hides it. Showing a slide or putting media up from the media bin takes the logo down. Removing an item in the Logo tab only takes it out of the tab.
 
@@ -619,7 +619,7 @@ src/
     ControlApp     window layout per mode and keyboard shortcuts
     fileCommands   the File menu: New, Import and Export, saving through the desktop app or downloads
     presentationCommands  the Presentation menu: its commands, function keys and desktop menu state
-    UpdateDialog   the Update button's window: the token, what's new, Install and Restart
+    UpdateDialog   the Update button's window: what's new, Install and Restart, an optional token
     windowCommands the Window menu: New Windowed Output, and More ▸ Window
     viewCommands   the View menu: modes, Continuous Playlist and Slide View, their keys and desktop menu state
     screensCommands  the Screens menu: its commands and keys, and the desktop menu's checkmarks and looks
@@ -661,7 +661,7 @@ src-tauri/          the desktop app (Tauri, Rust)
   src/camera.rs    lets the web views open cameras (Video Input)
   src/menu.rs      menu bar: File (New, Import, Export), and where the other menus go
   src/view.rs      the View menu
-  src/updates.rs   the Update button: the GitHub token, finding a newer release, installing it
+  src/updates.rs   the Update button: finding a newer release (with a GitHub token, if given), installing it
   src/window.rs    the Window menu: moving and arranging windows, New Windowed Output, the window list
   src/screens.rs   the Screens menu, with the looks listed under Live
   src/capture.rs   capture files: Save To's folders, writing the recording as it comes

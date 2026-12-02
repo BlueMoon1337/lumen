@@ -83,6 +83,10 @@ function FormattingHelp() {
         <dd>Caption under the slide, e.g. a verse reference</dd>
         <dt>&gt; text</dt>
         <dd>Note for the stage display only</dd>
+        <dt>(blank)</dt>
+        <dd>A slide with no words</dd>
+        <dt>\[Repeat 2x]</dt>
+        <dd>A backslash keeps a line as words, not a group, caption or note</dd>
       </dl>
       <p className="small-print muted">
         Per-slide layout and backgrounds made in Edit are kept when you reflow, as long as the group keeps its name.

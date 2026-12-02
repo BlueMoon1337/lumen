@@ -23,7 +23,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
-use std::net::UdpSocket;
+use std::net::{IpAddr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -35,6 +35,8 @@ const APP: &str = "lumen-remote";
 const CODE_LIFE: Duration = Duration::from_secs(120);
 /** Wrong codes before the code stops working. */
 const CODE_TRIES: u32 = 5;
+/** After the operator closes a code (or it's mistyped too often), new requests wait this long. */
+const COOL_DOWN: Duration = Duration::from_secs(60);
 
 /// What the interface says Player can play, kept for the answers.
 #[derive(Default, Clone, Deserialize)]
@@ -116,6 +118,8 @@ struct Saved {
 /// A code shown on the operator screen, waiting for Player to send it back.
 struct Waiting {
     player: String,
+    /// The address that asked: only it can send the code back or cancel.
+    from: IpAddr,
     name: String,
     code: String,
     until: Instant,
@@ -127,6 +131,8 @@ pub struct Pairing {
     saved: Saved,
     path: Option<PathBuf>,
     waiting: Option<Waiting>,
+    /// No new codes until then: the operator turned one down.
+    quiet_until: Option<Instant>,
 }
 
 /// What the operator window is told: show a code, or stop showing it.
@@ -166,20 +172,32 @@ fn clean(text: &str) -> String {
 }
 
 impl Pairing {
-    /// Reads what was saved (or starts afresh) and makes sure this Lumen has an id.
+    /// Reads what was saved (or starts afresh) and makes sure this Lumen has an id. A file that
+    /// can't be read is put aside (remote-pairing.unreadable.json), not written over.
     fn load(path: PathBuf) -> Self {
-        let mut saved: Saved = std::fs::read(&path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
+        let read = match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice::<Saved>(&bytes).ok(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Saved::default()),
+            Err(_) => None,
+        };
+        let (mut saved, path) = match read {
+            Some(saved) => (saved, Some(path)),
+            None => {
+                let aside = path.with_extension("unreadable.json");
+                // If it can't be moved aside either, nothing is saved this time.
+                let kept = std::fs::rename(&path, &aside).is_ok();
+                (Saved::default(), kept.then_some(path))
+            }
+        };
         let fresh = saved.id.is_empty();
         if fresh {
             saved.id = random_hex(8);
         }
         let pairing = Pairing {
             saved,
-            path: Some(path),
+            path,
             waiting: None,
+            quiet_until: None,
         };
         if fresh {
             let _ = pairing.save();
@@ -212,15 +230,18 @@ impl Pairing {
     }
 
     /// Player asks to pair: a code to show (the same one again if it asks twice), or why not.
-    fn request(&mut self, player: &str, name: &str, now: Instant) -> Result<PairPrompt, String> {
+    fn request(&mut self, player: &str, name: &str, from: IpAddr, now: Instant) -> Result<PairPrompt, String> {
         if player.is_empty() {
             return Err("Player didn’t say who it is; it may need updating.".into());
         }
         if self.waiting.as_ref().is_some_and(|w| now >= w.until) {
             self.waiting = None;
         }
+        if self.waiting.is_none() && self.quiet_until.is_some_and(|t| now < t) {
+            return Err("Lumen turned pairing down just now. Try again in a minute.".into());
+        }
         if let Some(w) = &self.waiting {
-            if w.player != player {
+            if w.player != player || w.from != from {
                 return Err(format!(
                     "Lumen is pairing with “{}” right now. Try again in a minute, or cancel it in Lumen.",
                     w.name
@@ -231,6 +252,7 @@ impl Pairing {
             SystemRandom::new().fill(&mut n).expect("no random numbers");
             self.waiting = Some(Waiting {
                 player: player.into(),
+                from,
                 name: name.into(),
                 code: format!("{:06}", u32::from_le_bytes(n) % 1_000_000),
                 until: now + CODE_LIFE,
@@ -247,13 +269,17 @@ impl Pairing {
     }
 
     /// Player sends the code back: its token, or why not.
-    fn confirm(&mut self, player: &str, code: &str, now: Instant) -> Result<String, Refused> {
+    fn confirm(&mut self, player: &str, code: &str, from: IpAddr, now: Instant) -> Result<String, Refused> {
         let refused = |why: &str, gone: bool, retry: bool| Refused {
             why: why.into(),
             gone,
             retry,
         };
-        let Some(w) = self.waiting.as_mut().filter(|w| w.player == player && now < w.until) else {
+        let Some(w) = self
+            .waiting
+            .as_mut()
+            .filter(|w| w.player == player && w.from == from && now < w.until)
+        else {
             return Err(refused(
                 "That code isn’t waiting in Lumen any more. Ask for a new one.",
                 false,
@@ -265,6 +291,7 @@ impl Pairing {
             w.tries += 1;
             if w.tries >= CODE_TRIES {
                 self.waiting = None;
+                self.quiet_until = Some(now + COOL_DOWN);
                 return Err(refused(
                     "That’s not the code, and it has stopped working. Ask for a new one.",
                     true,
@@ -293,8 +320,8 @@ impl Pairing {
     }
 
     /// Player closed its code box; true if it was showing.
-    fn cancel(&mut self, player: &str) -> bool {
-        let mine = self.waiting.as_ref().is_some_and(|w| w.player == player);
+    fn cancel(&mut self, player: &str, from: IpAddr) -> bool {
+        let mine = self.waiting.as_ref().is_some_and(|w| w.player == player && w.from == from);
         if mine {
             self.waiting = None;
         }
@@ -357,7 +384,9 @@ pub fn remote_unpair(remote: tauri::State<'_, Remote>, id: String) -> Result<(),
 #[tauri::command]
 pub fn remote_cancel_pairing(remote: tauri::State<'_, Remote>) {
     if let Ok(mut pairing) = remote.pairing.lock() {
-        pairing.waiting = None;
+        if pairing.waiting.take().is_some() {
+            pairing.quiet_until = Some(Instant::now() + COOL_DOWN);
+        }
     }
 }
 
@@ -407,8 +436,10 @@ fn refusal(status: Option<&Status>, what: &str) -> Option<String> {
     }
 }
 
-/// Answers one request; None for anything that isn't one. `local`: it came from this computer.
-fn answer(app: &AppHandle, packet: &[u8], name: &str, local: bool) -> Option<serde_json::Value> {
+/// Answers one request from `from`; None for anything that isn't one.
+fn answer(app: &AppHandle, packet: &[u8], name: &str, from: IpAddr) -> Option<serde_json::Value> {
+    // On this computer: no other computer can send from the loopback address.
+    let local = from.is_loopback();
     let req: Request = serde_json::from_slice(packet).ok()?;
     if req.app != APP || req.v != 1 {
         return None;
@@ -462,7 +493,7 @@ fn answer(app: &AppHandle, packet: &[u8], name: &str, local: bool) -> Option<ser
             let now = Instant::now();
             if req.cancel {
                 let shown = pairing.waiting.as_ref().map(|w| w.name.clone()).unwrap_or_default();
-                if pairing.cancel(&player) {
+                if pairing.cancel(&player, from) {
                     let done = PairPrompt {
                         code: None,
                         name: shown,
@@ -473,8 +504,16 @@ fn answer(app: &AppHandle, packet: &[u8], name: &str, local: bool) -> Option<ser
                 }
                 return Some(reply(false, None, None, false));
             }
+            // Player turned off in Settings ▸ Player: nothing to pair for, so don't show a code.
+            if let Some(why) = match status.as_ref() {
+                None => Some("Lumen is still starting.".to_string()),
+                Some(s) if !s.allowed => refusal(Some(s), ""),
+                Some(_) => None,
+            } {
+                return Some(reply(false, Some(why), None, false));
+            }
             match req.code.as_deref() {
-                None => match pairing.request(&player, &clean(req.device.as_deref().unwrap_or("Player")), now) {
+                None => match pairing.request(&player, &clean(req.device.as_deref().unwrap_or("Player")), from, now) {
                     Ok(prompt) => {
                         let _ = app.emit_to("main", "remote-pair", &prompt);
                         Some(reply(false, Some(format!("Type the code Lumen shows on “{name}”.")), None, true))
@@ -483,7 +522,7 @@ fn answer(app: &AppHandle, packet: &[u8], name: &str, local: bool) -> Option<ser
                 },
                 Some(code) => {
                     let shown = pairing.waiting.as_ref().map(|w| w.name.clone()).unwrap_or_default();
-                    match pairing.confirm(&player, code, now) {
+                    match pairing.confirm(&player, code, from, now) {
                         Ok(token) => {
                             let done = PairPrompt {
                                 code: None,
@@ -533,7 +572,7 @@ pub fn start(app: AppHandle) {
         let mut buf = [0u8; 2048];
         loop {
             let Ok((n, from)) = socket.recv_from(&mut buf) else { continue };
-            if let Some(reply) = answer(&app, &buf[..n], &name, from.ip().is_loopback()) {
+            if let Some(reply) = answer(&app, &buf[..n], &name, from.ip()) {
                 let _ = socket.send_to(reply.to_string().as_bytes(), from);
             }
         }
@@ -571,31 +610,40 @@ mod tests {
         assert!(refusal(None, "outro").unwrap().contains("starting"));
     }
 
+    const HOME: [u8; 4] = [192, 168, 1, 20];
+    const ELSEWHERE: [u8; 4] = [192, 168, 1, 99];
+
     #[test]
     fn pairs_a_player_with_the_code_it_shows() {
+        let (ip, other) = (IpAddr::from(HOME), IpAddr::from(ELSEWHERE));
         let mut p = Pairing::default();
         let now = Instant::now();
-        let shown = p.request("player-1", "Jason’s iMac", now).unwrap();
+        let shown = p.request("player-1", "Jason’s iMac", ip, now).unwrap();
         let code = shown.code.clone().unwrap();
         assert_eq!(code.len(), 6);
         // Asking again shows the same code; another Player has to wait.
-        assert_eq!(p.request("player-1", "Jason’s iMac", now).unwrap().code, Some(code.clone()));
-        assert!(p.request("player-2", "Someone", now).unwrap_err().contains("right now"));
+        assert_eq!(p.request("player-1", "Jason’s iMac", ip, now).unwrap().code, Some(code.clone()));
+        assert!(p.request("player-2", "Someone", ip, now).unwrap_err().contains("right now"));
+        // Another computer using the same Player id can't ask, send the code or cancel it.
+        assert!(p.request("player-1", "Jason’s iMac", other, now).is_err());
+        assert!(p.confirm("player-1", &code, other, now).is_err());
+        assert!(!p.cancel("player-1", other));
+        assert_eq!(p.waiting.as_ref().unwrap().tries, 0, "its tries aren't used up");
         // A wrong code, then the right one (typed with a space) gets a token.
         let wrong = if code == "000000" { "111111" } else { "000000" };
-        let mistyped = p.confirm("player-1", wrong, now).unwrap_err();
+        let mistyped = p.confirm("player-1", wrong, ip, now).unwrap_err();
         assert!(mistyped.why.contains("4 more tries") && mistyped.retry && !mistyped.gone);
-        let token = p.confirm("player-1", &format!("{} {}", &code[..3], &code[3..]), now).unwrap();
+        let token = p.confirm("player-1", &format!("{} {}", &code[..3], &code[3..]), ip, now).unwrap();
         assert!(p.authorized(&token));
         assert!(!p.authorized("guess"));
         assert!(!p.authorized(""));
         assert!(p.knows("player-1"));
         assert_ne!(p.saved.players[0].token, token, "only the hash is kept");
         // The code is used up.
-        assert!(p.confirm("player-1", &code, now).is_err());
+        assert!(p.confirm("player-1", &code, ip, now).is_err());
         // Pairing again replaces the old token.
-        let again = p.request("player-1", "Jason’s iMac", now).unwrap().code.unwrap();
-        let second = p.confirm("player-1", &again, now).unwrap();
+        let again = p.request("player-1", "Jason’s iMac", ip, now).unwrap().code.unwrap();
+        let second = p.confirm("player-1", &again, ip, now).unwrap();
         assert!(!p.authorized(&token));
         assert!(p.authorized(&second));
         assert_eq!(p.saved.players.len(), 1);
@@ -603,29 +651,47 @@ mod tests {
 
     #[test]
     fn a_code_stops_working() {
+        let ip = IpAddr::from(HOME);
         let mut p = Pairing::default();
         let now = Instant::now();
-        let code = p.request("player-1", "A", now).unwrap().code.unwrap();
+        let code = p.request("player-1", "A", ip, now).unwrap().code.unwrap();
         let wrong = if code == "000000" { "111111" } else { "000000" };
         for _ in 0..CODE_TRIES - 1 {
-            assert!(!p.confirm("player-1", wrong, now).unwrap_err().gone);
+            assert!(!p.confirm("player-1", wrong, ip, now).unwrap_err().gone);
         }
-        let last = p.confirm("player-1", wrong, now).unwrap_err();
+        let last = p.confirm("player-1", wrong, ip, now).unwrap_err();
         assert!(last.gone && !last.retry, "the last wrong try takes the code down");
-        assert!(p.confirm("player-1", &code, now).is_err());
+        assert!(p.confirm("player-1", &code, ip, now).is_err());
+        // No new code for a minute after that.
+        assert!(p.request("player-1", "A", ip, now).unwrap_err().contains("turned pairing down"));
+        let now = now + COOL_DOWN;
         // After two minutes, too, and then another Player can ask.
-        let code = p.request("player-1", "A", now).unwrap().code.unwrap();
+        let code = p.request("player-1", "A", ip, now).unwrap().code.unwrap();
         let later = now + CODE_LIFE;
-        assert!(p.confirm("player-1", &code, later).is_err());
-        assert!(p.request("player-2", "B", later).is_ok());
+        assert!(p.confirm("player-1", &code, ip, later).is_err());
+        assert!(p.request("player-2", "B", ip, later).is_ok());
         // Only the Player that asked can use its code.
         let code = p.waiting.as_ref().unwrap().code.clone();
-        assert!(p.confirm("player-1", &code, later).is_err());
-        assert!(p.request("", "C", later).is_err());
+        assert!(p.confirm("player-1", &code, ip, later).is_err());
+        assert!(p.request("", "C", ip, later).is_err());
         // Player closing its code box takes it down; another Player's can't.
-        assert!(!p.cancel("player-1"));
-        assert!(p.cancel("player-2"));
+        assert!(!p.cancel("player-1", ip));
+        assert!(p.cancel("player-2", ip));
         assert!(p.waiting.is_none());
+    }
+
+    #[test]
+    fn puts_an_unreadable_pairing_file_aside() {
+        let dir = std::env::temp_dir().join(format!("lumen-pairing-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("remote-pairing.json");
+        std::fs::write(&path, b"{ not json").unwrap();
+        let p = Pairing::load(path.clone());
+        assert!(!p.saved.id.is_empty());
+        assert_eq!(std::fs::read(dir.join("remote-pairing.unreadable.json")).unwrap(), b"{ not json");
+        // The new file is saved where the old one was, and read back the same.
+        assert_eq!(Pairing::load(path).saved.id, p.saved.id);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

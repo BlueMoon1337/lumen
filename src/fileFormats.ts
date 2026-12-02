@@ -143,10 +143,19 @@ export interface ImportPlan {
   playlist?: { name: string; items: PlaylistItem[] };
 }
 
+/** `name`, or "name 2", "name 3"… if `taken` has it. */
+function freeName(name: string, taken: string[]): string {
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  let n = 2;
+  while (used.has(`${name} ${n}`.toLowerCase())) n++;
+  return `${name} ${n}`;
+}
+
 /**
  * Works out what importing a Lumen file adds to a library. Presentations always come in as
  * new ones in `category`. A theme the library already has (same id and contents) is shared;
- * one that differs comes in as a copy. Media the library already has is shared too; media the
+ * one that differs comes in as a copy (named "Name 2"). Media the library already has is shared too; media the
  * file has no file for, and the library doesn't have, is left off the slides.
  */
 export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8Array>, category: Category): ImportPlan {
@@ -156,7 +165,17 @@ export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8
     const mine = s.themes.find((x) => x.id === t.id);
     if (mine && JSON.stringify(mine) === JSON.stringify(t)) themeIds.set(t.id, t.id);
     else {
-      const theme = mine ? { ...t, id: uid() } : t;
+      // A changed copy of one the library has gets a name of its own ("Worship 2"), to tell them apart.
+      const theme = mine
+        ? {
+            ...t,
+            id: uid(),
+            name: freeName(
+              t.name,
+              [...s.themes, ...themes].map((x) => x.name),
+            ),
+          }
+        : t;
       themes.push(theme);
       themeIds.set(t.id, theme.id);
     }

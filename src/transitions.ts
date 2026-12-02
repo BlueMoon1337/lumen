@@ -67,7 +67,9 @@ export function directionOf(t: Pick<SlideTransition, 'kind' | 'direction'>): Tra
 
 /** The easing a transition plays with: its own, or its kind's. */
 export const easingOf = (t: Pick<SlideTransition, 'kind' | 'easing'>): TransitionEasing => t.easing ?? kindInfo(t.kind).easing;
-export const easingCss = (t: Pick<SlideTransition, 'kind' | 'easing'>) => EASINGS.find((e) => e.value === easingOf(t))!.css;
+export const easingCss = (t: Pick<SlideTransition, 'kind' | 'easing'>) =>
+  // An easing this Lumen doesn't know (from a newer one's file) plays as the kind's own.
+  (EASINGS.find((e) => e.value === easingOf(t)) ?? EASINGS.find((e) => e.value === kindInfo(t.kind).easing)!).css;
 
 /**
  * A transition with a new kind, direction, length or easing, kept sensible: a direction only for

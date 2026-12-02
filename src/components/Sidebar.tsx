@@ -442,7 +442,16 @@ function PlaylistItems() {
   };
 
   return (
-    <div className="items" onDragOver={(e) => onDragOver(e, items.length - 1)} onDragLeave={() => setDropIndex(null)} onDrop={onDrop}>
+    <div
+      className="items"
+      onDragOver={(e) => {
+        // Below the entries (or on the header) adds at the end; the entries say before or after themselves.
+        onDragOver(e, items.length - 1);
+        if (hasDrag(e, DRAG_PRESENTATION) || hasDrag(e, DRAG_PLAYLIST_ITEM)) setDropIndex(items.length);
+      }}
+      onDragLeave={() => setDropIndex(null)}
+      onDrop={onDrop}
+    >
       <SectionHeader
         title={`${count} ${count === 1 ? 'item' : 'items'}`}
         onAdd={() => s.addPlaylistHeader('Header')}

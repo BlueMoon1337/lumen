@@ -42,7 +42,12 @@ export async function decodeImage(blob: Blob): Promise<CanvasImageSource | null>
       const url = URL.createObjectURL(blob);
       const img = new Image();
       img.src = url;
-      await img.decode();
+      try {
+        await img.decode();
+      } finally {
+        // The decoded picture stays drawable; only the blob's address goes.
+        URL.revokeObjectURL(url);
+      }
       return img;
     }
     return await createImageBitmap(blob);
@@ -331,10 +336,11 @@ function layoutParagraph(
   wrap: boolean,
 ): Line[] {
   const tokens: Piece[] = [];
-  const breaks = new Set<number>();
+  // How many line breaks come before each token: two in a row (Shift-Return twice) make a blank line.
+  const breaks = new Map<number, number>();
   for (const run of para.runs) {
     if (run.br) {
-      breaks.add(tokens.length);
+      breaks.set(tokens.length, (breaks.get(tokens.length) ?? 0) + 1);
       continue;
     }
     const size = run.size * scale;
@@ -357,8 +363,11 @@ function layoutParagraph(
     lines.push(line);
     line = newLine();
   };
+  const breakLines = (at: number) => {
+    for (let k = breaks.get(at) ?? 0; k > 0; k--) push();
+  };
   tokens.forEach((t, i) => {
-    if (breaks.has(i)) push();
+    breakLines(i);
     if (t.space && !line.pieces.length && lines.length) return;
     if (wrap && !t.space && line.pieces.length && line.width + t.width > line.avail + 0.5) push();
     // A word longer than the line breaks between letters.
@@ -385,7 +394,7 @@ function layoutParagraph(
     line.width += t.width;
     line.size = Math.max(line.size, t.size);
   });
-  if (breaks.has(tokens.length)) push();
+  breakLines(tokens.length);
   push();
   lines[lines.length - 1].last = true;
   for (const l of lines) if (!l.size) l.size = para.emptySize * scale;
@@ -486,6 +495,8 @@ function enterBox(
   ctx.translate(e.x + e.w / 2, e.y + e.h / 2);
   if (e.rotation) ctx.rotate((e.rotation * Math.PI) / 180);
   if (flip && (e.flipH || e.flipV)) ctx.scale(e.flipH ? -1 : 1, e.flipV ? -1 : 1);
+  // Text isn't mirrored, but PowerPoint turns a vertically flipped shape's text upside down.
+  if (!flip && e.flipV) ctx.rotate(Math.PI);
   ctx.translate(-e.w / 2, -e.h / 2);
 }
 
@@ -522,7 +533,7 @@ function drawElement(ctx: Ctx, e: DeckElement, images: Images) {
   }
   ctx.restore();
   if (e.text) {
-    // Text turns with its shape but isn't mirrored by a flip.
+    // Text turns with its shape but isn't mirrored by a flip (a vertical flip turns it over).
     ctx.save();
     enterBox(ctx, e, false);
     drawText(ctx, e.text, e.w, e.h);

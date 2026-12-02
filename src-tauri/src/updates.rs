@@ -1,7 +1,8 @@
 //! The Update button: new versions of Lumen come from the GitHub repository's releases, which a
 //! GitHub Actions workflow builds and signs (.github/workflows/release.yml). The repository is
-//! private, so Lumen downloads with a read-only GitHub token the operator pastes in once; it's
-//! kept in a file of its own in Lumen's settings folder, never in the page.
+//! public, so Lumen checks and downloads without signing in. A read-only GitHub token the operator
+//! pastes in is used when there is one (a private repository, or past GitHub's limit for checks
+//! without one); it's kept in a file of its own in Lumen's settings folder, never in the page.
 //!
 //! Each release carries `latest.json` (the version, and each platform's download and signature).
 //! Lumen reads it through GitHub's API, lets Tauri's updater check the signature against the key
@@ -96,12 +97,16 @@ pub fn set_update_token(app: AppHandle, token: String) -> Result<(), String> {
 struct Release {
     tag_name: String,
     assets: Vec<Asset>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
 }
 
 #[derive(Deserialize)]
 struct Asset {
     name: String,
-    /// The API address, which downloads with the token (the browser address doesn't, for a private repository).
+    /// The API address, which downloads with a token too (the browser address doesn't, for a private repository).
     url: String,
 }
 
@@ -113,12 +118,14 @@ pub struct Found {
     date: Option<String>,
 }
 
-fn headers(token: &str, accept: &'static str) -> Result<HeaderMap, String> {
+fn headers(token: Option<&str>, accept: &'static str) -> Result<HeaderMap, String> {
     let mut h = HeaderMap::new();
-    h.insert(
-        AUTHORIZATION,
-        HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| "That doesn’t look like a GitHub token.")?,
-    );
+    if let Some(token) = token {
+        h.insert(
+            AUTHORIZATION,
+            HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| "That doesn’t look like a GitHub token.")?,
+        );
+    }
     h.insert(ACCEPT, HeaderValue::from_static(accept));
     h.insert(USER_AGENT, HeaderValue::from_static("Lumen"));
     h.insert("X-GitHub-Api-Version", HeaderValue::from_static("2022-11-28"));
@@ -134,32 +141,54 @@ fn api() -> String {
         .unwrap_or_else(|| "https://api.github.com".into())
 }
 
-/// The newest release, through GitHub's API.
-async fn latest_release(token: &str) -> Result<Release, String> {
+/// What a GitHub API answer that isn't 200 means for the operator.
+fn github_error(code: u16, token: Option<&str>) -> String {
+    match (code, token) {
+        (401, _) => "GitHub didn’t accept the token. It may have expired: make a new one and paste it in.".into(),
+        (403 | 429, None) => {
+            "GitHub’s limit on checks without a token has been reached for now. Try again in an hour, or add a token.".into()
+        }
+        (403 | 404, Some(_)) => format!(
+            "No release found. Either none has been published yet, or the token can’t read {REPOSITORY} (it needs Contents: Read-only on that repository)."
+        ),
+        (404, None) => {
+            format!("No release found. Either none has been published yet, or {REPOSITORY} is private: add a token that can read it.")
+        }
+        (code, _) => format!("GitHub answered with an error ({code}). Try again later."),
+    }
+}
+
+/// Asks GitHub's API for `path` (under the repository) and reads the JSON answer.
+async fn api_json<T: serde::de::DeserializeOwned>(token: Option<&str>, path: &str) -> Result<T, String> {
     // The updater sets up the same TLS; whichever runs first does it.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = reqwest::Client::new();
-    let res = client
-        .get(format!("{}/repos/{REPOSITORY}/releases/latest", api()))
+    let res = reqwest::Client::new()
+        .get(format!("{}/repos/{REPOSITORY}/{path}", api()))
         .headers(headers(token, "application/vnd.github+json")?)
         .send()
         .await
         .map_err(|e| format!("Couldn’t reach GitHub: {e}"))?;
     match res.status().as_u16() {
-        200 => res
-            .json::<Release>()
-            .await
-            .map_err(|e| format!("GitHub sent something unexpected: {e}")),
-        401 => Err("GitHub didn’t accept the token. It may have expired: make a new one and paste it in.".into()),
-        403 | 404 => Err(format!(
-            "No release found. Either none has been published yet, or the token can’t read {REPOSITORY} (it needs Contents: Read-only on that repository)."
-        )),
-        code => Err(format!("GitHub answered with an error ({code}). Try again later.")),
+        200 => res.json::<T>().await.map_err(|e| format!("GitHub sent something unexpected: {e}")),
+        code => Err(github_error(code, token)),
     }
 }
 
+/// The newest release, through GitHub's API.
+async fn latest_release(token: Option<&str>) -> Result<Release, String> {
+    api_json(token, "releases/latest").await
+}
+
+/// The newest published release that carries a whole new app (latest.json), if one of the recent ones does.
+async fn newest_app_release(token: Option<&str>) -> Result<Option<Release>, String> {
+    let releases: Vec<Release> = api_json(token, "releases?per_page=20").await?;
+    Ok(releases
+        .into_iter()
+        .find(|r| !r.draft && !r.prerelease && r.assets.iter().any(|a| a.name == "latest.json")))
+}
+
 /// Downloads a release file through GitHub's API.
-async fn download(token: &str, url: &str) -> Result<Vec<u8>, String> {
+async fn download(token: Option<&str>, url: &str) -> Result<Vec<u8>, String> {
     let res = reqwest::Client::new()
         .get(url)
         .headers(headers(token, "application/octet-stream")?)
@@ -167,35 +196,42 @@ async fn download(token: &str, url: &str) -> Result<Vec<u8>, String> {
         .await
         .map_err(|e| format!("Couldn’t reach GitHub: {e}"))?;
     if !res.status().is_success() {
-        return Err(format!(
-            "GitHub answered with an error ({}). Try again later.",
-            res.status().as_u16()
-        ));
+        return Err(github_error(res.status().as_u16(), token));
     }
     Ok(res.bytes().await.map_err(|e| format!("The download stopped: {e}"))?.to_vec())
 }
 
+/// What a release offers as an interface update.
+enum InterfaceUpdate {
+    /// None, or none newer than the one in use.
+    None,
+    /// A newer interface, and its download address.
+    Found(Found, String),
+    /// A newer interface that needs a newer app than this one: why.
+    NeedsApp(String),
+}
+
 /// A release made without building the app (no Actions minutes needed) carries a new interface:
 /// `lumen-interface.json` says its version and the app it needs, `Lumen-<version>-interface.zip` is it.
-async fn interface_release(app: &AppHandle, token: &str, release: &Release) -> Result<Option<(Found, String)>, String> {
+async fn interface_release(app: &AppHandle, token: Option<&str>, release: &Release) -> Result<InterfaceUpdate, String> {
     let (Some(info), Some(package)) = (
         release.assets.iter().find(|a| a.name == crate::interface::MANIFEST),
         release.assets.iter().find(|a| a.name.ends_with("-interface.zip")),
     ) else {
-        return Ok(None);
+        return Ok(InterfaceUpdate::None);
     };
     let manifest: crate::interface::Manifest =
         serde_json::from_slice(&download(token, &info.url).await?).map_err(|e| format!("GitHub sent something unexpected: {e}"))?;
     let native = app.package_info().version.to_string();
     let current = crate::interface::effective_version(app);
     if crate::interface::compare(&manifest.version, &current).is_le() {
-        return Ok(None);
+        return Ok(InterfaceUpdate::None);
     }
     if crate::interface::compare(&manifest.requires, &native).is_gt() {
-        return Err(format!(
+        return Ok(InterfaceUpdate::NeedsApp(format!(
             "Lumen {} needs a newer Lumen app ({} or later; this is {native}): install that from its disk image first.",
             manifest.version, manifest.requires
-        ));
+        )));
     }
     let found = Found {
         version: manifest.version,
@@ -203,17 +239,30 @@ async fn interface_release(app: &AppHandle, token: &str, release: &Release) -> R
         notes: manifest.notes,
         date: None,
     };
-    Ok(Some((found, package.url.clone())))
+    Ok(InterfaceUpdate::Found(found, package.url.clone()))
 }
 
 /// Looks for a newer version. Returns it, or nothing when Lumen is up to date.
 #[tauri::command]
 pub async fn check_update(app: AppHandle, updates: tauri::State<'_, Updates>) -> Result<Option<Found>, String> {
-    let token = token(&app).ok_or("Add a GitHub token first.")?;
-    let release = latest_release(&token).await?;
-    if let Some((found, url)) = interface_release(&app, &token, &release).await? {
-        *updates.0.lock().unwrap() = Some(Pending::Interface(url));
-        return Ok(Some(found));
+    let token = token(&app);
+    let token = token.as_deref();
+    let mut release = latest_release(token).await?;
+    // Set when the newest interface needs a newer app: the newest app release is offered instead.
+    let mut needs_app = None;
+    match interface_release(&app, token, &release).await? {
+        InterfaceUpdate::Found(found, url) => {
+            *updates.0.lock().unwrap() = Some(Pending::Interface(url));
+            return Ok(Some(found));
+        }
+        InterfaceUpdate::NeedsApp(why) => match newest_app_release(token).await? {
+            Some(app_release) => {
+                release = app_release;
+                needs_app = Some(why);
+            }
+            None => return Err(why),
+        },
+        InterfaceUpdate::None => {}
     }
     if release.assets.iter().all(|a| a.name != "latest.json") {
         // An interface-only release that isn't newer than this Lumen.
@@ -234,12 +283,16 @@ pub async fn check_update(app: AppHandle, updates: tauri::State<'_, Updates>) ->
         .version_comparator(move |_, remote| crate::interface::compare(&remote.version.to_string(), &in_use).is_gt())
         .endpoints(vec![endpoint])
         .map_err(|e| e.to_string())?
-        .headers(headers(&token, "application/octet-stream")?)
+        .headers(headers(token, "application/octet-stream")?)
         .build()
         .map_err(|e| e.to_string())?;
     let Some(mut update) = updater.check().await.map_err(|e| format!("Couldn’t check for updates: {e}"))? else {
         *updates.0.lock().unwrap() = None;
-        return Ok(None);
+        // No app newer than this one to install first: say what the interface needs.
+        return match needs_app {
+            Some(why) => Err(why),
+            None => Ok(None),
+        };
     };
     // The manifest names the file by its browser address; download it through the API instead.
     let file = update
@@ -302,9 +355,9 @@ pub async fn install_update(app: AppHandle, updates: tauri::State<'_, Updates>) 
     let update = match pending {
         Pending::App(update) => update,
         Pending::Interface(url) => {
-            let token = token(&app).ok_or("Add a GitHub token first.")?;
+            let token = token(&app);
             let _ = app.emit_to("main", "update-progress", Progress { received: 0, total: None });
-            let bytes = download(&token, &url).await?;
+            let bytes = download(token.as_deref(), &url).await?;
             let total = bytes.len() as u64;
             let _ = app.emit_to(
                 "main",

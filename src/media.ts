@@ -36,7 +36,11 @@ let server: Promise<string | null> | null = null;
  * hands over 1 MB a request and so can stutter on a 4K video's busiest seconds.
  */
 const fileUrl = async (f: MediaFile) => {
-  server ??= (window.lumenDesktop?.mediaServer?.() ?? Promise.resolve(null)).catch(() => null);
+  // A server that couldn't start is asked again next time, rather than stuttering until a restart.
+  server ??= (window.lumenDesktop?.mediaServer?.() ?? Promise.resolve(null)).catch(() => {
+    server = null;
+    return null;
+  });
   const address = await server;
   const path = `${f.folder}/${f.name}`;
   return address ? `${address}/${path.split('/').map(encodeURIComponent).join('/')}` : convertFileSrc(`${await lumenBase()}/${path}`);

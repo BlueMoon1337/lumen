@@ -45,6 +45,28 @@ describe('presentationToText', () => {
     const text = '[Verse 1]\na\nb\n\nc\n~ cap\n> note\n\n[Chorus]\nd\n\n[Verse 2]\ne\n\n[Chorus]';
     expect(presentationToText(make(text))).toBe(text);
   });
+
+  it('keeps blank slides, and a group of only blank slides', () => {
+    const p = make('[Verse 1]\na\n\nb');
+    p.groups[0].slides.splice(1, 0, { id: 'blank', text: '', media: 'm1' });
+    p.groups.push({ id: 'g-blank', name: 'Blank', color: '#000000', slides: [{ id: 'b2', text: '' }] });
+    p.arrangement.push('g-blank');
+    const text = presentationToText(p);
+    expect(text).toBe('[Verse 1]\na\n\n(blank)\n\nb\n\n[Blank]\n(blank)');
+    const again = parseLyrics(text);
+    expect(again.groups.map((g) => g.slides.map((sl) => sl.text))).toEqual([['a', '', 'b'], ['']]);
+    expect(again.arrangement).toHaveLength(2);
+  });
+
+  it('keeps words that look like a header, caption or note as words', () => {
+    const p = make('[Chorus]\nx');
+    p.groups[0].slides[0].text = '[Repeat 2x]\n~ not a caption\n> not a note\n(blank)\n\\back';
+    const text = presentationToText(p);
+    const [slide] = parseLyrics(text).groups[0].slides;
+    expect(slide.text).toBe(p.groups[0].slides[0].text);
+    expect(slide.caption).toBeUndefined();
+    expect(slide.notes).toBeUndefined();
+  });
 });
 
 describe('getSequence', () => {

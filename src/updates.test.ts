@@ -29,12 +29,13 @@ describe('Updates', () => {
     expect(useUpdates.getState().status).toBe('none');
   });
 
-  it('needs a token first, and checks as soon as one is saved', async () => {
+  it('checks without a token, and again as soon as one is saved', async () => {
     const b = bridge({ hasUpdateToken: vi.fn(async () => true) });
     useUpdates.setState({ hasToken: false });
     await checkForUpdates();
-    expect(b.checkUpdate).not.toHaveBeenCalled();
+    expect(b.checkUpdate).toHaveBeenCalledTimes(1);
     await saveToken('github_pat_x');
+    expect(b.checkUpdate).toHaveBeenCalledTimes(2);
     expect(b.setUpdateToken).toHaveBeenCalledWith('github_pat_x');
     expect(useUpdates.getState()).toMatchObject({ hasToken: true, status: 'available' });
   });

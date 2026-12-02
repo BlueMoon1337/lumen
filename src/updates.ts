@@ -45,8 +45,8 @@ const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 export async function checkForUpdates({ quiet = false } = {}): Promise<void> {
   const bridge = window.lumenDesktop;
   const state = useUpdates.getState();
+  // No token is needed: the repository is public (a token is used if there is one).
   if (!bridge || state.status === 'checking' || state.status === 'installing') return;
-  if (!state.hasToken) return;
   useUpdates.setState({ status: 'checking', error: null });
   try {
     const found = await bridge.checkUpdate();
@@ -64,7 +64,7 @@ export async function saveToken(token: string): Promise<void> {
   await bridge.setUpdateToken(token);
   const hasToken = await bridge.hasUpdateToken();
   useUpdates.setState({ hasToken, found: null, status: 'idle', error: null });
-  if (hasToken) await checkForUpdates();
+  await checkForUpdates();
 }
 
 export async function installUpdate(): Promise<void> {

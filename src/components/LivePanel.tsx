@@ -1,5 +1,5 @@
 import { useShallow } from 'zustand/react/shallow';
-import { useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { timerRemaining, useNow } from '../clock';
 import { COUNTDOWN_MESSAGE, BUILT_IN_MESSAGES, countdownFade } from '../countdowns';
 import { useLiveFrame } from '../liveFrame';
@@ -54,6 +54,12 @@ const time = (seconds: number) => formatDuration(Math.round(seconds) * 1000);
 function Scrubber({ time, duration, onSeek, label }: { time: number; duration: number; onSeek: (seconds: number) => void; label: string }) {
   const [dragging, setDragging] = useState<number | null>(null);
   const release = () => setTimeout(() => setDragging(null), 250);
+  // A drag let go outside the slider doesn't send it pointerup: the window hears it.
+  useEffect(() => {
+    if (dragging === null) return;
+    window.addEventListener('pointerup', release);
+    return () => window.removeEventListener('pointerup', release);
+  }, [dragging === null]);
   return (
     <input
       className="np-seek pink-range"
@@ -133,7 +139,10 @@ function VideoTransport() {
   const s = useStore.getState();
   if (!video) return null;
   const playback = PLAYBACK.find((p) => p.value === (video.playback ?? 'loop'))!;
-  const skip = (by: number) => s.seekMedia(Math.min(Math.max(0, status.time + by), Math.max(0, status.duration - 0.1)));
+  // Until the length is known there's no end to stop short of: skipping would only jump to the start.
+  const skip = (by: number) => {
+    if (status.duration > 0) s.seekMedia(Math.min(Math.max(0, status.time + by), status.duration - 0.1));
+  };
   return (
     <div className="np-row np-video">
       <Icon name="video" size={14} />
@@ -490,11 +499,14 @@ function PropsTab() {
           <span>Logo</span>
           <select value={logoId ?? ''} onChange={(e) => s.setActiveMedia('logo', e.target.value || null)} aria-label="Logo image">
             <option value="">None</option>
-            {media.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
+            {/* A logo is a picture or a video, as Media ▸ Logo takes. */}
+            {media
+              .filter((m) => m.kind !== 'audio')
+              .map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
           </select>
           <button className={`btn small ${logoOn ? 'on' : ''}`} disabled={!logoId} onClick={s.toggleLogo}>
             {logoOn ? 'Hide' : 'Show'}

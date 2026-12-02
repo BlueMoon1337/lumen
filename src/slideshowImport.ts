@@ -180,7 +180,10 @@ async function fitPicture(blob: Blob): Promise<Blob> {
   canvas.width = PICTURE_W;
   canvas.height = PICTURE_H;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return blob;
+  if (!ctx) {
+    bitmap.close();
+    return blob;
+  }
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, PICTURE_W, PICTURE_H);
   const k = Math.min(PICTURE_W / bitmap.width, PICTURE_H / bitmap.height);

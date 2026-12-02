@@ -7269,6 +7269,29 @@ h3.looks-name {
 }
 
 /* Lumen Remote pairing: the code to type in Player, and Settings ▸ Player's paired Players. */
+.pairing-card {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 190;
+  width: min(340px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #2f2f2f;
+  border: 1px solid #555;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.pairing-card h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.pairing-card p {
+  margin: 0;
+}
+.pairing-card .pairing-code {
+  margin: 10px 0;
+  font-size: 32px;
+}
 .pairing-code {
   margin: 16px 0;
   font-size: 40px;

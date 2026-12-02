@@ -29,8 +29,8 @@ function TranslocatedNotice() {
   );
 }
 
-/** Pasting the read-only GitHub token Lumen downloads updates with. */
-function TokenForm({ onDone, replacing }: { onDone?: () => void; replacing: boolean }) {
+/** Pasting a read-only GitHub token for updates: only needed past GitHub's limit for checks without one. */
+function TokenForm({ onDone, hasToken }: { onDone?: () => void; hasToken: boolean }) {
   const [token, setToken] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,12 +47,10 @@ function TokenForm({ onDone, replacing }: { onDone?: () => void; replacing: bool
           .finally(() => setSaving(false));
       }}
     >
-      {!replacing && (
-        <p>
-          New versions of Lumen come from <b>{REPOSITORY}</b> on GitHub. The repository is private, so Lumen needs a read-only token to
-          download them. Make one once:
-        </p>
-      )}
+      <p>
+        New versions of Lumen come from <b>{REPOSITORY}</b> on GitHub, which Lumen checks without signing in. A read-only token is only
+        needed if GitHub says its limit for checks without one has been reached (or the repository is made private). To make one:
+      </p>
       <ol className="update-steps">
         <li>
           Open <span className="update-link">{TOKEN_PAGE}</span>{' '}
@@ -85,6 +83,26 @@ function TokenForm({ onDone, replacing }: { onDone?: () => void; replacing: bool
         <button type="submit" className="btn primary" disabled={!token.trim() || saving}>
           {saving ? 'Checking…' : 'Save'}
         </button>
+        {hasToken && (
+          <button
+            type="button"
+            className="btn"
+            disabled={saving}
+            onClick={() => {
+              setSaving(true);
+              setError(null);
+              void saveToken('')
+                .then(() => onDone?.())
+                .catch((err) => setError(String(err)))
+                .finally(() => setSaving(false));
+            }}
+          >
+            Remove Token
+          </button>
+        )}
+        <button type="button" className="btn" disabled={saving} onClick={() => onDone?.()}>
+          Cancel
+        </button>
       </div>
       {error && <p className="update-error">{error}</p>}
       <p className="small-print muted">Lumen keeps the token on this computer only, in its settings folder.</p>
@@ -115,8 +133,8 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
         <span className="update-app">Lumen</span>
         <span className="muted">Version {u.version ?? '…'}</span>
       </div>
-      {u.hasToken === false || replacing ? (
-        <TokenForm replacing={replacing} onDone={() => setReplacing(false)} />
+      {replacing ? (
+        <TokenForm hasToken={!!u.hasToken} onDone={() => setReplacing(false)} />
       ) : (
         <>
           {u.status === 'checking' && <p className="update-status">Checking for updates…</p>}
@@ -156,7 +174,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
           )}
           <div className="dialog-actions">
             <button className="btn link" disabled={busy} onClick={() => setReplacing(true)}>
-              Change Token…
+              {u.hasToken ? 'Change Token…' : 'Add Token…'}
             </button>
             <span className="dialog-actions-spacer" />
             {u.status === 'available' || u.status === 'installing' ? (

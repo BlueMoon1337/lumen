@@ -97,6 +97,26 @@ describe('deleting', () => {
     expect(slides[0].background).toBeUndefined();
     expect(slides[1].media).toBeUndefined();
   });
+
+  it('the logo while it shows turns the logo off, so a new one doesn’t go straight on air', () => {
+    useStore.setState({
+      media: [
+        { id: 'logo1', name: 'Logo', kind: 'image', mime: 'image/png' },
+        { id: 'logo2', name: 'New Logo', kind: 'image', mime: 'image/png' },
+      ],
+    });
+    s().setActiveMedia('logo', 'logo1');
+    s().pressLogo();
+    expect(s().live.logo).toBe(true);
+    s().deleteMedia('logo1');
+    expect(s().live.logo).toBe(false);
+    s().setActiveMedia('logo', 'logo2');
+    expect(s().live.logo).toBe(false);
+    // Choosing no logo while one shows turns it off too.
+    s().pressLogo();
+    s().setActiveMedia('logo', null);
+    expect(s().live.logo).toBe(false);
+  });
 });
 
 describe('Lumen files', () => {
@@ -149,6 +169,9 @@ describe('Lumen files', () => {
     const plan = planImport(s(), file, new Map([['cue', new Uint8Array([1])]]), 'song');
     expect(plan.themes).toHaveLength(1);
     expect(plan.themes[0].id).not.toBe('mine');
+    // Named apart from the library's own.
+    const mine = s().themes.find((t) => t.id === 'mine')!;
+    expect(plan.themes[0].name).toBe(`${mine.name} 2`);
     expect(plan.themes[0].background.mediaId).toBeUndefined();
     expect(plan.presentations[0].themeId).toBe(plan.themes[0].id);
     expect(plan.media.map((m) => m.id)).toEqual(['cue']);

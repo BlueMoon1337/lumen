@@ -118,6 +118,10 @@ function rgbToHsl([r, g, b]: [number, number, number]): [number, number, number]
   return [h / 6, s, l];
 }
 
+/** An xsd:boolean attribute, which may be written 1/0 or true/false. */
+const isOn = (v: string | undefined) => v === '1' || v === 'true';
+const isOff = (v: string | undefined) => v === '0' || v === 'false';
+
 function hslToRgb([h, s, l]: [number, number, number]): [number, number, number] {
   if (s === 0) return [l * 255, l * 255, l * 255];
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
@@ -162,7 +166,20 @@ function colorOf(ctx: Ctx, holder: XmlElement | undefined, phClr?: string): Deck
       hex = PRESET_COLORS[el.attrs.val] ?? '000000';
       break;
     case 'scrgbClr': {
-      const c = ['r', 'g', 'b'].map((k) => Math.round((Number(el.attrs[k]) / 100000) * 255));
+      // Linear-light percentages: clamped, then gamma-encoded as sRGB.
+      const c = ['r', 'g', 'b'].map((k) => {
+        const linear = Math.min(1, Math.max(0, Number(el.attrs[k]) / 100000 || 0));
+        const srgb = linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055;
+        return Math.round(srgb * 255);
+      });
+      hex = c.map((v) => v.toString(16).padStart(2, '0')).join('');
+      break;
+    }
+    case 'hslClr': {
+      // Hue in 60000ths of a degree; saturation and lightness in 100000ths.
+      const h = ((((Number(el.attrs.hue) || 0) / 60000 / 360) % 1) + 1) % 1;
+      const part = (k: string) => Math.min(1, Math.max(0, (Number(el.attrs[k]) || 0) / 100000));
+      const c = hslToRgb([h, part('sat'), part('lum')]).map((v) => Math.round(Math.max(0, Math.min(255, v))));
       hex = c.map((v) => v.toString(16).padStart(2, '0')).join('');
       break;
     }
@@ -651,8 +668,8 @@ function xfrmBox(ctx: Ctx, xfrm: XmlElement | undefined) {
     w: (numAttr(ext, 'cx') ?? 0) * ctx.scale,
     h: (numAttr(ext, 'cy') ?? 0) * ctx.scale,
     rotation: (numAttr(xfrm, 'rot') ?? 0) / 60000,
-    flipH: xfrm?.attrs.flipH === '1',
-    flipV: xfrm?.attrs.flipV === '1',
+    flipH: isOn(xfrm?.attrs.flipH),
+    flipV: isOn(xfrm?.attrs.flipV),
   };
 }
 
@@ -739,6 +756,8 @@ function shapeOf(ctx: Ctx, part: Part, sp: XmlElement, inherit: Inherit): DeckEl
     if (color) fill = { kind: 'solid', color };
   }
   let stroke = strokeOf(ctx, part, child(spPr, 'ln'), hexOf(ctx, styleLine));
+  if (stroke === undefined && layoutPh) stroke = strokeOf(ctx, inherit.layout!, path(layoutPh, 'spPr', 'ln'));
+  if (stroke === undefined && masterPh) stroke = strokeOf(ctx, inherit.master!, path(masterPh, 'spPr', 'ln'));
   if (stroke === undefined && styleLine && Number(styleLine.attrs.idx) > 0) {
     const color = colorOf(ctx, styleLine);
     if (color) stroke = { color, width: Math.max(1, 12700 * ctx.scale) };
@@ -764,9 +783,14 @@ function shapeOf(ctx: Ctx, part: Part, sp: XmlElement, inherit: Inherit): DeckEl
   return { kind: 'shape', ...box, ...(ph ? { placeholder: ph.type } : {}), geometry, fill: fill ?? null, stroke: stroke ?? null, text };
 }
 
-function pictureOf(ctx: Ctx, part: Part, pic: XmlElement): DeckElement | undefined {
+function pictureOf(ctx: Ctx, part: Part, pic: XmlElement, inherit: Inherit): DeckElement | undefined {
   const spPr = child(pic, 'spPr');
-  const box = xfrmBox(ctx, child(spPr, 'xfrm'));
+  // A picture put into a layout's picture placeholder usually has no position of its own.
+  const ph = placeholderOf(pic);
+  const layoutPh = ph ? findPlaceholder(inherit.layout, ph) : undefined;
+  const masterPh = ph ? (findPlaceholder(inherit.master, ph, true) ?? findPlaceholder(inherit.master, ph)) : undefined;
+  const box =
+    xfrmBox(ctx, child(spPr, 'xfrm')) ?? xfrmBox(ctx, path(layoutPh, 'spPr', 'xfrm')) ?? xfrmBox(ctx, path(masterPh, 'spPr', 'xfrm'));
   const blipFill = child(pic, 'blipFill');
   const blip = child(blipFill, 'blip');
   const image = part.rels.get(attrOf(blip, 'embed') ?? '');
@@ -790,7 +814,7 @@ function elementsOf(ctx: Ctx, part: Part, tree: XmlElement | undefined, inherit:
     if (skipPlaceholders && (n === 'sp' || n === 'pic') && placeholderOf(el)) continue;
     let made: DeckElement | undefined;
     if (n === 'sp' || n === 'cxnSp') made = shapeOf(ctx, part, el, inherit);
-    else if (n === 'pic') made = pictureOf(ctx, part, el);
+    else if (n === 'pic') made = pictureOf(ctx, part, el, inherit);
     else if (n === 'grpSp') made = groupOf(ctx, part, el, inherit, skipPlaceholders);
     else if (n === 'AlternateContent') {
       // Newer content with a fallback older readers understand: take the fallback.
@@ -919,8 +943,8 @@ export function parsePptx(bytes: Uint8Array): Deck {
     const ctx: Ctx = { files, scale, theme: themeOf(files, themePath), clrMap: override ? clrMapOf(override) : masterMap, parts };
     const inherit: Inherit = { layout, master, defaultTextStyle };
 
-    const showMaster = slide.xml.attrs.showMasterSp !== '0';
-    const layoutShowsMaster = layout?.xml.attrs.showMasterSp !== '0';
+    const showMaster = !isOff(slide.xml.attrs.showMasterSp);
+    const layoutShowsMaster = !isOff(layout?.xml.attrs.showMasterSp);
     const elements: DeckElement[] = [];
     const design = (els: DeckElement[]) => els.map((e) => ({ ...e, template: true }));
     if (showMaster && layoutShowsMaster && master)
@@ -970,7 +994,7 @@ export function parsePptx(bytes: Uint8Array): Deck {
       elements,
       text,
       notes: plainText(child(notesBody, 'txBody')),
-      hidden: slide.xml.attrs.show === '0',
+      hidden: isOff(slide.xml.attrs.show),
     });
   }
   const sections = descendants(path(pres.xml, 'extLst'), 'section').map((sec) => ({

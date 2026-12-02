@@ -232,7 +232,8 @@ function boxStyle(box: ProBox, slideW: number, slideH: number): TextStyle | unde
 /** A run of a box, as the slide model draws it. */
 function deckRun(run: RtfParagraph['runs'][number], box: ProBox): DeckRun {
   const postscript = run.font ?? box.postscript;
-  const family = run.font ? familyOf(run.font) : box.family || (postscript ? familyOf(postscript) : '');
+  // The box's own font has its real family name in the file; only another run font is guessed.
+  const family = run.font && run.font !== box.postscript ? familyOf(run.font) : box.family || (postscript ? familyOf(postscript) : '');
   const weight = postscript ? styleFromName(postscript).weight : (box.base?.fontWeight ?? 400);
   return {
     text: run.text,
@@ -389,9 +390,10 @@ export function parseProPresenter7(bytes: Uint8Array, fallbackTitle = 'Imported'
     }
 
   const arrangements = root.messages(PRESENTATION.arrangements);
-  const selected = arrangementId || uuidOf(root.message(PRESENTATION.selectedArrangement));
-  // With no arrangement selected, ProPresenter plays every group in order.
-  const chosen = selected ? arrangements.find((a) => uuidOf(a.message(ARRANGEMENT.uuid)) === selected) : undefined;
+  const byId = (id: string) => (id ? arrangements.find((a) => uuidOf(a.message(ARRANGEMENT.uuid)) === id) : undefined);
+  // The playlist's arrangement, else (if the song no longer has it) the song's own; with neither,
+  // ProPresenter plays every group in order.
+  const chosen = byId(arrangementId ?? '') ?? byId(uuidOf(root.message(PRESENTATION.selectedArrangement)));
   let arrangement = chosen
     ? chosen
         .messages(ARRANGEMENT.groupIds)

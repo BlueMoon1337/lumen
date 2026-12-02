@@ -58,6 +58,15 @@ export function colorForGroup(name: string): string {
 
 const HEADER = /^\[(.+)\]\s*$/;
 
+/** A slide with no words (a blank, or one showing only its media), so it isn't lost in the text. */
+export const BLANK_SLIDE = '(blank)';
+
+/** Words that would read back as markup (a header, caption, note or blank) start with a backslash. */
+const needsEscape = (line: string) => {
+  const t = line.trim();
+  return HEADER.test(t) || /^[~>\\]/.test(t) || t === BLANK_SLIDE;
+};
+
 /**
  * Parses editor text into groups and an arrangement.
  *
@@ -65,6 +74,8 @@ const HEADER = /^\[(.+)\]\s*$/;
  *   (blank line)       starts a new slide
  *   ~ John 3:16        caption shown under the slide text
  *   > Slow down here   note shown on the stage display only
+ *   (blank)            a slide with no words
+ *   \[Repeat 2x]       words that would otherwise be read as the above
  *
  * A header that repeats an earlier group name with no lines of its own
  * repeats that group in the arrangement.
@@ -76,10 +87,12 @@ export function parseLyrics(text: string): { groups: Group[]; arrangement: strin
 
   let current: { name: string; slides: Slide[] } | null = null;
   let slide: Slide | null = null;
+  let blank = false;
 
   const closeSlide = () => {
-    if (current && slide && (slide.text || slide.caption || slide.notes)) current.slides.push(slide);
+    if (current && slide && (slide.text || slide.caption || slide.notes || blank)) current.slides.push(slide);
     slide = null;
+    blank = false;
   };
   const closeGroup = () => {
     closeSlide();
@@ -118,7 +131,12 @@ export function parseLyrics(text: string): { groups: Group[]; arrangement: strin
     if (!current) current = { name: groups.length || arrangement.length ? 'Slide' : 'Verse 1', slides: [] };
     if (!slide) slide = { id: uid(), text: '' };
     const trimmed = line.trim();
-    if (trimmed.startsWith('~')) {
+    if (trimmed.startsWith('\\')) {
+      const words = trimmed.slice(1);
+      slide.text = slide.text ? `${slide.text}\n${words}` : words;
+    } else if (trimmed === BLANK_SLIDE) {
+      blank = true;
+    } else if (trimmed.startsWith('~')) {
       slide.caption = trimmed.slice(1).trim();
     } else if (trimmed.startsWith('>')) {
       const note = trimmed.slice(1).trim();
@@ -181,9 +199,11 @@ export function presentationToText(p: Presentation): string {
     }
     seen.add(group.id);
     const slides = group.slides.map((s) => {
-      const lines = s.text ? s.text.split('\n') : [];
+      const lines = s.text ? s.text.split('\n').map((l) => (needsEscape(l) ? `\\${l.trim()}` : l)) : [];
       if (s.caption) lines.push(`~ ${s.caption}`);
       if (s.notes) lines.push(...s.notes.split('\n').map((n) => `> ${n}`));
+      // A slide with no words and nothing else written would vanish (and its media move to the next).
+      if (!lines.some((l) => l.trim())) return BLANK_SLIDE;
       return lines.join('\n');
     });
     blocks.push([header, slides.join('\n\n')].join('\n'));

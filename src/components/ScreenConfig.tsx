@@ -275,7 +275,14 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
                       value={screen.blend.overlap}
                       onChange={(e) =>
                         s.updateScreen(screen.id, {
-                          blend: { ...screen.blend, overlap: Math.max(0, Math.round(Number(e.target.value) || 0)) },
+                          // No more than the blend can use (half an output's smaller side), so the field says what's blended.
+                          blend: {
+                            ...screen.blend,
+                            overlap: Math.max(
+                              0,
+                              Math.min(Math.floor(Math.min(screen.width, screen.height) / 2), Math.round(Number(e.target.value) || 0)),
+                            ),
+                          },
                         })
                       }
                       aria-label="Overlap in pixels"
@@ -305,7 +312,8 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
                 <Stepper
                   label="Outputs"
                   value={screen.outputs.length}
-                  min={1}
+                  // A grouped or blended screen is two outputs or more.
+                  min={isGrouped(screen) ? 2 : 1}
                   max={8}
                   onChange={(n) => (s.setOutputCount(screen.id, n), resync())}
                 />

@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { notify } from '../notices';
 import type { PairedPlayer, PairPrompt } from '../remote';
-import { Dialog } from './ui';
 
 /**
  * Lumen Remote pairing (src-tauri/src/remote.rs). When Player on another computer asks to pair,
  * the operator window shows a six-digit code to type into Player; once it's typed, that Player can
- * play the countdown and outro and fade the music. Closing the code stops it working.
+ * play the countdown and outro and fade the music. Closing the code stops it working (and Lumen
+ * turns down new requests for a minute).
+ *
+ * It's a card in the corner, not a dialog: anyone on the network can ask, and during a service the
+ * slides and buttons have to stay usable underneath.
  */
 export function PairingPrompt() {
   const [prompt, setPrompt] = useState<(PairPrompt & { until: number }) | null>(null);
@@ -14,7 +17,11 @@ export function PairingPrompt() {
   useEffect(
     () =>
       window.lumenDesktop?.onRemotePair?.((p) => {
-        if (p.code) return setPrompt({ ...p, until: Date.now() + p.seconds * 1000 });
+        if (p.code) {
+          // The countdown starts from now, not from when the last prompt's timer stopped.
+          setNow(Date.now());
+          return setPrompt({ ...p, until: Date.now() + p.seconds * 1000 });
+        }
         setPrompt(null);
         if (p.paired) notify(`Player on “${p.name}” is paired: it can play the countdown and outro, and fade the music.`, 'success');
       }),
@@ -35,7 +42,8 @@ export function PairingPrompt() {
     void window.lumenDesktop?.remoteCancelPairing?.();
   };
   return (
-    <Dialog title="Pair Player" onClose={close}>
+    <div className="pairing-card" role="dialog" aria-modal="false" aria-labelledby="pairing-card-title">
+      <h3 id="pairing-card-title">Pair Player</h3>
       <p>Player on “{prompt.name}” wants to play the countdown and outro, and fade the music, here. To let it, type this code in Player:</p>
       <div className="pairing-code" aria-label={`Code ${prompt.code.split('').join(' ')}`}>
         {prompt.code.slice(0, 3)} {prompt.code.slice(3)}
@@ -49,7 +57,7 @@ export function PairingPrompt() {
           Don’t Pair
         </button>
       </div>
-    </Dialog>
+    </div>
   );
 }
 

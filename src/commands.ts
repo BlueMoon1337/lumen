@@ -34,15 +34,15 @@ export interface LumenImportResult {
 export async function importLumenFile(file: File, category: Category): Promise<LumenImportResult> {
   const { file: data, blobs } = readLumenFile(new Uint8Array(await file.arrayBuffer()));
   const s = useStore.getState();
-  const plan = planImport(s, data, blobs, category);
+  let plan = planImport(s, data, blobs, category);
   // A file that can't be stored (the disk is full, say) is left out; the rest still come in.
   const failed: string[] = [];
-  const media = [];
+  const unstored = new Set<string>();
   for (const m of plan.media) {
     try {
       await storeMediaFile(m.id, new Blob([blobs.get(m.id)!.slice()], { type: m.mime }), finderName(m), m.kind, m.mime);
-      media.push(m);
     } catch (e) {
+      unstored.add(m.id);
       failed.push(`${m.name}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
@@ -50,9 +50,13 @@ export async function importLumenFile(file: File, category: Category): Promise<L
     try {
       await putMediaBlob(m.id, new Blob([blobs.get(m.id)!.slice()], { type: m.mime }));
     } catch (e) {
+      unstored.add(m.id);
       failed.push(`A slide picture: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  // Planned again without what couldn't be stored, so no theme or slide points at it.
+  if (unstored.size) plan = planImport(s, data, new Map([...blobs].filter(([id]) => !unstored.has(id))), category);
+  const media = plan.media;
   if (media.length) s.addMedia(media);
   if (plan.themes.length) s.addThemes(plan.themes);
   if (plan.presentations.length) s.addPresentations(plan.presentations);

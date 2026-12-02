@@ -6,57 +6,52 @@
 //! Only Lumen's media folders (Documents ▸ Lumen ▸ Media ▸ Assets and Audio) are served, only to
 //! addresses carrying a key made at launch, and only on the loopback address.
 
-use std::collections::hash_map::RandomState;
+use ring::rand::{SecureRandom, SystemRandom};
 use std::fs::File;
-use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::Mutex;
 
-/// "http://127.0.0.1:port/key", once the server is running.
-static ADDRESS: OnceLock<Result<String, String>> = OnceLock::new();
+/// "http://127.0.0.1:port/key", once the server is running. A failed start isn't kept: the next
+/// request tries again.
+static ADDRESS: Mutex<Option<String>> = Mutex::new(None);
 
 /// The folders under Documents ▸ Lumen it serves files from.
 const FOLDERS: [&str; 2] = ["Media/Assets", "Media/Audio"];
 
-/// A key no other program can guess, so only Lumen's pages can ask for files.
-fn key() -> String {
-    let mut out = String::new();
-    for _ in 0..2 {
-        let mut h = RandomState::new().build_hasher();
-        h.write_u128(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0),
-        );
-        h.write_u32(std::process::id());
-        out.push_str(&format!("{:016x}", h.finish()));
-    }
-    out
+/// A key no other program can guess (from the system's secure generator), so only Lumen's pages
+/// can ask for files.
+fn key() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| "Couldn’t start the media server: no random numbers".to_string())?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Starts the server (once) and gives its address, files being at `<address>/<folder>/<name>`.
 pub fn address(base: PathBuf) -> Result<String, String> {
-    ADDRESS
-        .get_or_init(|| {
-            let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("Couldn’t start the media server: {e}"))?;
-            let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-            let key = key();
-            let prefix = format!("/{key}/");
+    let mut address = ADDRESS.lock().map_err(|e| e.to_string())?;
+    if let Some(a) = address.as_ref() {
+        return Ok(a.clone());
+    }
+    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("Couldn’t start the media server: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let key = key()?;
+    let prefix = format!("/{key}/");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let base = base.clone();
+            let prefix = prefix.clone();
             std::thread::spawn(move || {
-                for stream in listener.incoming().flatten() {
-                    let base = base.clone();
-                    let prefix = prefix.clone();
-                    std::thread::spawn(move || {
-                        let _ = serve(stream, &base, &prefix);
-                    });
-                }
+                let _ = serve(stream, &base, &prefix);
             });
-            Ok(format!("http://127.0.0.1:{port}/{key}"))
-        })
-        .clone()
+        }
+    });
+    let a = format!("http://127.0.0.1:{port}/{key}");
+    *address = Some(a.clone());
+    Ok(a)
 }
 
 fn content_type(path: &Path) -> &'static str {

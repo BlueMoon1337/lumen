@@ -1296,6 +1296,8 @@ export const useStore = create<AppState>()(
             live: clearLive(s.live, [
               ...(s.live.mediaId === id ? (['media'] as const) : []),
               ...(s.live.audioId === id ? (['audio'] as const) : []),
+              // The logo goes with its picture; left on, the next one chosen would go straight on air.
+              ...(s.settings.logoMediaId === id ? (['logo'] as const) : []),
             ]),
             settings:
               s.settings.logoMediaId === id || s.settings.outroMediaId === id
@@ -1335,6 +1337,8 @@ export const useStore = create<AppState>()(
           set((s) => ({
             media: id ? s.media.map((m) => (m.id === id && !m[tab] ? joinTab(m, tab) : m)) : s.media,
             settings: { ...s.settings, [ACTIVE_SETTING[tab]]: id ?? undefined },
+            // No logo any more: it's off, so choosing one later doesn't put it straight on air.
+            ...(tab === 'logo' && !id && s.live.logo ? { live: { ...s.live, logo: false } } : {}),
           })),
         playOutro: () => {
           const s = get();
