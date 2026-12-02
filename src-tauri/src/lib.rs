@@ -122,6 +122,9 @@ pub fn run() {
             startup::open_at_login,
             startup::set_open_at_login,
             remote::remote_status,
+            remote::remote_players,
+            remote::remote_unpair,
+            remote::remote_cancel_pairing,
         ])
         .setup(|app| {
             let handle = app.handle();

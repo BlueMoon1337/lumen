@@ -29,6 +29,8 @@ tauri-plugin-single-instance = "2"
 zip = { version = "4", default-features = false, features = ["deflate"] }
 minisign-verify = "0.3"
 base64 = "0.22"
+# Lumen Remote pairing (src/remote.rs): codes, tokens and their hashes. Already in the build through rustls.
+ring = "0.17"
 
 [profile.release]
 codegen-units = 1

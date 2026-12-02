@@ -51,6 +51,25 @@ export function remoteStatus(s: Pick<AppState, 'media' | 'settings' | 'live'>): 
   };
 }
 
+/** The operator window is told to show a pairing code (`code`), or to take it down. */
+export interface PairPrompt {
+  code: string | null;
+  /** The Player's computer. */
+  name: string;
+  /** How long the code works. */
+  seconds: number;
+  /** Taken down because the Player is now paired. */
+  paired: boolean;
+}
+
+/** A Player paired with this Lumen (Settings ▸ Player). */
+export interface PairedPlayer {
+  id: string;
+  name: string;
+  /** When, in milliseconds since 1970. */
+  pairedAt: number;
+}
+
 /** What Player asked for: a command, and for a fade, how long it takes. */
 export interface RemoteRequest {
   what: string;

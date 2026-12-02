@@ -42,6 +42,7 @@ import { Sidebar } from './Sidebar';
 import { DEFAULT_PANES, setPaneSize, Splitter } from './Splitter';
 import { ThemeEditorDialog } from './ThemeEditor';
 import { Toolbar } from './Toolbar';
+import { PairingPrompt } from './PlayerPairing';
 import { isSlideshow, ownFiles } from '../slideshows';
 
 // Record edits for undo from the start, before any view reads the store's actions.
@@ -461,6 +462,7 @@ export default function ControlApp() {
       {mode === 'reflow' && <ReflowView />}
       {mode === 'layouts' && <StageLayoutsEditor />}
       <PaneSplitters app={appRef} layout={layout} media={showMediaBin} />
+      <PairingPrompt />
       {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} onScreens={openScreens} />}
       {dialog === 'screens' && <ScreenConfigDialog onClose={() => setDialog(null)} />}
       {dialog === 'labels' && <LabelsDialog onClose={() => setDialog(null)} />}

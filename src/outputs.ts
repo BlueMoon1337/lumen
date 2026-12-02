@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { notify } from './notices';
 import { activeOutputs, hostRoute, planHosts, type DetectedDisplay, type OutputHost } from './screens';
 import { useStore } from './store';
-import type { RemoteRequest, RemoteStatus } from './remote';
+import type { PairedPlayer, PairPrompt, RemoteRequest, RemoteStatus } from './remote';
 import type { AppIconId, ScreenKind } from './types';
 
 /** Lumen's media folders, in Documents ▸ Lumen. */
@@ -123,6 +123,12 @@ export interface DesktopBridge {
   setRemoteStatus(status: RemoteStatus): void;
   /** …and Player's requests ("random-countdown", "outro", "fade-music" with its length). */
   onRemotePlay(cb: (request: RemoteRequest) => void): () => void;
+  /** Pairing: Player on another computer asks, and a code is shown (or taken down)… */
+  onRemotePair?(cb: (prompt: PairPrompt) => void): () => void;
+  /** …the Players paired, forgetting one, and closing the code. Missing before 1.0.22's desktop app. */
+  remotePlayers?(): Promise<PairedPlayer[]>;
+  remoteUnpair?(id: string): Promise<void>;
+  remoteCancelPairing?(): Promise<void>;
   openAtLogin(): Promise<boolean>;
   setOpenAtLogin(on: boolean): Promise<void>;
   keynotePptx(id: string): Promise<ArrayBuffer>;

@@ -7267,3 +7267,24 @@ h3.looks-name {
 .up-next-after {
   margin: 2px 12px 8px;
 }
+
+/* Lumen Remote pairing: the code to type in Player, and Settings ▸ Player's paired Players. */
+.pairing-code {
+  margin: 16px 0;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+.paired-players {
+  margin-top: 8px;
+}
+.paired-player {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}

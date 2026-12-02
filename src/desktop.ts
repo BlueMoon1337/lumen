@@ -94,6 +94,10 @@ export function installDesktopBridge() {
     keynoteDone: (id) => invoke('keynote_done', { id }),
     setRemoteStatus: (status) => void invoke('remote_status', { status }),
     onRemotePlay: (cb) => subscribe('remote-play', cb),
+    onRemotePair: (cb) => subscribe('remote-pair', cb),
+    remotePlayers: () => invoke('remote_players'),
+    remoteUnpair: (id) => invoke('remote_unpair', { id }),
+    remoteCancelPairing: () => invoke('remote_cancel_pairing'),
     openAtLogin: () => invoke<boolean>('open_at_login'),
     setOpenAtLogin: (on) => invoke('set_open_at_login', { on }),
     interfaceUpdates: {

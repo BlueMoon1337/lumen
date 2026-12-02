@@ -18,6 +18,7 @@ import { alertDialog, confirmDialog, confirmThen } from './Ask';
 import { deleteBible, deleteFont, undoHint } from './deleting';
 import { appExportFormats, exportApp, failed, saveBytes } from './fileCommands';
 import { openContextMenu } from './ContextMenu';
+import { PairedPlayers } from './PlayerPairing';
 import { Dialog, IconButton, pickFiles } from './ui';
 
 const HIGHLIGHTS = [
@@ -198,6 +199,7 @@ function PlayerSection() {
         Player’s Random Countdown, Fade Out Music and Outro boxes, on this computer or another one on the network, do these here.
         {allowed ? '' : ' Off: Player’s boxes say so, and nothing it asks for is done.'}
       </p>
+      <PairedPlayers />
     </section>
   );
 }
