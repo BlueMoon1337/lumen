@@ -209,10 +209,16 @@ pub fn reveal_finder_file(app: AppHandle, folder: String, name: String) -> Resul
     if !path.exists() {
         return Err(format!("{} isn’t there.", path.display()));
     }
+    // Explorer wants the path quoted on its own after "/select," (quoting it all, as Rust would for
+    // a path with a space, or a comma in the name, opens Documents instead).
+    #[cfg(windows)]
+    let result = {
+        use std::os::windows::process::CommandExt;
+        Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn()
+    };
+    #[cfg(not(windows))]
     let result = if cfg!(target_os = "macos") {
         Command::new("open").arg("-R").arg(&path).spawn()
-    } else if cfg!(target_os = "windows") {
-        Command::new("explorer").arg(format!("/select,{}", path.display())).spawn()
     } else {
         Command::new("xdg-open").arg(path.parent().unwrap_or(&path)).spawn()
     };

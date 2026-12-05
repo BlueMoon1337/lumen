@@ -184,6 +184,21 @@ export function redo(): string | null {
   return describe(entry.label, entry.doc, now);
 }
 
+/** When a text field last undid or redid by itself, so the menu's copy of the same key press is skipped. */
+const nativeAt = { undo: -Infinity, redo: -Infinity };
+const SAME_PRESS_MS = 400;
+let running = false;
+if (typeof document !== 'undefined')
+  document.addEventListener(
+    'beforeinput',
+    (e) => {
+      if (running) return;
+      if (e.inputType === 'historyUndo') nativeAt.undo = performance.now();
+      else if (e.inputType === 'historyRedo') nativeAt.redo = performance.now();
+    },
+    true,
+  );
+
 /** Undo or redo from a key or menu, saying what changed. Typing in a text field (or a slide's words) undoes the typing instead. */
 export function runHistoryCommand(command: 'undo' | 'redo') {
   // Editing a slide's words: their own Undo (typing and formatting), not the presentation's.
@@ -193,7 +208,14 @@ export function runHistoryCommand(command: 'undo' | 'redo') {
     return;
   }
   if (isTypingTarget(document.activeElement)) {
-    document.execCommand(command);
+    // The field's own Ctrl+Z already did it (Windows: the key reaches the field and the menu both).
+    if (performance.now() - nativeAt[command] < SAME_PRESS_MS) return;
+    running = true;
+    try {
+      document.execCommand(command);
+    } finally {
+      running = false;
+    }
     return;
   }
   const label = command === 'undo' ? undo() : redo();

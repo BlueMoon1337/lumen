@@ -188,6 +188,7 @@ fn build(
     };
     let win = builder.build()?;
     crate::camera::enable(&win);
+    crate::no_browser_keys(&win);
     // Windows and Linux give every window the app menu; outputs shouldn't have one.
     #[cfg(not(target_os = "macos"))]
     let _ = win.remove_menu();

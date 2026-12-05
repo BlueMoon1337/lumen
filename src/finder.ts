@@ -25,7 +25,7 @@ export const canShowInFinder = () => !!window.lumenDesktop?.finderFile && keepsF
 export function finderName(m: Pick<MediaItem, 'name' | 'mime'>): string {
   const name =
     m.name
-      .replace(/[/\\:]/g, '-')
+      .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
       .replace(/^\.+/, '')
       .trim() || 'Untitled';
   const ext = extensionForMime(m.mime);

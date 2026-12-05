@@ -15,6 +15,8 @@ import { TargetTransitionPicker, TransitionButton, TransitionGlyph } from './Tra
 import { importMediaFiles } from './MediaBin';
 import { DRAG_MEDIA, Icon, IconButton, nearestGap, setDragPreview, useMarqueeSelect } from './ui';
 
+const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
+
 /** A slide label's tag on a thumbnail or row. */
 export function LabelTag({ label }: { label: ColorLabel }) {
   return (
@@ -539,7 +541,7 @@ const SlideThumb = memo(function SlideThumb({
       onClick={(e) => clickToShow(e, presentationId, slide.id, index, playlistItemId, continuous)}
       onDoubleClick={() => useStore.getState().openEditor(slide.id)}
       onContextMenu={(e) => slideContextMenu(e, presentationId, entry, index, playlistItemId)}
-      title="Click to show · ⌘-click or ⇧-click to select more · Drag to reorder · Double-click to edit · Right-click for more"
+      title={`Click to show · ${IS_MAC ? '⌘-click or ⇧-click' : 'Ctrl-click or Shift-click'} to select more · Drag to reorder · Double-click to edit · Right-click for more`}
     >
       <div className="slide-thumb-canvas">
         {easy ? (

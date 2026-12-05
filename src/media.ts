@@ -120,7 +120,7 @@ export async function storeMediaFile(
   const folder: LumenFolder = kind === 'audio' ? 'Media/Audio' : 'Media/Assets';
   const name =
     fileName
-      .replace(/[/\\:]/g, '-')
+      .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
       .replace(/^\.+/, '')
       .trim() || 'Untitled';
   // Its first and last 64 KB, so a different file of the same name and size isn't taken for it.

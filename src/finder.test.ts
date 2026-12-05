@@ -7,5 +7,7 @@ describe('Show in Finder', () => {
     expect(finderName({ name: 'Walk In.wav', mime: 'audio/wav' })).toBe('Walk In.wav');
     expect(finderName({ name: 'Logo', mime: 'image/png' })).toBe('Logo.png');
     expect(finderName({ name: 'a/b: c', mime: 'application/x-unknown' })).toBe('a-b- c');
+    // Characters Windows can't have in a file name.
+    expect(finderName({ name: 'Who Am I? <Live> "1|2*"', mime: 'video/mp4' })).toBe('Who Am I- -Live- -1-2--.mp4');
   });
 });

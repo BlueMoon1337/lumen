@@ -43,6 +43,24 @@ fn fill_work_area(window: &tauri::WebviewWindow) {
     }
 }
 
+/// Windows: turns off WebView2's browser keys, so F5 (Clear Audio) and Ctrl+R (Reflow Editor) can't
+/// reload the window, and Ctrl+F, F3 and Ctrl+P can't open a find bar or print it. Editing keys
+/// (Ctrl+C, Ctrl+Z…) and the menu's keys still work.
+pub(crate) fn no_browser_keys(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    let _ = window.with_webview(|webview| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+        use windows_core::Interface;
+        let Ok(core) = webview.controller().CoreWebView2() else { return };
+        let Ok(settings) = core.Settings() else { return };
+        if let Ok(settings) = settings.cast::<ICoreWebView2Settings3>() {
+            let _ = settings.SetAreBrowserAcceleratorKeysEnabled(false);
+        }
+    });
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // An interface update, once installed, is served in place of the interface built in.
@@ -157,6 +175,7 @@ pub fn run() {
             let main = main.build()?;
             fill_work_area(&main);
             camera::enable(&main);
+            no_browser_keys(&main);
 
             startup::refresh();
             displays::watch(handle.clone());
