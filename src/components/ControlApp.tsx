@@ -11,6 +11,7 @@ import { dismiss, useNotices } from '../notices';
 import { startScreenManager } from '../outputs';
 import { startPlayerRemote } from '../remote';
 import { useStore } from '../store';
+import { editorHistoryState, onEditorHistory } from '../richText';
 import { isTypingTarget } from '../util';
 import { AskHost } from './Ask';
 import { AudioPlayer } from './AudioPlayer';
@@ -67,13 +68,22 @@ function useUndoKeys() {
       runHistoryCommand(command);
     };
     window.addEventListener('keydown', onKey);
-    // Keep the desktop menu's Undo and Redo named after the next step.
-    const name = () => bridge?.setUndoState(useHistory.getState());
+    // Keep the desktop menu's Undo and Redo named after the next step: the typing's, while a
+    // slide's words are being edited.
+    const name = () => bridge?.setUndoState(editorHistoryState() ?? useHistory.getState());
     name();
     const stopNames = useHistory.subscribe(name);
+    const stopEditor = onEditorHistory(name);
+    // After the focus has moved (an editor opened or closed).
+    const onFocus = () => setTimeout(name);
+    window.addEventListener('focusin', onFocus);
+    window.addEventListener('focusout', onFocus);
     return () => {
       stopMenu?.();
       stopNames();
+      stopEditor();
+      window.removeEventListener('focusin', onFocus);
+      window.removeEventListener('focusout', onFocus);
       window.removeEventListener('keydown', onKey);
     };
   }, []);

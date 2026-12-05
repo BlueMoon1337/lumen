@@ -10,6 +10,7 @@
 import { create } from 'zustand';
 import { findMessage } from './countdowns';
 import { notify } from './notices';
+import { editorStep, focusedEditor } from './richText';
 import { useStore, type AppState } from './store';
 import { TAB_NAMES, type Presentation, type Settings, type SpecialTab } from './types';
 import { isTypingTarget } from './util';
@@ -183,8 +184,14 @@ export function redo(): string | null {
   return describe(entry.label, entry.doc, now);
 }
 
-/** Undo or redo from a key or menu, saying what changed. Typing in a text field undoes the typing instead. */
+/** Undo or redo from a key or menu, saying what changed. Typing in a text field (or a slide's words) undoes the typing instead. */
 export function runHistoryCommand(command: 'undo' | 'redo') {
+  // Editing a slide's words: their own Undo (typing and formatting), not the presentation's.
+  const editor = focusedEditor();
+  if (editor) {
+    editorStep(editor, command);
+    return;
+  }
   if (isTypingTarget(document.activeElement)) {
     document.execCommand(command);
     return;

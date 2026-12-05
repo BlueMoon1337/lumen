@@ -8,6 +8,7 @@ import { getSequence } from './lyrics';
 import { getMediaBlob } from './media';
 import type { AppState } from './store';
 import { resolveTheme, slideTheme } from './theme';
+import { bolder, parseRich, type Run } from './richText';
 import type { Slide, Theme, ThemeBackground } from './types';
 
 export type ImageFormat = 'jpeg' | 'png';
@@ -48,33 +49,83 @@ export function wrapLines(text: string, maxWidth: number, measure: (s: string) =
 }
 
 interface Block {
-  lines: string[];
+  lines: Run[][];
   size: number;
   weight: number;
   alpha: number;
-  uppercase: boolean;
   gapBefore: number;
+}
+
+/** A run's font: the theme's, made bold or italic as the run is. */
+const runFont = (t: Theme, size: number, weight: number, r: Pick<Run, 'b' | 'i'>) =>
+  `${t.italic || r.i ? 'italic ' : ''}${r.b ? bolder(weight) : weight} ${size}px ${t.fontFamily}`;
+
+/**
+ * Splits formatted text into the lines CSS would show, as wrapLines does, keeping each word's
+ * formatting: a line is a list of runs.
+ */
+export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => number): Run[][] {
+  const width = (line: Run[]) => line.reduce((sum, r) => sum + measure(r), 0);
+  const trimEnd = (line: Run[]) => {
+    const out = [...line];
+    while (out.length) {
+      const last = out[out.length - 1];
+      const text = last.text.trimEnd();
+      if (text) {
+        out[out.length - 1] = { ...last, text };
+        break;
+      }
+      out.pop();
+    }
+    return out;
+  };
+  const paragraphs: Run[][] = [[]];
+  for (const r of runs)
+    r.text.split('\n').forEach((part, k) => {
+      if (k > 0) paragraphs.push([]);
+      for (const piece of part.split(/(\s+)/)) if (piece) paragraphs[paragraphs.length - 1].push({ ...r, text: piece });
+    });
+  const lines: Run[][] = [];
+  for (const words of paragraphs) {
+    let line: Run[] = [];
+    for (const part of words) {
+      const filled = line.some((r) => r.text.trim());
+      if (filled && /\S/.test(part.text) && width(trimEnd([...line, part])) > maxWidth) {
+        lines.push(trimEnd(line));
+        line = [part];
+      } else line.push(part);
+    }
+    lines.push(trimEnd(line));
+  }
+  return lines;
 }
 
 /** The text and caption at a font size, laid out in the box; whether they fit. */
 function layout(ctx: Ctx, t: Theme, text: string, caption: string | undefined, size: number, w: number, h: number) {
   const blocks: Block[] = [];
-  const add = (body: string, px: number, weight: number, uppercase: boolean, alpha: number, gapBefore: number) => {
-    ctx.font = fontOf(t, px, weight);
-    const shown = uppercase ? body.toUpperCase() : body;
-    blocks.push({ lines: wrapLines(shown, w, (s) => ctx.measureText(s).width), size: px, weight, alpha, uppercase, gapBefore });
+  const measure = (px: number, weight: number) => (r: Run) => {
+    ctx.font = runFont(t, px, weight, r);
+    return ctx.measureText(r.text).width;
   };
-  add(text, size, t.fontWeight, t.uppercase, 1, 0);
+  const add = (runs: Run[], px: number, weight: number, uppercase: boolean, alpha: number, gapBefore: number) => {
+    const shown = uppercase ? runs.map((r) => ({ ...r, text: r.text.toUpperCase() })) : runs;
+    blocks.push({ lines: wrapRuns(shown, w, measure(px, weight)), size: px, weight, alpha, gapBefore });
+  };
+  add(parseRich(text), size, t.fontWeight, t.uppercase, 1, 0);
   if (caption) {
     const px = size * t.captionScale;
-    add(caption, px, 400, false, 0.85, px * 0.5);
+    add([{ text: caption, b: false, i: false, u: false }], px, 400, false, 0.85, px * 0.5);
   }
   let height = 0;
   let widest = 0;
   for (const b of blocks) {
-    ctx.font = fontOf(t, b.size, b.weight);
     height += b.gapBefore + b.lines.length * b.size * t.lineHeight;
-    for (const line of b.lines) widest = Math.max(widest, ctx.measureText(line).width);
+    const m = measure(b.size, b.weight);
+    for (const line of b.lines)
+      widest = Math.max(
+        widest,
+        line.reduce((sum, r) => sum + m(r), 0),
+      );
   }
   return { blocks, height, fits: height <= h + 1 && widest <= w + 1 };
 }
@@ -110,9 +161,9 @@ function drawText(ctx: Ctx, t: Theme, text: string, caption?: string) {
   ctx.rect(box.x, box.y, box.w, box.h);
   ctx.clip();
   let y = inner.y + { top: 0, middle: (inner.h - fitted.height) / 2, bottom: inner.h - fitted.height }[t.verticalAlign];
-  ctx.textAlign = t.textAlign;
+  // Each line is placed by its width, and its runs drawn one after another from its left end.
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const x = { left: inner.x, center: inner.x + inner.w / 2, right: inner.x + inner.w }[t.textAlign];
   for (const b of fitted.blocks) {
     y += b.gapBefore;
     ctx.font = fontOf(t, b.size, b.weight);
@@ -121,32 +172,45 @@ function drawText(ctx: Ctx, t: Theme, text: string, caption?: string) {
     const m = ctx.measureText('Hg');
     const ascent = m.fontBoundingBoxAscent ?? b.size * 0.8;
     const descent = m.fontBoundingBoxDescent ?? b.size * 0.2;
+    const shadow = () => {
+      if (!t.shadow) return;
+      ctx.shadowColor = 'rgba(0,0,0,0.75)';
+      ctx.shadowOffsetY = b.size * 0.04;
+      ctx.shadowBlur = b.size * 0.12;
+    };
+    const noShadow = () => {
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+    };
     for (const line of b.lines) {
       // CSS centres the glyphs in each line box.
       const baseline = y + (lineH - ascent - descent) / 2 + ascent;
-      const shadow = () => {
-        if (!t.shadow) return;
-        ctx.shadowColor = 'rgba(0,0,0,0.75)';
-        ctx.shadowOffsetY = b.size * 0.04;
-        ctx.shadowBlur = b.size * 0.12;
-      };
-      const noShadow = () => {
-        ctx.shadowColor = 'transparent';
-        ctx.shadowBlur = 0;
-        ctx.shadowOffsetY = 0;
-      };
-      // The outline goes under the fill (paint-order: stroke fill), so half of it shows.
-      if (t.outline) {
-        shadow();
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = t.outline;
-        ctx.strokeStyle = t.outlineColor;
-        ctx.strokeText(line, x, baseline);
+      const widths = line.map((r) => {
+        ctx.font = runFont(t, b.size, b.weight, r);
+        return ctx.measureText(r.text).width;
+      });
+      const total = widths.reduce((sum, w) => sum + w, 0);
+      let x = { left: inner.x, center: inner.x + (inner.w - total) / 2, right: inner.x + inner.w - total }[t.textAlign];
+      line.forEach((r, k) => {
+        ctx.font = runFont(t, b.size, b.weight, r);
+        // An underline sits under the letters, about where CSS draws it.
+        const underline = () => r.u && ctx.fillRect(x, baseline + b.size * 0.1, widths[k], Math.max(1, b.size * 0.06));
+        // The outline goes under the fill (paint-order: stroke fill), so half of it shows.
+        if (t.outline) {
+          shadow();
+          ctx.lineJoin = 'round';
+          ctx.lineWidth = t.outline;
+          ctx.strokeStyle = t.outlineColor;
+          ctx.strokeText(r.text, x, baseline);
+          noShadow();
+        } else shadow();
+        ctx.fillStyle = t.color;
+        ctx.fillText(r.text, x, baseline);
+        underline();
         noShadow();
-      } else shadow();
-      ctx.fillStyle = t.color;
-      ctx.fillText(line, x, baseline);
-      noShadow();
+        x += widths[k];
+      });
       y += lineH;
     }
   }
@@ -222,7 +286,16 @@ async function drawBackground(ctx: Ctx, bg: ThemeBackground, media: string | und
 /** Waits for the fonts the slides use, so they're drawn in them rather than a fallback. */
 export async function loadFonts(themes: Theme[]) {
   if (!document.fonts) return;
-  const wanted = new Set(themes.flatMap((t) => [fontOf(t, 40), fontOf(t, 40, 400)]));
+  // Bold and italic words too (src/richText.ts), in the faces they're drawn in.
+  const wanted = new Set(
+    themes.flatMap((t) => [
+      fontOf(t, 40),
+      fontOf(t, 40, 400),
+      runFont(t, 40, t.fontWeight, { b: true, i: false }),
+      runFont(t, 40, t.fontWeight, { b: false, i: true }),
+      runFont(t, 40, t.fontWeight, { b: true, i: true }),
+    ]),
+  );
   await Promise.all([...wanted].map((f) => document.fonts.load(f).catch(() => [])));
 }
 

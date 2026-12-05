@@ -7,6 +7,7 @@
  * of the PowerPoint file (src/deckEdit.ts, components/DeckEditor), and redrawn when changed;
  * Reflow (text only) doesn't apply to them.
  */
+import { plainText } from './richText';
 import type { Presentation, PresentationSource, Slide } from './types';
 
 export const SLIDESHOW_LIBRARY_ID = 'slideshows';
@@ -23,8 +24,8 @@ export function deckFileOf(p: Pick<Presentation, 'source'>, sl: Pick<Slide, 'sou
   return p.source?.kind === 'keynote' ? p.source.pptxId : p.source?.fileId;
 }
 
-/** What a slide says: its text, or an imported slide's words. */
-export const slideWords = (sl: Pick<Slide, 'text' | 'source'>) => sl.text || sl.source?.text || '';
+/** What a slide says, without its formatting: its text, or an imported slide's words. */
+export const slideWords = (sl: Pick<Slide, 'text' | 'source'>) => plainText(sl.text) || sl.source?.text || '';
 
 const FILE_TYPES: Record<PresentationSource['kind'], string> = {
   powerpoint: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',

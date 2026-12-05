@@ -1968,6 +1968,49 @@ body.resizing-y * {
   font-weight: 700;
 }
 
+/* Bold, Italic and Underline while editing a slide's text: each glyph shows what it does. */
+.format-i .ft-glyph {
+  font-style: italic;
+  font-weight: 400;
+}
+
+.format-u .ft-glyph {
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.quick-edit-bar .format-buttons {
+  display: flex;
+  gap: 2px;
+}
+
+.quick-edit-bar .format-buttons button {
+  width: 34px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.quick-edit-bar .format-buttons button:hover:not(:disabled),
+.quick-edit-bar .format-buttons button.active {
+  background: var(--hover, rgba(255, 255, 255, 0.1));
+}
+
+.quick-edit-bar .format-buttons button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.quick-edit-bar .format-buttons .ft-glyph {
+  font-size: 18px;
+}
+
 .picker-pop {
   width: 340px;
 }

@@ -17,6 +17,17 @@ import { canUngroup } from '../slideOps';
 import { centered, centerOn, snapToCenter, SNAP_PX, type Rect } from '../snap';
 import { useMedia } from '../media';
 import { useStore } from '../store';
+import {
+  applyMark,
+  editorStep,
+  formatAtSelection,
+  recordStep,
+  richFromDom,
+  richToHtml,
+  trackEditor,
+  type BaseStyle,
+  type Mark,
+} from '../richText';
 import { applyStyles, inkFor, resolveTheme, slideTheme, toFrameBackground } from '../theme';
 import type { Category, Group, MediaItem, Presentation, Slide, TextStyle, Theme, ThemeBackground } from '../types';
 import { BackgroundFill, CANVAS_H, CANVAS_W, MediaStill, slideBoxStyle, SlidePreview, SlideText, slideTextStyle } from './Canvas';
@@ -334,7 +345,104 @@ function caretRangeAt(x: number, y: number): Range | null {
   return range;
 }
 
-/** Plain-text editing directly on the slide, styled exactly like the rendered text. */
+/** The slide text's own weight and slant: a word is bold or italic over them. */
+const baseOf = (theme: Theme): BaseStyle => ({ weight: theme.fontWeight, italic: theme.italic });
+
+/** Italic can't be put on words in text that's all italic already (Italic, for the whole text). */
+const markAllowed = (theme: Theme, mark: Mark) => mark !== 'i' || !theme.italic;
+
+/** ⌘B, ⌘I, ⌘U and ⌘Z for formatting, and Enter, in a slide text editor. */
+function richEditKeyDown(e: React.KeyboardEvent<HTMLElement>, theme: Theme) {
+  const mod = e.metaKey || e.ctrlKey;
+  const mark = ({ b: 'b', i: 'i', u: 'u' } as const)[e.key.toLowerCase()];
+  if (mark && mod && !e.altKey && !e.shiftKey) {
+    e.preventDefault();
+    if (markAllowed(theme, mark)) applyMark(e.currentTarget, mark, baseOf(theme));
+  } else if (mod && !e.altKey && (e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 'y' && !e.shiftKey))) {
+    // The words' own Undo and Redo, not the presentation's (src/richText.ts).
+    e.preventDefault();
+    editorStep(e.currentTarget, e.key.toLowerCase() === 'z' && !e.shiftKey ? 'undo' : 'redo', 'key');
+  } else if (e.key === 'Enter' && !mod && !e.altKey) {
+    // A line break (<br>), not a new block, so the lines come back as they were typed.
+    e.preventDefault();
+    recordStep(e.currentTarget);
+    document.execCommand('insertLineBreak');
+  }
+}
+
+/** Pasted or dropped text comes in as words only: their formatting is set here, with B, I and U. */
+function pastePlain(e: React.ClipboardEvent<HTMLElement> | React.DragEvent<HTMLElement>) {
+  const data = 'clipboardData' in e ? e.clipboardData : e.dataTransfer;
+  const text = data?.getData('text/plain');
+  e.preventDefault();
+  if (!text) return;
+  if ('dataTransfer' in e) {
+    const at = caretRangeAt(e.clientX, e.clientY);
+    if (at) {
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(at);
+    }
+  }
+  recordStep(e.currentTarget);
+  document.execCommand('insertText', false, text.replace(/\r\n?/g, '\n'));
+}
+
+/** The slide text editor the selection is in. */
+const activeEditor = () => {
+  const node = window.getSelection()?.anchorNode;
+  const el = node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
+  return el?.closest<HTMLElement>('.text-editing') ?? null;
+};
+
+/** Bold, Italic and Underline for the words selected in a slide's text editor, lit as the selection is. */
+export function FormatButtons({ theme }: { theme: Theme }) {
+  const [on, setOn] = useState<Record<Mark, boolean>>({ b: false, i: false, u: false });
+  const base = baseOf(theme);
+  const update = () => {
+    const editor = activeEditor();
+    setOn((editor && formatAtSelection(editor, base)) || { b: false, i: false, u: false });
+  };
+  useEffect(() => {
+    update();
+    document.addEventListener('selectionchange', update);
+    return () => document.removeEventListener('selectionchange', update);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base.weight, base.italic]);
+  const buttons: { mark: Mark; glyph: string; label: string; key: string }[] = [
+    { mark: 'b', glyph: 'B', label: 'Bold', key: 'B' },
+    { mark: 'i', glyph: 'I', label: 'Italic', key: 'I' },
+    { mark: 'u', glyph: 'U', label: 'Underline', key: 'U' },
+  ];
+  return (
+    <>
+      {buttons.map(({ mark, glyph, label, key }) => {
+        const allowed = markAllowed(theme, mark);
+        return (
+          <button
+            key={mark}
+            type="button"
+            className={`format-button format-${mark} ${allowed && on[mark] ? 'active' : ''}`}
+            disabled={!allowed}
+            title={allowed ? `${label} the selected words (${shortcut(key)})` : 'The text is all italic already (Text ▸ Italic)'}
+            aria-label={label}
+            aria-pressed={allowed && on[mark]}
+            // Keeps the words selected in the editor (a click would otherwise take the focus).
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const editor = activeEditor();
+              if (editor) applyMark(editor, mark, base);
+              update();
+            }}
+          >
+            <span className="ft-glyph">{glyph}</span>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+/** Editing directly on the slide, styled exactly like the rendered text, with bold, italic and underlined words. */
 function TextEditor({
   theme,
   fontSize,
@@ -354,7 +462,8 @@ function TextEditor({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.innerText = initial;
+    el.innerHTML = richToHtml(initial);
+    trackEditor(el, baseOf(theme));
     el.focus();
     let range = caretAt ? caretRangeAt(caretAt.x, caretAt.y) : null;
     if (range && !el.contains(range.startContainer)) range = null;
@@ -372,12 +481,15 @@ function TextEditor({
       <div
         ref={ref}
         className="slide-content text-editing"
-        contentEditable="plaintext-only"
+        contentEditable
         suppressContentEditableWarning
         style={slideTextStyle(theme, fontSize)}
-        onBlur={() => onDone(cancelled.current ? initial : (ref.current?.innerText ?? initial).replace(/\n+$/, ''))}
+        onBlur={() => onDone(cancelled.current || !ref.current ? initial : richFromDom(ref.current, baseOf(theme)))}
+        onPaste={pastePlain}
+        onDrop={pastePlain}
         onKeyDown={(e) => {
           e.stopPropagation();
+          richEditKeyDown(e, theme);
           if (e.key === 'Escape') {
             cancelled.current = true;
             ref.current?.blur();
@@ -409,7 +521,8 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
   useEffect(() => {
     const el = editorRef.current;
     if (!el || !slide) return;
-    el.innerText = slide.text;
+    el.innerHTML = richToHtml(slide.text);
+    if (theme) trackEditor(el, baseOf(theme));
     const t = window.setTimeout(() => {
       el.focus();
       const range = document.createRange();
@@ -447,19 +560,27 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
             <div
               ref={editorRef}
               className="slide-content text-editing"
-              contentEditable="plaintext-only"
+              contentEditable
               suppressContentEditableWarning
               spellCheck={useStore.getState().settings.spellcheck !== false}
               style={slideTextStyle(theme, size ?? theme.fontSize)}
               onInput={(e) =>
-                useStore.getState().updateSlide(presentationId, slideId, { text: (e.currentTarget.innerText ?? '').replace(/\n+$/, '') })
+                useStore.getState().updateSlide(presentationId, slideId, { text: richFromDom(e.currentTarget, baseOf(theme)) })
               }
-              onKeyDown={(e) => e.stopPropagation()}
+              onPaste={pastePlain}
+              onDrop={pastePlain}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                richEditKeyDown(e, theme);
+              }}
             />
           </div>
         </div>
       </div>
       <div className="quick-edit-bar">
+        <div className="format-buttons">
+          <FormatButtons theme={theme} />
+        </div>
         <span className="muted small-print">Typing changes the slide (also on screen, if it’s live).</span>
         <button className="btn" onClick={closePopup}>
           Done
@@ -649,9 +770,13 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
     >
       {area.w > 0 && <Rulers left={left} top={top} scale={scale} width={area.w} height={area.h} />}
       <div className="float-toolbar" style={{ left: RULER + innerW / 2 }}>
-        <button title="Edit text (Enter)" disabled={!slide} onClick={() => startEditing()}>
-          <span className="ft-glyph">T</span>
-        </button>
+        {editing && theme ? (
+          <FormatButtons theme={theme} />
+        ) : (
+          <button title="Edit text (Enter)" disabled={!slide} onClick={() => startEditing()}>
+            <span className="ft-glyph">T</span>
+          </button>
+        )}
         <button title="Center the text box on the slide" disabled={!slide} onClick={center}>
           <Icon name="center" size={18} />
         </button>

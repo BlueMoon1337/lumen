@@ -3,6 +3,7 @@ import { shownTimer, useNow } from '../clock';
 import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
 import { liveVideoElement } from '../liveVideo';
+import { parseRich } from '../richText';
 import { useMedia } from '../media';
 import { toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
@@ -119,6 +120,31 @@ export function captionBoxTheme(theme: Theme, box: ThemeTextBox): Theme {
  * own caption box (a Bible template's Reference box), each shrinking to fit. An imported
  * PowerPoint or Keynote slide is its picture instead.
  */
+/** A slide's words with their bold, italic and underlined parts (src/richText.ts). */
+export function RichText({ text }: { text: string }) {
+  if (!text.includes('<')) return <>{text}</>;
+  return (
+    <>
+      {parseRich(text).map((r, k) =>
+        r.b || r.i || r.u ? (
+          <span
+            key={k}
+            style={{
+              fontWeight: r.b ? 'bolder' : undefined,
+              fontStyle: r.i ? 'italic' : undefined,
+              textDecorationLine: r.u ? 'underline' : undefined,
+            }}
+          >
+            {r.text}
+          </span>
+        ) : (
+          r.text
+        ),
+      )}
+    </>
+  );
+}
+
 export function SlideText({ text, caption, theme, picture }: { text: string; caption?: string; theme: Theme; picture?: string }) {
   if (picture) return <SlideImage mediaId={picture} />;
   if (!theme.captionBox) return <FittedText text={text} caption={caption} theme={theme} />;
@@ -189,7 +215,9 @@ function FittedText({ text, caption, theme }: { text: string; caption?: string; 
   return (
     <div ref={boxRef} className="slide-box" style={slideBoxStyle(theme)}>
       <div ref={contentRef} className="slide-content" style={slideTextStyle(theme, size)}>
-        <div className="slide-text">{text}</div>
+        <div className="slide-text">
+          <RichText text={text} />
+        </div>
         {caption && (
           <div className="slide-caption" style={{ fontSize: `${theme.captionScale}em` }}>
             {caption}
