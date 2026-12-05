@@ -189,14 +189,13 @@ describe('outros', () => {
     expect(s().settings.outroMediaId).toBeUndefined();
   });
 
-  it('one clicked in the media bin plays again from Play Outro, not the active one', () => {
+  it('from Player play the active outro, even with another clicked in the media bin', () => {
     s().markMedia('outro', 'v1', true);
     s().markMedia('outro', 'v3', true);
     s().setActiveMedia('outro', 'v1');
     s().setLiveMedia('v3');
-    const restarts = s().live.mediaRestart;
     s().playOutro();
-    expect(s().live).toMatchObject({ mediaId: 'v3', mediaRestart: restarts + 1 });
+    expect(s().live.mediaId).toBe('v1');
   });
 
   it('take the screen to themselves: everything else on it goes', () => {

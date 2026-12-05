@@ -597,7 +597,6 @@ export function BibleView() {
   );
 }
 
-/** Finds verses containing every word typed, in an imported Bible. */
 /** A slide's verse number on its thumbnail, in its verse's color. */
 function BibleVerseNumber({ number, color = SPLIT_COLORS[0] }: { number: string; color?: string }) {
   return (
@@ -607,6 +606,7 @@ function BibleVerseNumber({ number, color = SPLIT_COLORS[0] }: { number: string;
   );
 }
 
+/** Finds verses containing every word typed, in an imported Bible. */
 function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: string) => void }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ reference: string; text: string }[]>([]);

@@ -58,6 +58,8 @@ function PlayOutro() {
   // Lit for any outro on the Media layer, from this button or clicked in the media bin.
   const playing = useStore((s) => s.media.find((m) => m.id === s.live.mediaId && m.outro));
   const s = useStore.getState();
+  // Lit, it plays the outro that's up from the start; Player's Outro always plays the active one.
+  const again = () => (playing ? s.restartMedia() : s.playOutro());
   return (
     <button
       type="button"
@@ -71,10 +73,10 @@ function PlayOutro() {
             : 'Play Outro: no outro yet. Right-click a video in the media bin ▸ Active Outro.'
       }
       aria-label="Play Outro"
-      onClick={s.playOutro}
+      onClick={again}
       onContextMenu={(e) =>
         openContextMenu(e, [
-          { label: 'Play Outro', disabled: !outro && !playing, action: s.playOutro },
+          { label: 'Play Outro', disabled: !outro && !playing, action: again },
           '-',
           { label: 'Choose the Outro…', action: () => s.setUI({ mode: 'show', showMediaBin: true, mediaFilter: 'outro' }) },
         ])

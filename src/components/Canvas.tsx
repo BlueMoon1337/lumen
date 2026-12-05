@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { shownTimer, useNow } from '../clock';
 import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
+import { liveVideoElement } from '../liveVideo';
 import { useMedia } from '../media';
 import { toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
@@ -206,12 +207,15 @@ function MediaFill({
   loop = true,
   seek,
   fadeOut,
+  live = false,
 }: {
   mediaId: string;
   muted: boolean;
   paused?: boolean;
   loop?: boolean;
   seek?: { to: number; n: number };
+  /** On the Media layer: in the operator window, it starts where the live video is (a preview shown again after Edit). */
+  live?: boolean;
   /** Seconds over which its sound fades away at the end (a countdown). */
   fadeOut?: number;
 }) {
@@ -246,7 +250,19 @@ function MediaFill({
   }, [fadeOut, media, muted]);
   if (!media) return null;
   return media.isVideo ? (
-    <video ref={video} className="media-fill" src={media.url} autoPlay={!paused} loop={loop} muted={muted} playsInline />
+    <video
+      ref={video}
+      className="media-fill"
+      src={media.url}
+      autoPlay={!paused}
+      loop={loop}
+      muted={muted}
+      playsInline
+      onLoadedMetadata={(e) => {
+        const clock = live ? liveVideoElement() : null;
+        if (clock && clock.currentTime > 0) e.currentTarget.currentTime = clock.currentTime;
+      }}
+    />
   ) : (
     <img className="media-fill" src={media.url} alt="" draggable={false} />
   );
@@ -284,7 +300,17 @@ export function BackgroundFill({ bg, muted = true }: { bg: FrameBackground; mute
     case 'gradient':
       return <div className="fill" style={{ background: `linear-gradient(135deg, ${bg.color}, ${bg.color2})` }} />;
     case 'media':
-      return <MediaFill mediaId={bg.mediaId} muted={muted} paused={bg.paused} loop={bg.loop ?? true} seek={bg.seek} fadeOut={bg.fadeOut} />;
+      return (
+        <MediaFill
+          mediaId={bg.mediaId}
+          muted={muted}
+          paused={bg.paused}
+          loop={bg.loop ?? true}
+          seek={bg.seek}
+          fadeOut={bg.fadeOut}
+          live={!!bg.live}
+        />
+      );
   }
 }
 

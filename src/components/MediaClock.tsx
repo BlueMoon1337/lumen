@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
+import { setLiveVideoElement } from '../liveVideo';
 import { useMedia } from '../media';
 import { useStore } from '../store';
 import { countdownFade, countdownVolume } from '../countdowns';
@@ -20,8 +21,7 @@ export const useVideoClock = create<VideoClock>(() => ({ endsAt: null, remaining
  * decoding its picture (the screens and the preview already decode it; a 4K countdown decoded a
  * third time stuttered as it faded out). The capture records its sound.
  */
-let liveVideo: HTMLMediaElement | null = null;
-export const liveVideoElement = () => liveVideo;
+export { liveVideoElement } from '../liveVideo';
 
 /**
  * Keeps time for the video on the Media layer in the operator window: a copy that starts, pauses
@@ -112,10 +112,8 @@ export function MediaClock() {
   }, [fadeOut, media]);
 
   useEffect(() => {
-    liveVideo = ref.current;
-    return () => {
-      liveVideo = null;
-    };
+    setLiveVideoElement(ref.current);
+    return () => setLiveVideoElement(null);
   }, []);
 
   useEffect(() => {
