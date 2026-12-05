@@ -82,6 +82,13 @@ body,
   background: var(--stage-bg);
 }
 
+/* Output windows (src/main.tsx): black wherever the picture doesn't reach. */
+html.output-page,
+html.output-page body,
+html.output-page #root {
+  background: #000;
+}
+
 button,
 input,
 select,
