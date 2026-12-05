@@ -29,7 +29,11 @@ pub fn set_open_at_login(app: AppHandle, on: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let changed = {
         let _ = app;
-        if on { write_launch_agent() } else { remove_launch_agent() }
+        if on {
+            this_bundle().and_then(|b| write_launch_agent(&b))
+        } else {
+            remove_launch_agent()
+        }
     };
     #[cfg(not(target_os = "macos"))]
     let changed = {
@@ -39,13 +43,30 @@ pub fn set_open_at_login(app: AppHandle, on: bool) -> Result<(), String> {
     changed.map_err(|e| format!("Couldn’t change opening at login: {e}"))
 }
 
-/// macOS, at startup: rewrites a launch agent that is on, so one made by an earlier version (which
-/// ran the program directly) or for where Lumen used to be opens this Lumen.app the Dock's way.
+/// macOS, at startup: a launch agent an earlier version made (which ran the program directly) is
+/// made to open the same Lumen.app the Dock's way. Only that: opening another copy (from its disk
+/// image, say) doesn't make it the one opened at login.
 pub fn refresh() {
     #[cfg(target_os = "macos")]
-    if launch_agent().is_some_and(|file| file.exists()) {
-        let _ = write_launch_agent();
+    if let Some(file) = launch_agent() {
+        if let Some(bundle) = std::fs::read_to_string(&file).ok().and_then(|old| old_agent_bundle(&old)) {
+            let _ = write_launch_agent(&bundle);
+        }
     }
+}
+
+/// The Lumen.app an earlier version's launch agent ran the program of, or None for one that
+/// already opens the app (or doesn't run Lumen.app).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn old_agent_bundle(plist: &str) -> Option<PathBuf> {
+    if plist.contains("<string>/usr/bin/open</string>") {
+        return None;
+    }
+    let args = &plist[plist.find("<key>ProgramArguments</key>")?..];
+    let start = args.find("<string>")? + "<string>".len();
+    let program = &args[start..start + args[start..].find("</string>")?];
+    let program = program.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+    bundle_of(Path::new(&program))
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -65,8 +86,9 @@ fn launch_agent() -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Library/LaunchAgents/Lumen.plist"))
 }
 
+/// The Lumen.app running now, which turning Open at Login on opens at login.
 #[cfg(target_os = "macos")]
-fn write_launch_agent() -> Result<(), String> {
+fn this_bundle() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = exe.canonicalize().unwrap_or(exe);
     let bundle = bundle_of(&exe).ok_or("Lumen isn’t running from Lumen.app")?;
@@ -75,6 +97,11 @@ fn write_launch_agent() -> Result<(), String> {
     if bundle.to_string_lossy().contains("/AppTranslocation/") {
         return Err("move Lumen to the Applications folder first".into());
     }
+    Ok(bundle)
+}
+
+#[cfg(target_os = "macos")]
+fn write_launch_agent(bundle: &Path) -> Result<(), String> {
     let file = launch_agent().ok_or("no home folder")?;
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -131,6 +158,16 @@ mod tests {
             Some(PathBuf::from("/Applications/Lumen.app"))
         );
         assert_eq!(bundle_of(Path::new("/Users/me/lumen/target/debug/lumen")), None);
+    }
+
+    #[test]
+    fn converts_only_an_earlier_versions_agent() {
+        let old = "<plist version=\"1.0\">\n  <dict>\n  <key>Label</key>\n  <string>Lumen</string>\n  <key>AssociatedBundleIdentifiers</key>\n  <array></array>\n  <key>ProgramArguments</key>\n  <array><string>/Applications/Lumen.app/Contents/MacOS/lumen</string></array>\n  <key>RunAtLoad</key>\n  <true/>\n  </dict>\n</plist>";
+        assert_eq!(old_agent_bundle(old), Some(PathBuf::from("/Applications/Lumen.app")));
+        let new = launch_agent_plist("/Volumes/Lumen 1.0.25/Lumen.app", "app.lumen.presenter");
+        assert_eq!(old_agent_bundle(&new), None);
+        let elsewhere = old.replace("/Applications/Lumen.app/Contents/MacOS/lumen", "/usr/local/bin/lumen");
+        assert_eq!(old_agent_bundle(&elsewhere), None);
     }
 
     #[test]

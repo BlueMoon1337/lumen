@@ -202,8 +202,10 @@ fn build(
             win.set_simple_fullscreen(true)?;
             keep_menu_bar_and_dock(&win);
         }
+        // Elsewhere, fullscreen on that display by name: Wayland ignores set_position, and plain
+        // fullscreen would fill whichever display the window was put on (the operator's, often).
         #[cfg(not(target_os = "macos"))]
-        win.set_fullscreen(true)?;
+        win.set_fullscreen_on_monitor(tauri::PhysicalPosition::new(m.position().x as f64, m.position().y as f64))?;
     }
     Ok(win)
 }

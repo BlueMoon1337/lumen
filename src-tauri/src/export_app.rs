@@ -12,7 +12,8 @@ use tauri::AppHandle;
 
 use crate::files::dialog;
 
-/// What Lumen runs from: Lumen.app on a Mac, the folder holding the program elsewhere.
+/// What Lumen runs from: Lumen.app on a Mac, the folder holding the program on Windows, the
+/// AppImage (or the program itself) on Linux.
 fn installed() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = exe.canonicalize().unwrap_or(exe);
@@ -25,15 +26,25 @@ fn installed() -> Result<PathBuf, String> {
             .map(Path::to_path_buf)
             .ok_or_else(|| "Only Lumen installed as an app can export itself.".to_string())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
         exe.parent()
             .map(Path::to_path_buf)
             .ok_or_else(|| "Couldn’t find Lumen’s folder.".to_string())
     }
+    // Not the program's folder: a .deb or .rpm puts it in /usr/bin with everything else, and an
+    // AppImage runs it from a temporary mount.
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        Ok(std::env::var_os("APPIMAGE")
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .unwrap_or(exe))
+    }
 }
 
 /// Runs a tool, with what it printed as the error if it fails.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn run(command: &mut Command) -> Result<(), String> {
     let out = command.output().map_err(|e| e.to_string())?;
     if out.status.success() {
@@ -52,6 +63,18 @@ fn run(command: &mut Command) -> Result<(), String> {
 /// interface.rs). On a Mac the copy is signed again (ad hoc, as it was), since its contents changed.
 fn stage_copy(app: &Path, package: Option<&Path>, stage: &Path) -> Result<PathBuf, String> {
     let name = app.file_name().ok_or("Couldn’t find Lumen’s folder.")?;
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let copy = {
+        // A Lumen folder holding the program (or AppImage), with the package beside it.
+        let folder = stage.join("Lumen");
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        std::fs::copy(app, folder.join(name)).map_err(|e| e.to_string())?;
+        if let Some(package) = package {
+            std::fs::copy(package, folder.join(crate::interface::BUNDLED)).map_err(|e| e.to_string())?;
+        }
+        folder
+    };
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     let copy = stage.join(name);
     #[cfg(target_os = "macos")]
     {
@@ -63,7 +86,7 @@ fn stage_copy(app: &Path, package: Option<&Path>, stage: &Path) -> Result<PathBu
                 .arg(&copy))?;
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
         copy_dir(app, &copy).map_err(|e| e.to_string())?;
         if let Some(package) = package {
@@ -73,7 +96,7 @@ fn stage_copy(app: &Path, package: Option<&Path>, stage: &Path) -> Result<PathBu
     Ok(copy)
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
@@ -148,10 +171,44 @@ fn zip(app: &Path, package: Option<&Path>, out: &Path) -> Result<(), String> {
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
-            let name = app.file_name().ok_or("Couldn’t find Lumen’s folder.")?;
-            run(Command::new("zip").arg("-qry").arg(out).arg(name).current_dir(stage))
+            zip_folder(&app, out)
         }
     })
+}
+
+/// Linux: zips a folder of files, keeping the program runnable (`zip` isn't on every Linux).
+#[cfg_attr(any(target_os = "macos", target_os = "windows"), allow(dead_code))]
+fn zip_folder(dir: &Path, out: &Path) -> Result<(), String> {
+    use zip::write::SimpleFileOptions;
+    let folder = dir
+        .file_name()
+        .ok_or("Couldn’t find Lumen’s folder.")?
+        .to_string_lossy()
+        .into_owned();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| e.to_string())?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    files.sort();
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(out).map_err(|e| e.to_string())?);
+    for path in files {
+        let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+        let options = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .large_file(meta.len() >= u32::MAX as u64);
+        #[cfg(unix)]
+        let options = {
+            use std::os::unix::fs::PermissionsExt;
+            options.unix_permissions(meta.permissions().mode())
+        };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        zip.start_file(format!("{folder}/{name}"), options).map_err(|e| e.to_string())?;
+        std::io::copy(&mut std::fs::File::open(&path).map_err(|e| e.to_string())?, &mut zip).map_err(|e| e.to_string())?;
+    }
+    zip.finish().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Asks where to save Lumen as a disk image ("dmg", Mac only) or a zip, and makes it there.
@@ -198,4 +255,34 @@ pub async fn export_app(app: AppHandle, format: String) -> Result<Option<String>
     .map_err(|e| e.to_string())?
     .map_err(|e| format!("Couldn’t export Lumen: {e}"))?;
     Ok(Some(out.display().to_string()))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::zip_folder;
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn zips_a_runnable_program() {
+        let base = std::env::temp_dir().join(format!("lumen-export-test-{}", std::process::id()));
+        let dir = base.join("Lumen");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lumen"), b"#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(dir.join("lumen"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("interface-update.zip"), b"package").unwrap();
+        let out = base.join("Lumen.zip");
+        zip_folder(&dir, &out).unwrap();
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let mut names: Vec<String> = archive.file_names().map(String::from).collect();
+        names.sort();
+        assert_eq!(names, ["Lumen/interface-update.zip", "Lumen/lumen"]);
+        let mut program = archive.by_name("Lumen/lumen").unwrap();
+        assert_eq!(program.unix_mode().unwrap() & 0o777, 0o755);
+        let mut text = String::new();
+        program.read_to_string(&mut text).unwrap();
+        assert_eq!(text, "#!/bin/sh\n");
+        drop(program);
+        let _ = std::fs::remove_dir_all(base);
+    }
 }

@@ -509,12 +509,18 @@ pub fn serving() -> Option<String> {
 }
 
 /// Where an exported copy of Lumen carries its package: in the app's Resources on a Mac, beside
-/// the program elsewhere.
+/// the program (or the AppImage) elsewhere.
 fn bundled_package() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     #[cfg(target_os = "macos")]
     let dir = dir.parent()?.join("Resources");
+    // Linux: beside the AppImage (the program inside it is in a temporary mount).
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let dir = match std::env::var_os("APPIMAGE").map(PathBuf::from) {
+        Some(image) => image.parent()?.to_path_buf(),
+        None => dir.to_path_buf(),
+    };
     Some(dir.join(BUNDLED)).filter(|p| p.is_file())
 }
 

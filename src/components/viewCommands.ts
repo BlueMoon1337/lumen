@@ -8,6 +8,7 @@ import { notify } from '../notices';
 import { isSlideshow, REFLOW_NOTICE } from '../slideshows';
 import { useStore, type AppState, type Mode } from '../store';
 import type { Settings } from '../types';
+import { boldFromMenu } from '../richText';
 import { isTypingTarget } from '../util';
 import type { ContextEntries } from './ContextMenu';
 
@@ -75,7 +76,9 @@ export function useViewCommands() {
       sync();
       // A check item the menu flipped by itself is put right even when the command changed nothing.
       const run = (id: string) => {
-        if (!runViewCommand(id)) return;
+        // Off the Mac, Ctrl+B is Bold too: in a slide's words it bolds them.
+        const bolded = id === 'view-bibles' && !IS_MAC && boldFromMenu();
+        if (!bolded && !runViewCommand(id)) return;
         sent = '';
         sync();
       };

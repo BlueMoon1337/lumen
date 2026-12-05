@@ -344,8 +344,12 @@ function restore(root: HTMLElement, step: Snapshot) {
 /** A change about to be made to an editor by Lumen itself (a line break, pasted words), as a step of its Undo. */
 export const recordStep = (root: HTMLElement) => record(root, null);
 
+/** When B, I or U was last applied (see boldFromMenu). */
+let markedAt = -Infinity;
+
 /** toggleMark, as one step of the editor's Undo. */
 export function applyMark(root: HTMLElement, mark: Mark, base: BaseStyle): boolean {
+  markedAt = performance.now();
   const before = { html: root.innerHTML, sel: selectionIn(root, base) };
   if (!toggleMark(root, mark, base)) return false;
   const h = histories.get(root);
@@ -360,6 +364,18 @@ export function applyMark(root: HTMLElement, mark: Mark, base: BaseStyle): boole
 }
 
 /** The slide text editor being typed in, if any. */
+/**
+ * Ctrl+B where the View menu's Bibles takes the key first (Linux; on Windows the words may get it
+ * too): bolds the slide's words being edited, once. False when no slide's words are being edited.
+ */
+export function boldFromMenu(): boolean {
+  const root = focusedEditor();
+  const h = root && histories.get(root);
+  if (!root || !h) return false;
+  if (performance.now() - markedAt >= 400) applyMark(root, 'b', h.base);
+  return true;
+}
+
 export function focusedEditor(): HTMLElement | null {
   const el = document.activeElement;
   return el instanceof HTMLElement && histories.has(el) ? el : null;
