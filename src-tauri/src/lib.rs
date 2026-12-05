@@ -61,7 +61,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        // Settings ▸ Open at Login (a launch agent on macOS, the plugin's default).
+        // Settings ▸ Open at Login on Windows and Linux (macOS writes its own launch agent: startup.rs).
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(updates::Updates::default())
         .manage(outputs::Outputs::default())
@@ -158,6 +158,7 @@ pub fn run() {
             fill_work_area(&main);
             camera::enable(&main);
 
+            startup::refresh();
             displays::watch(handle.clone());
             // Player can play a random countdown or the outro (see remote.rs).
             remote::start(handle.clone());
