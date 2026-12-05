@@ -323,18 +323,21 @@ export function Transition({
   duration,
   effect = DISSOLVE,
   mode = 'cross',
+  still = false,
   children,
 }: {
   itemKey: string | null;
   duration: number;
   effect?: Pick<SlideTransition, 'kind' | 'direction' | 'easing'>;
   mode?: 'cross' | 'over' | 'sequence';
+  /** What's there when it appears is simply there, without coming in. */
+  still?: boolean;
   children: ReactNode;
 }) {
   const ms = effect.kind === 'cut' ? 0 : duration;
   const easing = easingCss(effect);
   const [layers, setLayers] = useState<Layer[]>(() => [
-    { id: layerSeq++, key: itemKey, node: children, leaving: false, effect: effectClass(effect, 'in'), duration: ms, easing },
+    { id: layerSeq++, key: itemKey, node: children, leaving: false, effect: still ? '' : effectClass(effect, 'in'), duration: ms, easing },
   ]);
   const [shownKey, setShownKey] = useState(itemKey);
   const lastChildren = useRef(children);
@@ -433,6 +436,7 @@ export function OutputView({
   screenColor,
   alphaKey = 'off',
   look,
+  still = false,
 }: {
   frame: OutputFrame | null;
   muted?: boolean;
@@ -440,6 +444,8 @@ export function OutputView({
   alphaKey?: 'off' | 'fill' | 'key';
   /** The screen's part of the live look: layers it hides fade out, its theme dresses the slides, its mask crops. */
   look?: ScreenLook;
+  /** What's up when it appears is simply there: its transitions play only for what changes after. */
+  still?: boolean;
 }) {
   // The slide layer changes the way the incoming slide says, and so does a background that
   // changes with it; backgrounds from the media bin use the media transition. Messages and
@@ -478,7 +484,7 @@ export function OutputView({
     <>
       {layer(
         show?.slide,
-        <Transition itemKey={frame?.slide?.key ?? null} duration={slideFx.ms} effect={slideFx}>
+        <Transition still={still} itemKey={frame?.slide?.key ?? null} duration={slideFx.ms} effect={slideFx}>
           {frame?.slide && (
             <>
               <SlideText
@@ -494,7 +500,7 @@ export function OutputView({
       )}
       {layer(
         show?.announcements,
-        <Transition itemKey={frame?.announcement?.key ?? null} duration={announcementFx.ms} effect={announcementFx}>
+        <Transition still={still} itemKey={frame?.announcement?.key ?? null} duration={announcementFx.ms} effect={announcementFx}>
           {frame?.announcement && (
             <>
               {alphaKey === 'off' && frame.announcement.background && <BackgroundFill bg={frame.announcement.background} />}
@@ -510,13 +516,13 @@ export function OutputView({
       )}
       {layer(
         show?.messages,
-        <Transition itemKey={frame?.message?.key ?? null} duration={d} mode="sequence">
+        <Transition still={still} itemKey={frame?.message?.key ?? null} duration={d} mode="sequence">
           {frame?.message && <MessageBanner text={frame.message.text} timer={frame.timer} />}
         </Transition>,
       )}
       {layer(
         show?.logo,
-        <Transition itemKey={frame?.logoMediaId ? `logo:${frame.logoMediaId}` : null} duration={d}>
+        <Transition still={still} itemKey={frame?.logoMediaId ? `logo:${frame.logoMediaId}` : null} duration={d}>
           {frame?.logoMediaId && (
             <div className="fill logo-layer">
               <BackgroundFill bg={{ key: '', kind: 'media', mediaId: frame.logoMediaId }} muted={muted} />
@@ -533,21 +539,21 @@ export function OutputView({
         <>
           {layer(
             show?.videoInput,
-            <Transition itemKey={camera} duration={mediaFx.ms} effect={mediaFx} mode="over">
+            <Transition still={still} itemKey={camera} duration={mediaFx.ms} effect={mediaFx} mode="over">
               {camera && <CameraFill deviceId={camera} />}
             </Transition>,
           )}
           {/* Media from the media bin is the Media layer; any other background belongs to the slide. */}
           {layer(
             isLive(background) ? show?.media : show?.slide,
-            <Transition itemKey={background?.key ?? null} duration={backgroundFx.ms} effect={backgroundFx} mode="over">
+            <Transition still={still} itemKey={background?.key ?? null} duration={backgroundFx.ms} effect={backgroundFx} mode="over">
               {background && <BackgroundFill bg={background} muted={muted} />}
             </Transition>,
           )}
           {/* A theme that keeps its background over the media: the media plays on underneath. */}
           {layer(
             show?.slide,
-            <Transition itemKey={frame?.cover?.key ?? null} duration={slideFx.ms} effect={slideFx} mode="over">
+            <Transition still={still} itemKey={frame?.cover?.key ?? null} duration={slideFx.ms} effect={slideFx} mode="over">
               {frame?.cover && <BackgroundFill bg={frame.cover} muted={muted} />}
             </Transition>,
           )}

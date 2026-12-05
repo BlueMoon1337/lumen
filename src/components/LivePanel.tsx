@@ -19,6 +19,7 @@ import { StageView } from './StageView';
 import { layoutFor } from '../stageLayouts';
 import { TransitionButton } from './TransitionPicker';
 import { Icon, IconButton, SectionHeader, type IconName } from './ui';
+import type { OutputFrame } from '../types';
 
 /** ProPresenter's clear column: one button per layer, lit while that layer has something on it. */
 function ClearColumn() {
@@ -191,9 +192,27 @@ const TABS: { id: LiveTab; icon: IconName; label: string }[] = [
   { id: 'props', icon: 'layers', label: 'Props' },
 ];
 
+/** What the audience sees, without the stage screens' part or the clocks. */
+const audiencePicture = (frame: OutputFrame) =>
+  JSON.stringify({ ...frame, stage: null, stageLayouts: null, timer: null, videoClock: null, screenTools: null });
+
+/**
+ * What the preview showed when the panel last went away (for Edit, Reflow or Stage Layouts). Coming
+ * back to the same picture, it's simply there; it plays its transitions again only if what's live
+ * changed meanwhile (the live song was edited, or another slide went up).
+ */
+let leftShowing: string | null = null;
+
 /** ProPresenter's right column: preview, clear-layer buttons, transport and the utility tabs. */
 export function LivePanel() {
   const frame = useLiveFrame((s) => s.frame);
+  const [still] = useState(() => leftShowing === audiencePicture(useLiveFrame.getState().frame));
+  useEffect(
+    () => () => {
+      leftShowing = audiencePicture(useLiveFrame.getState().frame);
+    },
+    [],
+  );
   const live = useStore((s) => s.live);
   const tab = useStore((s) => s.liveTab);
   const s = useStore.getState();
@@ -215,7 +234,7 @@ export function LivePanel() {
           <div className="preview">
             {/* The first audience screen's look, or the first stage screen's layout. */}
             {screen === 'audience' ? (
-              <OutputView frame={frame} look={firstOf(frame.looks)} />
+              <OutputView frame={frame} look={firstOf(frame.looks)} still={still} />
             ) : (
               <StageView frame={frame} layout={firstOf(frame.stageLayouts)} />
             )}
