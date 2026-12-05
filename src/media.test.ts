@@ -189,6 +189,16 @@ describe('outros', () => {
     expect(s().settings.outroMediaId).toBeUndefined();
   });
 
+  it('one clicked in the media bin plays again from Play Outro, not the active one', () => {
+    s().markMedia('outro', 'v1', true);
+    s().markMedia('outro', 'v3', true);
+    s().setActiveMedia('outro', 'v1');
+    s().setLiveMedia('v3');
+    const restarts = s().live.mediaRestart;
+    s().playOutro();
+    expect(s().live).toMatchObject({ mediaId: 'v3', mediaRestart: restarts + 1 });
+  });
+
   it('take the screen to themselves: everything else on it goes', () => {
     s().markMedia('outro', 'v3', true);
     s().setActiveMedia('outro', 'v3');
@@ -272,6 +282,11 @@ describe('logos', () => {
     s().pressLogo();
     s().setLiveMedia('v3');
     expect(s().live).toMatchObject({ logo: false, mediaId: 'v3' });
+
+    // A logo clicked in the media bin lights the button, and pressing it takes that away.
+    s().setLiveMedia('i1');
+    s().pressLogo();
+    expect(s().live).toMatchObject({ logo: false, mediaId: null });
   });
 });
 

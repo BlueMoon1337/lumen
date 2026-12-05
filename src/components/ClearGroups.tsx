@@ -55,25 +55,26 @@ export function ClearGroupsRow() {
 /** Play Outro: the active outro (Media ▸ Outro, the one with a bookmark) on the Media layer. */
 function PlayOutro() {
   const outro = useStore((s) => s.media.find((m) => m.id === s.settings.outroMediaId));
-  const playing = useStore((s) => !!outro && s.live.mediaId === outro.id);
+  // Lit for any outro on the Media layer, from this button or clicked in the media bin.
+  const playing = useStore((s) => s.media.find((m) => m.id === s.live.mediaId && m.outro));
   const s = useStore.getState();
   return (
     <button
       type="button"
       className={`play-outro ${playing ? 'active' : ''}`}
-      disabled={!outro}
+      disabled={!outro && !playing}
       title={
-        outro
-          ? playing
-            ? `Playing the outro “${outro.name}”: click to play it from the start`
-            : `Play Outro: “${outro.name}”`
-          : 'Play Outro: no outro yet. Right-click a video in the media bin ▸ Active Outro.'
+        playing
+          ? `Playing the outro “${playing.name}”: click to play it from the start`
+          : outro
+            ? `Play Outro: “${outro.name}”`
+            : 'Play Outro: no outro yet. Right-click a video in the media bin ▸ Active Outro.'
       }
       aria-label="Play Outro"
       onClick={s.playOutro}
       onContextMenu={(e) =>
         openContextMenu(e, [
-          { label: 'Play Outro', disabled: !outro, action: s.playOutro },
+          { label: 'Play Outro', disabled: !outro && !playing, action: s.playOutro },
           '-',
           { label: 'Choose the Outro…', action: () => s.setUI({ mode: 'show', showMediaBin: true, mediaFilter: 'outro' }) },
         ])
@@ -178,25 +179,27 @@ export function ClearGroupsDialog({ onClose }: { onClose: () => void }) {
 /** Logo: shows the active logo (Media ▸ Logo, the one with a bookmark), clearing the words and the background; or hides it. */
 function ShowLogo() {
   const logo = useStore((s) => s.media.find((m) => m.id === s.settings.logoMediaId));
-  const on = useStore((s) => s.live.logo);
+  // A logo clicked in the media bin (it shows on the Media layer) lights the button as well.
+  const fromBin = useStore((s) => s.media.find((m) => m.id === s.live.mediaId && m.logo));
+  const shown = useStore((s) => (s.live.logo ? logo : undefined)) ?? fromBin;
   const s = useStore.getState();
   return (
     <button
       type="button"
-      className={`play-outro ${on && logo ? 'active' : ''}`}
-      disabled={!logo}
+      className={`play-outro ${shown ? 'active' : ''}`}
+      disabled={!logo && !shown}
       title={
-        logo
-          ? on
-            ? `Showing the logo “${logo.name}”: click to hide it`
-            : `Logo: show “${logo.name}” and clear the words and the background`
-          : 'Logo: no logo yet. Right-click an image or video in the media bin ▸ Active Logo.'
+        shown
+          ? `Showing the logo “${shown.name}”: click to hide it`
+          : logo
+            ? `Logo: show “${logo.name}” and clear the words and the background`
+            : 'Logo: no logo yet. Right-click an image or video in the media bin ▸ Active Logo.'
       }
       aria-label="Logo"
       onClick={s.pressLogo}
       onContextMenu={(e) =>
         openContextMenu(e, [
-          { label: on ? 'Hide Logo' : 'Show Logo', disabled: !logo, action: s.pressLogo },
+          { label: shown ? 'Hide Logo' : 'Show Logo', disabled: !logo && !shown, action: s.pressLogo },
           '-',
           { label: 'Choose the Logo…', action: () => s.setUI({ mode: 'show', showMediaBin: true, mediaFilter: 'logo' }) },
         ])

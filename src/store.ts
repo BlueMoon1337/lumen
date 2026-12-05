@@ -1359,9 +1359,10 @@ export const useStore = create<AppState>()(
         playOutro: () => {
           const s = get();
           const id = s.settings.outroMediaId;
+          // An outro already playing (the active one, or another picked in the media bin) starts again.
+          if (s.media.find((m) => m.id === s.live.mediaId)?.outro) return s.restartMedia();
           if (!id || !s.media.some((m) => m.id === id)) return;
-          if (s.live.mediaId === id) s.restartMedia();
-          else s.setLiveMedia(id);
+          s.setLiveMedia(id);
         },
         createMediaPlaylist: (name) => {
           const pl: MediaPlaylist = { id: uid(), name, items: [] };
@@ -1793,7 +1794,10 @@ export const useStore = create<AppState>()(
           set((s) =>
             s.live.logo
               ? { live: { ...s.live, logo: false } }
-              : { live: { ...clearLive(s.live, ['slide', 'media']), logo: !!s.settings.logoMediaId } },
+              : // A logo shown from the media bin lights the button too: pressing it takes that away.
+                s.media.find((m) => m.id === s.live.mediaId)?.logo
+                ? { live: clearLive(s.live, ['media']) }
+                : { live: { ...clearLive(s.live, ['slide', 'media']), logo: !!s.settings.logoMediaId } },
           ),
         clearToLogo: () => set((s) => ({ live: { ...clearLive(s.live, ALL_LAYERS), logo: !!s.settings.logoMediaId } })),
         stepMedia: (delta) => {
