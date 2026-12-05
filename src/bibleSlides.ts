@@ -36,6 +36,12 @@ export function rangeLabel(verses: Verse[]): string {
   return `${first.book_name} ${first.chapter}:${first.verse}${end}`;
 }
 
+/** A slide's verses without the book, e.g. "7:1-2" from "2 Corinthians 7:1-2"; without the chapter too when the passage is all in one. */
+export function verseNumbers(label: string, oneChapter: boolean): string {
+  const verses = label.slice(label.lastIndexOf(' ') + 1);
+  return oneChapter ? verses.replace(/^\d+:/, '') : verses;
+}
+
 const SAMPLE = 'Then he arose and went to Zarephath; y cuando llegó a la puerta de la ciudad, he aquí una mujer viuda';
 
 /** The width of an average character in the template's font, measured where there's a page to measure on. */

@@ -20,15 +20,18 @@ import {
   bibleGroups,
   bibleSettings,
   buildBibleSlides,
+  rangeLabel,
   slideCapacity,
+  SPLIT_COLORS,
   splitVerseColors,
+  verseNumbers,
 } from '../bibleSlides';
 import { importBibleFile } from '../commands';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
 import { useFontsVersion } from '../fonts';
 import { useStore } from '../store';
-import { LabelTag } from './ShowView';
+import { inkFor } from '../theme';
 import { versesLibrary } from '../libraryIcons';
 import { defaultThemes } from '../seed';
 import type { BibleReferences, BibleSettings, BibleSlot, BibleTranslation, Category, Theme } from '../types';
@@ -245,7 +248,14 @@ export function BibleView() {
     const found = passages?.sources === sourceKey ? passages.found : null;
     const first = found?.[0];
     if (!found || !first) return null;
-    return { title: `${first.reference} (${first.translation_id})`, slides: buildBibleSlides(found, b, slideCapacity(template)) };
+    const { verses } = first;
+    return {
+      title: `${first.reference} (${first.translation_id})`,
+      slides: buildBibleSlides(found, b, slideCapacity(template)),
+      // The whole passage, for the thumbnails; a single verse is named on its own.
+      passage: verses.length > 1 ? rangeLabel(verses) : null,
+      oneChapter: verses.every((v) => v.chapter === verses[0].chapter),
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [passages, sourceKey, optionsKey, template, fontsVersion]);
   const colors = useStore(useShallow((st) => splitVerseColors(st.settings)));
@@ -258,6 +268,8 @@ export function BibleView() {
   }, [content, template.id, colors]);
 
   const seq = draft && content ? getSequence(draft) : [];
+  // Each verse's number in the Split Verse Colors in turn, the same on every slide of a verse.
+  const verseColor = new Map(draft?.groups.map((g, i) => [g.id, colors[i % colors.length]]));
   const liveIndex = live?.presentationId === BIBLE_LIVE_ID && liveCopy && draft && liveCopy.updatedAt === draft.updatedAt ? live.index : -1;
   const liveRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -508,7 +520,7 @@ export function BibleView() {
           </div>
         ) : (
           <div className="slide-grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${gridSize}px, 1fr))` }}>
-            {seq.map(({ group, slide, indexInGroup }, i) => (
+            {seq.map(({ group, slide }, i) => (
               <div
                 key={slide.id}
                 ref={i === liveIndex ? liveRef : undefined}
@@ -524,11 +536,13 @@ export function BibleView() {
                 </div>
                 <div className="slide-thumb-label bible-label">
                   <span className="slide-number">{i + 1}</span>
-                  <span className="slide-group">{indexInGroup === 0 ? group.name : ''}</span>
-                  {slide.label && slide.label.color !== group.color ? (
-                    <LabelTag label={slide.label} />
+                  {content?.passage ? (
+                    <>
+                      <span className="slide-group">{content.passage}</span>
+                      <BibleVerseNumber number={verseNumbers(group.name, content.oneChapter)} color={verseColor.get(group.id)} />
+                    </>
                   ) : (
-                    <span className="bible-slide-verse">{slide.label?.name ?? group.name}</span>
+                    <span className="bible-slide-verse">{group.name}</span>
                   )}
                 </div>
               </div>
@@ -584,6 +598,15 @@ export function BibleView() {
 }
 
 /** Finds verses containing every word typed, in an imported Bible. */
+/** A slide's verse number on its thumbnail, in its verse's color. */
+function BibleVerseNumber({ number, color = SPLIT_COLORS[0] }: { number: string; color?: string }) {
+  return (
+    <span className="slide-label-tag bible-verse-number" style={{ background: color, color: inkFor(color) }}>
+      {number}
+    </span>
+  );
+}
+
 function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: string) => void }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ reference: string; text: string }[]>([]);
