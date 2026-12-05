@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import { deleteBibleText, type BibleMeta } from './bible';
 import { BIBLE_DRAFT_ID, BIBLE_LIVE_ID } from './bibleSlides';
 import { colorForGroup, getSequence, parseLyrics, textGroupNames } from './lyrics';
@@ -51,7 +51,7 @@ import type {
 import { fitsTab, type LibraryIcon } from './types';
 import { versesLibrary } from './libraryIcons';
 import { nextOccurrence, uid } from './util';
-import { notify } from './notices';
+import { dismiss, notify } from './notices';
 
 /** The part of the state that is saved and exported. */
 export interface LibraryData {
@@ -787,6 +787,58 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
     return { ...g, id: prev.id, name, color: prev.color, slides };
   });
   return { groups, arrangement: parsed.arrangement.map((id) => ids.get(id) ?? id) };
+}
+
+/**
+ * Where the library is kept: the web view's local storage. It's written only when part of the
+ * library changed, not for every slide shown or selected (the whole library is written each time).
+ * A library too big for it (about 1,500 songs) isn't saved, but Lumen goes on working and says so,
+ * rather than every change failing.
+ */
+export function libraryStorage(): PersistStorage<LibraryData> | undefined {
+  if (typeof localStorage === 'undefined') return undefined;
+  let last: StorageValue<LibraryData> | null = null;
+  let full: number | null = null;
+  // While it's full, the latest library is tried again every few seconds, not at every change.
+  let waiting: StorageValue<LibraryData> | null = null;
+  let retry = 0;
+  const same = (a: StorageValue<LibraryData> | null, b: StorageValue<LibraryData>) =>
+    !!a && a.version === b.version && (Object.keys(b.state) as (keyof LibraryData)[]).every((k) => a.state[k] === b.state[k]);
+  return {
+    getItem: (name) => {
+      const text = localStorage.getItem(name);
+      return text === null ? null : (JSON.parse(text) as StorageValue<LibraryData>);
+    },
+    setItem: (name, value) => {
+      if (same(last, value)) return;
+      last = value;
+      const write = (v: StorageValue<LibraryData>) => {
+        try {
+          localStorage.setItem(name, JSON.stringify(v));
+          if (full !== null) dismiss(full);
+          full = null;
+        } catch {
+          full ??= notify(
+            'Lumen’s library is too big to keep, so changes aren’t being saved and are lost when Lumen quits. Back it up (Settings ▸ Back Up Library), then delete presentations you don’t need.',
+            'error',
+            0,
+          );
+        }
+      };
+      if (full === null) return write(value);
+      waiting = value;
+      retry ||= window.setTimeout(() => {
+        retry = 0;
+        const v = waiting;
+        waiting = null;
+        if (v) write(v);
+      }, 3000);
+    },
+    removeItem: (name) => {
+      last = null;
+      localStorage.removeItem(name);
+    },
+  };
 }
 
 export const useStore = create<AppState>()(
@@ -1877,6 +1929,7 @@ export const useStore = create<AppState>()(
     {
       name: 'lumen-library',
       version: 11,
+      storage: libraryStorage(),
       migrate: (persisted, version) => {
         const saved = persisted as Partial<LibraryData>;
         const addTheme = (id: string) => {
