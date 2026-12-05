@@ -7193,8 +7193,23 @@ h3.looks-name {
 }
 
 .bible-verse-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 20px;
+  height: 17px;
+  padding: 0 5px;
   font-size: 12.5px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Centered on the digits themselves, whatever the font's ascent and descent. */
+.bible-verse-number > span {
+  display: block;
+  text-box: trim-both cap alphabetic;
 }
 
 /* Settings ▸ Bible: the split verse colors, in order. */

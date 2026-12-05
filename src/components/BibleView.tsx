@@ -602,7 +602,7 @@ export function BibleView() {
 function BibleVerseNumber({ number, color = SPLIT_COLORS[0] }: { number: string; color?: string }) {
   return (
     <span className="slide-label-tag bible-verse-number" style={{ background: color, color: inkFor(color) }}>
-      {number}
+      <span>{number}</span>
     </span>
   );
 }
