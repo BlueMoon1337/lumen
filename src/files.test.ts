@@ -238,6 +238,22 @@ describe('Lumen files', () => {
     expect(getSequence({ ...p, ...again }).map((e) => e.slide.text)).toEqual(getSequence(p).map((e) => e.slide.text));
   });
 
+  it('export text without the words’ formatting', () => {
+    const id = song();
+    const p = s().presentations[id];
+    const first = getSequence(p)[0].slide;
+    const formatted = {
+      ...p,
+      groups: p.groups.map((g) => ({
+        ...g,
+        slides: g.slides.map((sl) => (sl.id === first.id ? { ...sl, text: 'Amazing <b>grace</b>, how <i>sweet</i>' } : sl)),
+      })),
+    };
+    const text = presentationText(formatted);
+    expect(text).toContain('Amazing grace, how sweet');
+    expect(text).not.toMatch(/<\/?[biu]>/);
+  });
+
   it('get names file systems accept', () => {
     expect(safeFileName('AC/DC: Live? "Best"')).toBe('AC DC Live Best');
     expect(safeFileName('...hidden')).toBe('hidden');

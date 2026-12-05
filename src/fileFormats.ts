@@ -11,6 +11,7 @@
  */
 import { unzipSync, zipSync, type Zippable } from 'fflate';
 import { presentationToText } from './lyrics';
+import { plainText } from './richText';
 import type { AppState } from './store';
 import { ownFiles, withoutMissingFiles } from './slideshows';
 import type { Category, MediaItem, Playlist, PlaylistItem, Presentation, Theme } from './types';
@@ -103,7 +104,8 @@ export function zipFile(file: LumenFile, blobs: Map<string, Uint8Array>): Uint8A
 }
 
 /** Export ▸ Text…: the slides' words, with [Group] headers, as Reflow shows them. */
-export const presentationText = (p: Presentation) => `${p.title}\n\n${presentationToText(p)}\n`;
+/** The presentation as plain text (File ▸ Export ▸ Text): words only, without the <b>, <i> and <u> Reflow shows. */
+export const presentationText = (p: Presentation) => `${p.title}\n\n${plainText(presentationToText(p))}\n`;
 
 /** Reads a Lumen file, zipped or not. Throws a message for the operator if it isn't one. */
 export function readLumenFile(bytes: Uint8Array): { file: LumenFile; blobs: Map<string, Uint8Array> } {
