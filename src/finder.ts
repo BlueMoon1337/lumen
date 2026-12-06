@@ -8,6 +8,7 @@ import { useEffect, type MouseEvent as ReactMouseEvent } from 'react';
 import { openContextMenu, type ContextEntries } from './components/ContextMenu';
 import { deleteMedia } from './components/deleting';
 import { pickFiles } from './components/ui';
+import { convertHeicPhotos } from './heic';
 import { getMediaBlob, keepsFiles, loadMedia, mediaFileOf, storeMediaFile, useMissingMedia } from './media';
 import { dismiss, notify, renotify } from './notices';
 import { extensionForMime, mimeFromName, useStore } from './store';
@@ -71,8 +72,13 @@ const ACCEPT: Record<MediaItem['kind'], string> = {
 
 /** Asks for the file to use for an item whose file is missing, and puts it in Lumen's folder. */
 export async function reconnectMedia(m: MediaItem): Promise<void> {
-  const [file] = await pickFiles(ACCEPT[m.kind], false, m.kind === 'audio' ? 'Audio' : m.kind === 'video' ? 'Videos' : 'Images');
-  if (!file) return;
+  const [picked] = await pickFiles(ACCEPT[m.kind], false, m.kind === 'audio' ? 'Audio' : m.kind === 'video' ? 'Videos' : 'Images');
+  if (!picked) return;
+  // An iPhone photo (HEIC) becomes a JPEG first, as importing one does, so every screen can show it.
+  const {
+    files: [file],
+  } = m.kind === 'image' ? await convertHeicPhotos([picked]) : { files: [picked] };
+  if (!file) return void notify(`“${picked.name}” couldn’t be converted from HEIC: the photo may be damaged.`, 'error', 9000);
   const type = file.type || mimeFromName(file.name) || m.mime;
   if (!type.startsWith(`${m.kind}/`))
     return void notify(`“${m.name}” is ${m.kind === 'audio' ? 'audio' : `a ${m.kind}`}: choose a file of that kind.`, 'info');
