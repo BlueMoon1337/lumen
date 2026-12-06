@@ -1384,7 +1384,12 @@ export const useStore = create<AppState>()(
           }
           if (failed.length)
             notify(`Couldn’t add ${failed.length === 1 ? failed[0] : `${failed.length} files:\n${failed.join('\n')}`}`, 'error', 12000);
-          if (added.length) set((s) => ({ media: [...s.media, ...added] }));
+          // Audio added while the Audio Library shuffles joins this round, as a playlist's does.
+          if (added.length)
+            set((s) => {
+              const media = [...s.media, ...added];
+              return { media, ...requeued({ media, live: s.live }, s.audioPlaylists) };
+            });
           for (const tab of ['outro', 'logo'] as const) {
             const first = added.find((m) => m[tab]);
             if (first && !get().settings[ACTIVE_SETTING[tab]]) get().setActiveMedia(tab, first.id);
@@ -1396,7 +1401,11 @@ export const useStore = create<AppState>()(
             );
           return added;
         },
-        addMedia: (items) => set((s) => ({ media: [...s.media, ...items.filter((m) => !s.media.some((x) => x.id === m.id))] })),
+        addMedia: (items) =>
+          set((s) => {
+            const media = [...s.media, ...items.filter((m) => !s.media.some((x) => x.id === m.id))];
+            return { media, ...requeued({ media, live: s.live }, s.audioPlaylists) };
+          }),
         // The file stays until the next launch (deleteUnusedBlobs), so Undo can bring it back.
         deleteMedia: (id) =>
           set((s) => ({

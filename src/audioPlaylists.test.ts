@@ -171,6 +171,13 @@ describe('shuffle', () => {
     expect(s().live.audioFrom).toBe(AUDIO_LIBRARY);
     expect(playThrough().sort()).toEqual(['a', 'b', 'c']);
   });
+
+  it('plays audio imported while the Audio Library shuffles in the same round', () => {
+    s().shuffleAudio(AUDIO_LIBRARY);
+    s().addMedia([track('d')]);
+    expect(upcomingAudio(s())).toContain('d');
+    expect(playThrough().sort()).toEqual(['a', 'b', 'c', 'd']);
+  });
 });
 
 describe('skipping songs', () => {
