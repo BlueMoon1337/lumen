@@ -9,6 +9,7 @@
  * the desktop menu shows which commands can run.
  */
 import { useEffect } from 'react';
+import { undoBatch } from '../history';
 import { notify } from '../notices';
 import { recordStep } from '../richText';
 import { useLibrarySelection } from '../selection';
@@ -16,15 +17,7 @@ import { useStore, type AppState } from '../store';
 import type { Presentation } from '../types';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
-import {
-  cutSlides,
-  deleteLibrary,
-  deletePlaylist,
-  deletePresentation,
-  deletePresentations,
-  deleteSlides,
-  removePlaylistItem,
-} from './deleting';
+import { cutSlides, deleteLibrary, deletePlaylist, deletePresentations, deleteSlides, removePlaylistItem } from './deleting';
 import { readClipboard } from './fileCommands';
 import { openSearch } from './toolbarState';
 import { shortcut } from './ui';
@@ -414,15 +407,17 @@ export function runIn(cmd: EditCommand, ctx: EditContext) {
   switch (ctx.kind) {
     case 'text':
       return void runOnText(cmd, ctx.el, ctx.saved);
-    case 'library':
-      if (cmd === 'duplicate') st().duplicatePresentation(ctx.presentationId);
-      if (cmd === 'delete') {
-        // Several highlighted (⌘- or ⇧-clicked): all of them, as their menu acts on all of them.
-        const ids = useLibrarySelection.getState().ids;
-        if (ids.length > 1) deletePresentations(ids);
-        else deletePresentation(ctx.presentationId);
-      }
+    case 'library': {
+      // Several highlighted (⌘- or ⇧-clicked): all of them, as their menu acts on all of them.
+      const highlighted = useLibrarySelection.getState().ids;
+      const ids = highlighted.length > 1 ? highlighted : [ctx.presentationId];
+      if (cmd === 'duplicate')
+        undoBatch(ids.length > 1 ? `Duplicate ${ids.length} Presentations` : 'Duplicate Presentation', () =>
+          ids.forEach((id) => st().duplicatePresentation(id)),
+        );
+      if (cmd === 'delete') deletePresentations(ids);
       return;
+    }
     case 'playlist':
       return cmd === 'delete' && removePlaylistItem(ctx.itemId);
     case 'collections':
