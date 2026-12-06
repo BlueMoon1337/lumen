@@ -281,4 +281,19 @@ describe('restoring a backup', () => {
     s().importLibrary(backup);
     expect(s().libraries.map((l) => l.id)).toContain(s().libraryCategory);
   });
+
+  it('keeps the Bibles, fonts and screens of this computer when the backup has none', () => {
+    const s = () => useStore.getState();
+    const bible = { id: 'bible-y', name: 'Test Bible', abbreviation: 'TB', books: [] };
+    const font = { id: 'font-y', family: 'Test Serif', weight: 400, italic: false, fileName: 'serif.ttf' };
+    useStore.setState({ bibles: [bible], fonts: [font] });
+    s().addScreen('stage');
+    const screens = s().screens;
+    const { presentations, themes, playlists, media, messages, activePlaylistId, settings } = s();
+    const old = structuredClone({ presentations, themes, playlists, media, messages, activePlaylistId, settings });
+    s().importLibrary(old as LibraryData);
+    expect(s().bibles).toEqual([bible]);
+    expect(s().fonts).toEqual([font]);
+    expect(s().screens).toBe(screens);
+  });
 });

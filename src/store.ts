@@ -1995,7 +1995,8 @@ export const useStore = create<AppState>()(
             ...upgradeTransitions(data),
             // Settings added since the backup was made take their defaults, as at launch (merge).
             settings: { ...defaultSettings, ...data.settings },
-            bibles: data.bibles ?? [],
+            // Bible text, font files and displays stay on this computer: a backup without them keeps these.
+            bibles: data.bibles ?? s.bibles,
             mediaPlaylists: data.mediaPlaylists ?? [],
             audioPlaylists: data.audioPlaylists ?? [],
             libraries,
@@ -2004,8 +2005,8 @@ export const useStore = create<AppState>()(
             looks: data.looks?.length ? data.looks : [DEFAULT_LOOK],
             liveLook: data.liveLook ?? DEFAULT_LOOK,
             stageLayouts: data.stageLayouts?.length ? data.stageLayouts : DEFAULT_STAGE_LAYOUTS,
-            fonts: data.fonts ?? [],
-            screens: normalizeScreens(data.screens),
+            fonts: data.fonts ?? s.fonts,
+            screens: data.screens ? normalizeScreens(data.screens) : s.screens,
             selectedPresentationId: null,
             selectedPlaylistItemId: null,
             selectedSlideIds: [],
