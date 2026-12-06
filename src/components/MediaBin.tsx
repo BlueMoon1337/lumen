@@ -212,7 +212,7 @@ export function MediaSidebar() {
   const [inputsOpen, setInputsOpen] = useState(true);
   return (
     // Focusable, so a click in it lets the arrow keys move through its rows (mediaKeys).
-    <aside className="media-sidebar" tabIndex={-1}>
+    <aside className="media-sidebar" tabIndex={-1} data-edit-scope="media-sidebar">
       <SectionHeader
         title="Media"
         onAdd={() => void importInto()}
@@ -736,6 +736,7 @@ function MediaGrid() {
           ref={marquee.ref}
           className="media-grid"
           tabIndex={-1}
+          data-edit-scope="media"
           style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}
           // A click between the items takes the highlight away; a drag there draws a box to highlight them.
           onPointerDown={marquee.onPointerDown}

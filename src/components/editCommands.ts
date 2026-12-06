@@ -12,12 +12,20 @@ import { useEffect } from 'react';
 import { undoBatch } from '../history';
 import { notify } from '../notices';
 import { recordStep } from '../richText';
-import { useLibrarySelection } from '../selection';
+import { useLibrarySelection, useMediaSelection } from '../selection';
 import { useStore, type AppState } from '../store';
-import type { Presentation } from '../types';
+import { TAB_NAMES, type Presentation, type SpecialTab } from '../types';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
-import { cutSlides, deleteLibrary, deletePlaylist, deletePresentations, deleteSlides, removePlaylistItem } from './deleting';
+import {
+  cutSlides,
+  deleteLibrary,
+  deleteMediaItems,
+  deletePlaylist,
+  deletePresentations,
+  deleteSlides,
+  removePlaylistItem,
+} from './deleting';
 import { readClipboard } from './fileCommands';
 import { openSearch } from './toolbarState';
 import { shortcut } from './ui';
@@ -251,6 +259,8 @@ export type EditContext =
   | { kind: 'library'; presentationId: string }
   | { kind: 'playlist'; itemId: string }
   | { kind: 'collections' }
+  /** The media bin's grid: the items highlighted there, and those shown, in order. */
+  | { kind: 'media'; ids: string[]; shown: string[] }
   | { kind: 'slides'; presentation: Presentation; ids: string[] }
   | { kind: 'canvas'; commands: CanvasCommands }
   | { kind: 'none' };
@@ -303,6 +313,14 @@ export function editContext(active: Element | null = document.activeElement): Ed
       : { kind: 'none' };
   if (scope === 'playlist') return s.selectedPlaylistItemId ? { kind: 'playlist', itemId: s.selectedPlaylistItemId } : { kind: 'none' };
   if (scope === 'collections') return { kind: 'collections' };
+  // The media bin works on its own items, never on the slides behind it.
+  if (scope === 'media') {
+    const shown = [...(active?.closest('[data-edit-scope]')?.querySelectorAll<HTMLElement>('.media-tile') ?? [])].map(
+      (el) => el.dataset.mediaId!,
+    );
+    return { kind: 'media', ids: useMediaSelection.getState().ids.filter((id) => shown.includes(id)), shown };
+  }
+  if (scope === 'media-sidebar') return { kind: 'none' };
   if (scope === 'canvas' && canvas && s.mode === 'edit') return { kind: 'canvas', commands: canvas };
   const p = s.selectedPresentationId ? s.presentations[s.selectedPresentationId] : undefined;
   if (!p || p.hidden || (s.mode !== 'show' && s.mode !== 'edit')) return { kind: 'none' };
@@ -346,6 +364,10 @@ export function enabledCommands(ctx: EditContext): Set<EditCommand> {
       if (ctx.presentation.groups.some((g) => g.slides.length)) on.add('select-all');
       break;
     }
+    case 'media':
+      if (ctx.ids.length) on.add('delete').add('deselect-all');
+      if (ctx.shown.length) on.add('select-all');
+      break;
     case 'canvas':
       for (const cmd of ctx.commands.enabled()) on.add(cmd);
       break;
@@ -429,6 +451,15 @@ export function runIn(cmd: EditCommand, ctx: EditContext) {
       return;
     case 'slides':
       return runOnSlides(cmd, ctx.presentation, ctx.ids);
+    case 'media': {
+      if (cmd === 'select-all') return useMediaSelection.setState({ ids: ctx.shown, anchor: ctx.shown[0] ?? null });
+      if (cmd === 'deselect-all') return useMediaSelection.setState({ ids: [], anchor: null });
+      // As the items' trash buttons do: out of a Backgrounds, Countdowns, Outro or Logo tab, or out of the bin.
+      const s = st();
+      const tab = s.mediaFilter;
+      if (tab in TAB_NAMES) return s.setInTab(tab as SpecialTab, ctx.ids, false);
+      return deleteMediaItems(ctx.ids);
+    }
     case 'canvas':
       return ctx.commands.run(cmd);
   }
