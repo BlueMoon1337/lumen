@@ -92,9 +92,11 @@ export function AudioPlayer() {
     audioId: string;
     from: string | null;
     time: number;
-    /** Its shuffle round: what had played, and the queue after it. */
+    /** Its round: what had played, the queue after it, whether the operator arranged it, and ↻. */
     played: string[];
     queue: string[];
+    arranged: boolean;
+    loop: boolean;
   } | null>(null);
   // The end of the Timers countdown whose end has cleared the music already.
   const timerCleared = useRef<number | null>(null);
@@ -262,6 +264,8 @@ export function AudioPlayer() {
                 time: p?.currentTime ?? 0,
                 played: live.audioPlayed,
                 queue: live.audioQueue,
+                arranged: !!live.audioArranged,
+                loop: live.audioLoop,
               }
             : null;
         if (endsAt !== null && endsAt - Date.now() <= 100) timerCleared.current = endsAt;
@@ -291,8 +295,10 @@ export function AudioPlayer() {
       resumable.current = null;
       startAt.current = keep.time;
       useStore.getState().playAudio(keep.audioId, keep.from);
-      // The round goes on where it was: the same songs played, the same ones to come.
-      useStore.setState((s) => ({ live: { ...s.live, audioPlayed: keep.played, audioQueue: keep.queue } }));
+      // The round goes on where it was: the same songs played, the same ones to come, in the order arranged.
+      useStore.setState((s) => ({
+        live: { ...s.live, audioPlayed: keep.played, audioQueue: keep.queue, audioArranged: keep.arranged, audioLoop: keep.loop },
+      }));
     }, 200);
     return () => window.clearInterval(tick);
   }, []);
