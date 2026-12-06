@@ -87,10 +87,22 @@ export function EditView() {
   const found = p ? findSlide(p, editSlideId) : null;
   const first = p?.groups[0]?.slides[0];
 
-  // Land on the first slide when nothing (or a slide that no longer exists) is selected.
+  // Land on the first slide when nothing (or a slide that no longer exists) is selected. A slide
+  // that went from under the editor (an undone Duplicate or Add Slide) leaves it on the one
+  // before, where the operator was, not back at the top.
+  const was = useRef<{ presentationId: string; at: number } | null>(null);
   useEffect(() => {
-    if (!found && first) useStore.getState().setUI({ editSlideId: first.id });
-  }, [found, first]);
+    if (!p) return;
+    const slides = p.groups.flatMap((g) => g.slides);
+    const at = slides.findIndex((sl) => sl.id === editSlideId);
+    if (at >= 0) {
+      was.current = { presentationId: p.id, at };
+      return;
+    }
+    const near =
+      editSlideId && was.current?.presentationId === p.id ? slides[Math.min(Math.max(0, was.current.at - 1), slides.length - 1)] : first;
+    if (near) useStore.getState().setUI({ editSlideId: near.id });
+  });
 
   if (!p) return <NoPresentation />;
   // A PowerPoint or Keynote slide is edited as its shapes, pictures and text boxes.
