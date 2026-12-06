@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STANDARD_BOOKS, parseReference, type Passage } from './bible';
+import { STANDARD_BOOKS, parseReference, referenceIn, type Passage } from './bible';
 import {
   BIBLE_DRAFT_ID,
   BIBLE_LIVE_ID,
@@ -269,6 +269,18 @@ describe('long verses', () => {
     // The last one removed: the online translation.
     s.deleteBible('one');
     expect(reading()).toEqual(['web']);
+  });
+
+  it('name the passage the new translation’s way when the main translation changes', () => {
+    const spanish = [
+      { code: 'JHN', name: 'San Juan', short: 'Juan', abbr: 'Jn', verses: STANDARD_BOOKS.find((b) => b.code === 'JHN')!.verses },
+    ];
+    expect(referenceIn('Juan 3:16-18', spanish, STANDARD_BOOKS)).toBe('John 3:16-18');
+    expect(referenceIn('Juan 3', spanish, STANDARD_BOOKS)).toBe('John 3');
+    // Already readable, or not a reference at all: left as typed.
+    expect(referenceIn('Jn 3:16', spanish, STANDARD_BOOKS)).toBe('Jn 3:16');
+    expect(referenceIn('John 3:16', STANDARD_BOOKS, spanish)).toBe('John 3:16');
+    expect(referenceIn('Hechos 2', spanish, STANDARD_BOOKS)).toBe('Hechos 2');
   });
 
   it('splits text into even parts at clause ends', () => {

@@ -8,6 +8,7 @@ import {
   lookupRange,
   ONLINE_BIBLES,
   parseReference,
+  referenceIn,
   STANDARD_BOOKS,
   type BibleBookMeta,
   type BibleMeta,
@@ -278,6 +279,12 @@ export function BibleView() {
 
   const setRow = (i: number, patch: Partial<BibleTranslation>) =>
     update({ translations: b.translations.map((row, j) => (j === i ? { ...row, ...patch } : row)) });
+  // A new main translation names the passage's book its own way, so "Juan 3:16" still works in English.
+  const pickTranslation = (i: number, bibleId: string, books = sourceFor(bibleId, bibles).books) => {
+    const reference = i === 0 ? referenceIn(b.reference, primary.books, books) : b.reference;
+    if (reference !== b.reference) setInput(reference);
+    update({ reference, translations: b.translations.map((row, j) => (j === i ? { ...row, bibleId } : row)) });
+  };
 
   const importBible = async (row?: number) => {
     const [file] = await pickFiles('.rvbible', false);
@@ -285,7 +292,7 @@ export function BibleView() {
     try {
       const meta = await importBibleFile(file);
       notify(`Imported ${meta.abbreviation} (${meta.books.length} books).`, 'success');
-      if (row != null) setRow(row, { bibleId: meta.id });
+      if (row != null) pickTranslation(row, meta.id, meta.books);
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error');
     }
@@ -433,7 +440,7 @@ export function BibleView() {
               value={row.bibleId}
               display={sources[i].name}
               entries={translationMenu}
-              onChange={(id) => (id === '__import' ? void importBible(i) : setRow(i, { bibleId: id }))}
+              onChange={(id) => (id === '__import' ? void importBible(i) : pickTranslation(i, id))}
             />
             <span className="bible-slot-label">Verse</span>
             <MenuSelect

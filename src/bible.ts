@@ -184,6 +184,14 @@ export function formatRange(r: PassageRange): string {
   return r.endVerse === r.verse ? `${name} ${r.chapter}:${r.verse}` : `${name} ${r.chapter}:${r.verse}-${r.endVerse}`;
 }
 
+/** A reference as another translation names its book ("Juan 3:16" → "John 3:16"), when it can't read it as it is. */
+export function referenceIn(reference: string, from: BibleBookMeta[], to: BibleBookMeta[]): string {
+  const range = parseReference(reference, from);
+  if ('error' in range || !('error' in parseReference(reference, to))) return reference;
+  const book = to.find((b) => b.code === range.book.code);
+  return book ? formatRange({ ...range, book }) : reference;
+}
+
 /** Looks a reference up in an imported Bible. */
 export async function lookupLocal(meta: BibleMeta, input: string): Promise<Passage> {
   const range = parseReference(input, meta.books);
