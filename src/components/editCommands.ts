@@ -320,7 +320,8 @@ export function editContext(active: Element | null = document.activeElement): Ed
     );
     return { kind: 'media', ids: useMediaSelection.getState().ids.filter((id) => shown.includes(id)), shown };
   }
-  if (scope === 'media-sidebar') return { kind: 'none' };
+  // The media bin's sidebar and the live panel (its audio, timers, messages…) have none.
+  if (scope === 'media-sidebar' || scope === 'live') return { kind: 'none' };
   if (scope === 'canvas' && canvas && s.mode === 'edit') return { kind: 'canvas', commands: canvas };
   const p = s.selectedPresentationId ? s.presentations[s.selectedPresentationId] : undefined;
   if (!p || p.hidden || (s.mode !== 'show' && s.mode !== 'edit')) return { kind: 'none' };

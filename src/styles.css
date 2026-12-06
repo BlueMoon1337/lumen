@@ -5415,7 +5415,8 @@ body.resizing-y * {
 /* Lists take the focus for the Delete key; a click shouldn't draw a ring round them. */
 .collections:focus,
 .item-list:focus,
-.outline-list:focus {
+.outline-list:focus,
+.live-side:focus {
   outline: none;
 }
 

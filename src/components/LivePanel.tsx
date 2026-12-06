@@ -251,6 +251,9 @@ export function LivePanel() {
     <aside
       ref={side}
       className={`live-side ${topHeight ? 'sized' : ''}`}
+      // Clicked (a track, a timer, a clear button), it has the focus, so ⌘A and Delete don't work on the slides.
+      tabIndex={-1}
+      data-edit-scope="live"
       style={topHeight ? ({ '--live-top': `${topHeight}px` } as CSSProperties) : undefined}
     >
       <div ref={top} className="live-top">
