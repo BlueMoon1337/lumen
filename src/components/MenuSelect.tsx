@@ -109,6 +109,9 @@ export function MenuList({
   }, [ref, placed]);
 
   const onKey = (e: KeyboardEvent) => {
+    // Keys stay in the menu: ←, → and Space would otherwise step the slides or verses on screen.
+    // (Escape is caught on the way down, by whatever opened it.)
+    e.stopPropagation();
     const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>(':scope > button:not(:disabled)') ?? [])];
     const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
