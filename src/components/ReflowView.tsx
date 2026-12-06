@@ -20,6 +20,7 @@ export function ReflowView() {
 
 function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
   const { setPresentationText } = useStore.getState();
+  const spellcheck = useStore((s) => s.settings.spellcheck !== false);
   const [text, setText] = useState(() => presentationToText(p));
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   const latest = useRef(text);
@@ -60,7 +61,7 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
         className="reflow-input"
         value={text}
         onChange={(e) => onChange(e.target.value)}
-        spellCheck
+        spellCheck={spellcheck}
         autoFocus={!text}
         placeholder={'[Verse 1]\nFirst line of the first slide\nSecond line\n\nNext slide…\n\n[Chorus]\n…'}
       />

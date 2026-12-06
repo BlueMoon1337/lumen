@@ -459,6 +459,7 @@ function TextEditor({
   fontSize,
   initial,
   caretAt,
+  onSave,
   onDone,
 }: {
   theme: Theme;
@@ -466,10 +467,13 @@ function TextEditor({
   initial: string;
   /** Where it was double-clicked: the caret goes there. Without it (Enter, the T button), all the text is selected. */
   caretAt: { x: number; y: number } | null;
+  /** The words so far, when Lumen goes to the background while they're being typed. */
+  onSave: (text: string) => void;
   onDone: (text: string) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const cancelled = useRef(false);
+  const spellcheck = useStore((s) => s.settings.spellcheck !== false);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -494,8 +498,14 @@ function TextEditor({
         className="slide-content text-editing"
         contentEditable
         suppressContentEditableWarning
+        spellCheck={spellcheck}
         style={slideTextStyle(theme, fontSize)}
-        onBlur={() => onDone(cancelled.current || !ref.current ? initial : richFromDom(ref.current, baseOf(theme)))}
+        onBlur={() => {
+          const text = cancelled.current || !ref.current ? initial : richFromDom(ref.current, baseOf(theme));
+          // Switching to another app keeps the editing (and the caret) for coming back; the words are kept meanwhile.
+          if (!cancelled.current && !document.hasFocus()) onSave(text);
+          else onDone(text);
+        }}
         onPaste={pastePlain}
         onDrop={pastePlain}
         onKeyDown={(e) => {
@@ -834,6 +844,7 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
                   fontSize={editSize}
                   initial={slide.text}
                   caretAt={caretAt}
+                  onSave={(text) => text !== slide.text && s.updateSlide(p.id, slide.id, { text })}
                   onDone={(text) => {
                     setEditing(false);
                     if (text !== slide.text) s.updateSlide(p.id, slide.id, { text });
