@@ -206,7 +206,11 @@ export function Toolbar({ onSettings, onScreens }: { onSettings: () => void; onS
           label="More"
           // Edit's commands work where the focus was before the menu took it: on a press, where it
           // is now; from the keyboard (the focus on More itself), where it was before the toolbar.
-          onMouseDown={() => (moreContext = editContext())}
+          // A slide's words being typed keep the focus (and stay open) for the menu's text commands.
+          onMouseDown={(e) => {
+            moreContext = editContext();
+            if (moreContext.kind === 'text') e.preventDefault();
+          }}
           onClick={(e) => {
             if (e.detail === 0) moreContext = editContext(focusBeforeToolbar?.isConnected ? focusBeforeToolbar : document.body);
             openMoreMenu(e.currentTarget, { onBible: () => setMode('bible'), onSettings });
@@ -220,7 +224,8 @@ export function Toolbar({ onSettings, onScreens }: { onSettings: () => void; onS
           icon="image"
           label="Media"
           active={showMediaBin && mode === 'show'}
-          onClick={() => useStore.getState().setUI({ showMediaBin: !showMediaBin, mode: 'show' })}
+          // From Edit, Reflow or the Bible: back to Show with the Media bin open.
+          onClick={() => useStore.getState().setUI({ showMediaBin: !(showMediaBin && mode === 'show'), mode: 'show' })}
         />
       </div>
       <CaptureIndicator />

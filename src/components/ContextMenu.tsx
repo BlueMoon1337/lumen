@@ -64,7 +64,16 @@ function toMenu(entries: ContextEntries, actions: Map<string, () => void>): Menu
 }
 
 interface Menus {
-  menu: { x: number; y: number; entries: MenuEntry[]; actions: Map<string, () => void>; seq: number; target: Element | null } | null;
+  menu: {
+    x: number;
+    y: number;
+    entries: MenuEntry[];
+    actions: Map<string, () => void>;
+    seq: number;
+    target: Element | null;
+    /** What had the focus when it opened. */
+    focus: Element | null;
+  } | null;
   popup: { x: number; y: number; node: ReactNode; seq: number } | null;
 }
 
@@ -73,8 +82,13 @@ let seq = 0;
 let lastPoint = { x: 0, y: 0 };
 
 function closeMenu() {
-  useMenus.getState().menu?.target?.classList.remove('context-target');
+  const menu = useMenus.getState().menu;
+  menu?.target?.classList.remove('context-target');
   useMenus.setState({ menu: null });
+  // The focus goes back where it was (a slide's words being typed, say), unless something else took it.
+  const now = document.activeElement;
+  if (menu?.focus instanceof HTMLElement && menu.focus.isConnected && (!now || now === document.body || now.closest('.context-menu')))
+    menu.focus.focus({ preventScroll: true });
 }
 
 type PointerLike = {
@@ -96,7 +110,8 @@ export function openContextMenu(e: PointerLike, entries: ContextEntries) {
   const target = e.currentTarget instanceof Element ? e.currentTarget : null;
   lastPoint = { x: e.clientX, y: e.clientY };
   target?.classList.add('context-target');
-  useMenus.setState({ menu: { x: e.clientX, y: e.clientY, entries: list, actions, seq: ++seq, target }, popup: null });
+  const focus = document.activeElement;
+  useMenus.setState({ menu: { x: e.clientX, y: e.clientY, entries: list, actions, seq: ++seq, target, focus }, popup: null });
 }
 
 /** Opens a small floating panel (a transition picker, a name field…) at a point, kept on screen. */

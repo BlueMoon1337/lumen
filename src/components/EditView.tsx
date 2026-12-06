@@ -474,6 +474,8 @@ function TextEditor({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const cancelled = useRef(false);
+  // The words before editing, for Escape: `initial` follows the slide, and the words are saved as they go meanwhile.
+  const before = useRef(initial);
   const spellcheck = useStore((s) => s.settings.spellcheck !== false);
   useEffect(() => {
     const el = ref.current;
@@ -501,10 +503,12 @@ function TextEditor({
         suppressContentEditableWarning
         spellCheck={spellcheck}
         style={slideTextStyle(theme, fontSize)}
-        onBlur={() => {
-          const text = cancelled.current || !ref.current ? initial : richFromDom(ref.current, baseOf(theme));
-          // Switching to another app keeps the editing (and the caret) for coming back; the words are kept meanwhile.
-          if (!cancelled.current && !document.hasFocus()) onSave(text);
+        onBlur={(e) => {
+          const text = cancelled.current || !ref.current ? before.current : richFromDom(ref.current, baseOf(theme));
+          // Switching to another app keeps the editing (and the caret) for coming back, and so does a menu
+          // (More's Edit ▸ Paste works on these words; the menu gives the focus back); the words are kept meanwhile.
+          const toMenu = e.relatedTarget instanceof Element && !!e.relatedTarget.closest('.context-menu');
+          if (!cancelled.current && (toMenu || !document.hasFocus())) onSave(text);
           else onDone(text);
         }}
         onPaste={pastePlain}
