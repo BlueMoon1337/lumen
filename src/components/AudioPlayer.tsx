@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { countdownFade, countdownVolume, songCrossfade } from '../countdowns';
-import { useMedia } from '../media';
+import { useMedia, useMissingMedia } from '../media';
+import { notify } from '../notices';
 import { nextAudio, useStore } from '../store';
 import { liveVideoElement } from './MediaClock';
 
@@ -296,6 +297,23 @@ export function AudioPlayer() {
     }
   }, [current, restart, audioId, cur]);
 
+  // A track whose file is missing can't play (and so never ends): on to the next, as if it had
+  // ended. Once every one left has been skipped, the layer clears rather than going round again.
+  const missing = useMissingMedia((m) => !!audioId && m.ids.includes(audioId));
+  const skipped = useRef(new Set<string>());
+  useEffect(() => {
+    if (!missing || !audioId) return;
+    const s = useStore.getState();
+    const name = s.media.find((m) => m.id === audioId)?.name ?? 'A track';
+    notify(`Skipped “${name}”: its file is missing. Right-click it ▸ Reconnect File… to find it.`, 'error', 6000);
+    if (skipped.current.has(audioId)) {
+      skipped.current.clear();
+      return s.clearLayers(['audio']);
+    }
+    skipped.current.add(audioId);
+    s.audioEnded();
+  }, [missing, audioId, restart]);
+
   // Pausing pauses the track; one fading out stops.
   useEffect(() => {
     const a = el(curRef.current);
@@ -323,6 +341,7 @@ export function AudioPlayer() {
           src={media[i]?.url}
           loop={i === cur && looping}
           preload="auto"
+          onPlaying={() => skipped.current.clear()}
           onTimeUpdate={() => i === curRef.current && report()}
           onLoadedMetadata={() => i === curRef.current && report()}
           onEnded={() => {
