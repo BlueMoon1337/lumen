@@ -81,6 +81,20 @@ describe('announcements', () => {
     expect(s().live.announcement?.index).toBe(0);
   });
 
+  it('take a live slide with them when a presentation is moved to or from their layer', () => {
+    const song = make('[V]\na\n\nb\n\nc');
+    s().goLive(song().id, 1);
+    s().updatePresentation(song().id, { destination: 'announcements' });
+    expect(s().live.slide).toBeNull();
+    expect(s().live.announcement).toMatchObject({ presentationId: song().id, index: 1 });
+    s().select(song().id);
+    s().next();
+    expect(s().live.announcement?.index).toBe(2);
+    s().updatePresentation(song().id, { destination: undefined });
+    expect(s().live.announcement).toBeNull();
+    expect(s().live.slide).toMatchObject({ presentationId: song().id, index: 2 });
+  });
+
   it('advance by themselves, looping after the last', () => {
     const loop = make('[A]\none\n\ntwo', { destination: 'announcements', autoAdvance: { seconds: 5, loop: true } });
     const once = make('[A]\none\n\ntwo', { autoAdvance: { seconds: 5, loop: false } });

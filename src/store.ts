@@ -2052,6 +2052,13 @@ useStore.subscribe((s, before) => {
     const index = was && now && was !== now ? followSlide(was, now, ref.index) : null;
     if (index !== null) live = { ...live, [layer]: { ...ref, index } };
   }
+  // One set to play on the other layer (Plays On) takes its slide on screen there with it.
+  for (const layer of ['slide', 'announcement'] as const) {
+    const ref = live[layer];
+    const now = ref && s.presentations[ref.presentationId];
+    if (!ref || !now || layerOf(now) === layer || now === before.presentations[ref.presentationId]) continue;
+    live = { ...live, [layer]: null, [layerOf(now)]: ref };
+  }
   if (live !== s.live) useStore.setState({ live });
 });
 
