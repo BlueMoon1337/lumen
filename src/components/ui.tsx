@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { notify } from '../notices';
+import { isAsking } from './Ask';
 
 const paths = {
   plus: 'M12 5v14M5 12h14',
@@ -254,6 +255,8 @@ export function Popover({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      // A question asked from it (Font ▸ Font installed on this computer…) is answered first.
+      if (isAsking()) return;
       // Close the popover, not a dialog it sits in.
       e.stopImmediatePropagation();
       onClose();
