@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { runHistoryCommand, useHistory } from '../history';
+import { editorHistoryState } from '../richText';
 import { setScreensEnabled, syncBrowserWindows, useDisplays } from '../outputs';
 import { activeOutputs, hostKey } from '../screens';
 import { useStore, type Mode } from '../store';
@@ -454,7 +455,9 @@ if (typeof document !== 'undefined')
  * windows.
  */
 function openMoreMenu(button: HTMLElement, { onBible, onSettings }: { onBible: () => void; onSettings: () => void }) {
-  const { undo, redo } = useHistory.getState();
+  // A slide's words being typed: their own Undo, as the desktop menu has it.
+  const editor = editorHistoryState();
+  const { undo, redo } = editor ?? useHistory.getState();
   const ctx = moreContext ?? editContext();
   moreContext = null;
   const r = button.getBoundingClientRect();
@@ -466,13 +469,13 @@ function openMoreMenu(button: HTMLElement, { onBible, onSettings }: { onBible: (
         {
           label: undo ? `Undo ${undo}` : 'Undo',
           shortcut: shortcut('Z'),
-          disabled: !undo && ctx.kind !== 'text',
+          disabled: !undo && (!!editor || ctx.kind !== 'text'),
           action: () => (refocus(ctx), runHistoryCommand('undo')),
         },
         {
           label: redo ? `Redo ${redo}` : 'Redo',
           shortcut: shortcut('Z', false, true),
-          disabled: !redo && ctx.kind !== 'text',
+          disabled: !redo && (!!editor || ctx.kind !== 'text'),
           action: () => (refocus(ctx), runHistoryCommand('redo')),
         },
         '-',

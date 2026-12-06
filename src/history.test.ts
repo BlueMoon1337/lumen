@@ -68,6 +68,18 @@ describe('undo and redo', () => {
     expect(get().title).toBe('One');
   });
 
+  it('joins Reflow typing with short pauses into one step', () => {
+    vi.useFakeTimers();
+    const get = make('[Verse 1]\na');
+    clearHistory();
+    for (const text of ['[Verse 1]\na one', '[Verse 1]\na one two', '[Verse 1]\na one two three']) {
+      vi.advanceTimersByTime(450);
+      s().setPresentationText(get().id, text);
+    }
+    undo();
+    expect(texts(get())).toEqual(['a']);
+  });
+
   it('batches several actions into one step', () => {
     const get = make();
     clearHistory();

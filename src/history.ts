@@ -448,8 +448,12 @@ const CONTINUOUS = new Set([
   'updateSettings',
 ]);
 
+/** Actions whose last argument is the new value (Reflow's words, a name) rather than what's edited. */
+const VALUE_LAST = new Set(['setPresentationText', 'renamePlaylist', 'renameLibrary']);
+
 /** Identifies "the same edit": the action, the ids it's given, and which fields it changes. */
 function keyOf(name: string, args: unknown[]): string {
+  if (VALUE_LAST.has(name)) args = args.slice(0, -1);
   const part = (a: unknown) =>
     typeof a === 'string'
       ? a
