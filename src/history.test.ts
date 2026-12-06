@@ -18,6 +18,15 @@ describe('undo and redo', () => {
     clearHistory();
   });
 
+  it('takes a stage-only slide off when undo takes its presentation away', () => {
+    clearHistory();
+    const get = make();
+    s().showOnStage(get().id, 0);
+    undo();
+    expect(get()).toBeUndefined();
+    expect(s().live.stageSlide).toBeNull();
+  });
+
   it('undoes and redoes a step, naming it', () => {
     const get = make();
     clearHistory();

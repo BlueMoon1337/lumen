@@ -150,6 +150,7 @@ function restore(doc: Doc) {
       live: {
         ...s.live,
         slide: s.live.slide && presentations[s.live.slide.presentationId] ? s.live.slide : null,
+        stageSlide: s.live.stageSlide && presentations[s.live.stageSlide.presentationId] ? s.live.stageSlide : null,
         mediaId: s.live.mediaId && doc.media.some((m) => m.id === s.live.mediaId) ? s.live.mediaId : null,
         messageId: findMessage(doc.messages, s.live.messageId) ? s.live.messageId : null,
         audioId: s.live.audioId && doc.media.some((m) => m.id === s.live.audioId) ? s.live.audioId : null,

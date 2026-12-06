@@ -52,6 +52,11 @@ describe('layers', () => {
     s().clearLayers(['slide']);
     expect(s().live.stageSlide).toBeNull();
     expect(isLayerLive(s().live, 'slide')).toBe(false);
+    // Deleting its presentation takes it off as well.
+    const other = make('[V]\nc');
+    s().showOnStage(other().id, 0);
+    s().deletePresentation(other().id);
+    expect(s().live.stageSlide).toBeNull();
   });
 
   it('has clear groups the operator can replace', () => {

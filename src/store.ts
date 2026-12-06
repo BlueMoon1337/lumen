@@ -1000,10 +1000,14 @@ export const useStore = create<AppState>()(
               })),
               selectedPresentationId: s.selectedPresentationId === id ? null : s.selectedPresentationId,
               selectedPlaylistItemId: s.selectedPresentationId === id ? null : s.selectedPlaylistItemId,
-              live: clearLive(s.live, [
-                ...(s.live.slide?.presentationId === id ? (['slide'] as const) : []),
-                ...(s.live.announcement?.presentationId === id ? (['announcements'] as const) : []),
-              ]),
+              live: {
+                ...clearLive(s.live, [
+                  ...(s.live.slide?.presentationId === id ? (['slide'] as const) : []),
+                  ...(s.live.announcement?.presentationId === id ? (['announcements'] as const) : []),
+                ]),
+                // Its slide on the stage screens only goes as well.
+                ...(s.live.stageSlide?.presentationId === id ? { stageSlide: null } : {}),
+              },
             };
           }),
 
