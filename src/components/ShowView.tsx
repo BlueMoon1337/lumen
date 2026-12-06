@@ -122,7 +122,9 @@ export function useMediaDrop(presentationId: string, slideId: string, axis: 'x' 
       setOver(false);
       const id = e.dataTransfer.getData(DRAG_MEDIA);
       if (id) return set(id);
-      void importMediaFiles(Array.from(e.dataTransfer.files)).then((added) => {
+      // For this slide, not the media bin's open tab (Countdowns, Logo…): only a file's name puts it in one.
+      const tabs = { background: false, countdown: false, outro: false, logo: false };
+      void importMediaFiles(Array.from(e.dataTransfer.files), null, tabs).then((added) => {
         const first = added.find((m) => m.kind !== 'audio');
         if (first) set(first.id);
       });
