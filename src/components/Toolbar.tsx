@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode
 import { foldText } from '../util';
 import { runHistoryCommand, useHistory } from '../history';
 import { editorHistoryState } from '../richText';
-import { setScreensEnabled, syncBrowserWindows, useDisplays } from '../outputs';
+import { reopenOutputs, setScreensEnabled, useDisplays } from '../outputs';
 import { activeOutputs, hostKey } from '../screens';
 import { useStore, type Mode } from '../store';
 import { applyStyles, resolveTheme } from '../theme';
@@ -144,8 +144,8 @@ function ScreenTool({ kind, label, onConfigure }: { kind: ScreenKind; label: str
         title={title}
         onClick={() => {
           if (!hasScreens) return onConfigure();
-          // In a browser, windows the operator closed (or that were blocked) reopen on the next click.
-          if (enabled && !window.lumenDesktop && showing < wanted.length) syncBrowserWindows();
+          // Windows the operator closed (or a browser blocked) reopen on the next click.
+          if (enabled && showing < wanted.length) reopenOutputs();
           else setScreensEnabled(kind, !enabled);
         }}
       >

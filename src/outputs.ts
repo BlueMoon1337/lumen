@@ -393,6 +393,15 @@ function pollBrowserWindows() {
   }
 }
 
+/** Desktop: sends the outputs again, so ones closed by hand open again. */
+let resendOutputs: (() => void) | null = null;
+
+/** Opens again the outputs that should be showing but aren't (closed by hand, or blocked by the browser). */
+export function reopenOutputs() {
+  if (desktop()) resendOutputs?.();
+  else syncBrowserWindows();
+}
+
 /** Turns all audience or all stage screens on or off (the toolbar buttons and the switches in Screen Configuration). */
 export function setScreensEnabled(kind: ScreenKind, enabled: boolean) {
   useStore.getState().setScreensEnabled(kind, enabled);
@@ -434,6 +443,11 @@ export function startScreenManager(): () => void {
       }
     };
     sync();
+    resendOutputs = () => {
+      lastPlan = '';
+      sync();
+    };
+    cleanups.push(() => (resendOutputs = null));
     cleanups.push(useStore.subscribe(sync));
     cleanups.push(useDisplays.subscribe(sync));
     cleanups.push(useWindowedOutputs.subscribe(sync));
