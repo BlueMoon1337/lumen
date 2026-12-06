@@ -108,8 +108,11 @@ function readRoute(): HostRoute {
     const [screenId = null, outputId = null] = v.split(':');
     return { screenId, outputId };
   });
-  if (!entries.length)
-    entries.push({ screenId: q.get('screen'), outputId: q.get('output'), kind: route === 'stage' ? 'stage' : 'audience' });
+  if (!entries.length) {
+    const screenId = q.get('screen');
+    // A named screen that's gone shows nothing, not another screen.
+    entries.push({ screenId, outputId: q.get('output'), kind: screenId ? undefined : route === 'stage' ? 'stage' : 'audience' });
+  }
   return { size: m ? { width: Number(m[1]), height: Number(m[2]) } : undefined, entries };
 }
 
