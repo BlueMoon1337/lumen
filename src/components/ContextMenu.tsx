@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { LABEL_SWATCHES } from '../labels';
+import { isAsking } from './Ask';
 import type { ColorLabel } from '../types';
 import { MenuList, type MenuEntry } from './MenuSelect';
 import { Icon, type IconName } from './ui';
@@ -155,10 +156,12 @@ function useDismiss(open: boolean, inside: string, close: () => void, closeOnBlu
     // A press anywhere else closes it: the pointer press, which comes first and always arrives (an
     // area that starts a selection box on the press can keep the Mac app from sending mousedown).
     const onDown = (e: Event) => {
+      // A question asked from it (Use Global Everywhere…) is answered with it still open.
+      if (e.target instanceof Element && e.target.closest('.ask-backdrop')) return;
       if (!(e.target instanceof Element) || !e.target.closest(inside)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || isAsking()) return;
       // Close this, not a dialog behind it.
       e.stopImmediatePropagation();
       e.preventDefault();
