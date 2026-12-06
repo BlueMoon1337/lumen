@@ -12,7 +12,8 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
-import { colorForGroup } from '../lyrics';
+import { colorForGroup, getSequence } from '../lyrics';
+import { linkedText } from '../textEffects';
 import { canUngroup } from '../slideOps';
 import { centered, centerOn, snapToCenter, SNAP_PX, type Rect } from '../snap';
 import { useMedia } from '../media';
@@ -28,20 +29,30 @@ import {
   type BaseStyle,
   type Mark,
 } from '../richText';
-import { applyStyles, inkFor, resolveTheme, slideTheme, toFrameBackground } from '../theme';
-import type { Category, Group, MediaItem, Presentation, Slide, TextStyle, Theme, ThemeBackground } from '../types';
-import { BackgroundFill, CANVAS_H, CANVAS_W, MediaStill, slideBoxStyle, SlidePreview, SlideText, slideTextStyle } from './Canvas';
+import { inkFor, resolveTheme, slideTheme, toFrameBackground } from '../theme';
+import type { Category, Group, MediaItem, Presentation, Slide, Theme, ThemeBackground } from '../types';
+import {
+  BackgroundFill,
+  CANVAS_H,
+  CANVAS_W,
+  LinkedTimers,
+  MediaStill,
+  slideBoxStyle,
+  SlidePreview,
+  SlideText,
+  slideTextStyle,
+} from './Canvas';
+import { useVideoClock } from './MediaClock';
 import { closePopup, NamePopup, openContextMenu, openPopupBelow } from './ContextMenu';
 import { deleteSlide } from './deleting';
 import { clickSlide, selectForMenu } from './editCommands';
-import { FontSelect } from './FontSelect';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { ColorButton } from './ColorPicker';
 import { DeckEditor } from './DeckEditor';
 import { canvasMenu, groupMenu, slideMenu } from './menus';
 import { addSlideAndEdit, LabelTag, MediaBadge, TransitionBadge, useMediaDrop } from './ShowView';
 import { LibraryOptions } from './Sidebar';
-import { AlignButtons } from './Toolbar';
+import { TextTab } from './TextTab';
 import { TransitionButton } from './TransitionPicker';
 import { Icon, IconButton, Popover, shortcut } from './ui';
 
@@ -757,6 +768,14 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
   };
 
   const fill = slide ? toFrameBackground(slide.background ?? theme.background) : null;
+  // Linked Text: the box shows what it's linked to, ticking with the Timers tab and the live video.
+  const timer = useStore((st) => st.timer);
+  const videoClock = useVideoClock();
+  const linkedWords = (sl: Slide) => {
+    const seq = getSequence(p);
+    const at = seq.findIndex((e) => e.slide.id === sl.id);
+    return linkedText(shown.linkedTo, { title: p.title, group: seq[at]?.group.name ?? '', next: seq[at + 1]?.slide.text ?? '' });
+  };
 
   return (
     <div
@@ -805,7 +824,9 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
               <div className="fill" style={{ background: '#202124' }} />
               {slide.media ? <MediaStill mediaId={slide.media} /> : fill && <BackgroundFill bg={fill} />}
               <div className="fill" style={{ visibility: editing ? 'hidden' : 'visible' }}>
-                <SlideText text={slide.text} caption={slide.caption} theme={shown} />
+                <LinkedTimers.Provider value={{ timer, videoClock }}>
+                  <SlideText text={shown.linked ? linkedWords(slide) : slide.text} caption={slide.caption} theme={shown} />
+                </LinkedTimers.Provider>
               </div>
               {editing && (
                 <TextEditor
@@ -1335,125 +1356,5 @@ export function CenterButtons({ onCenter }: { onCenter: (axis: 'both' | 'x' | 'y
         Vertically
       </button>
     </div>
-  );
-}
-
-function TextTab({ presentation: p, slide }: { presentation: Presentation; slide: Slide }) {
-  const base = useBaseTheme(p);
-  const clipboard = useStore((s) => s.styleClipboard);
-  const s = useStore.getState();
-  const eff = applyStyles(base, p.style, slide.style);
-  const set = (patch: TextStyle) => s.updateSlide(p.id, slide.id, { style: { ...slide.style, ...patch } });
-  const { inset } = eff;
-  const px = {
-    x: Math.round((inset.left / 100) * CANVAS_W),
-    y: Math.round((inset.top / 100) * CANVAS_H),
-    w: Math.round(((100 - inset.left - inset.right) / 100) * CANVAS_W),
-    h: Math.round(((100 - inset.top - inset.bottom) / 100) * CANVAS_H),
-  };
-  const setBox = (next: typeof px) => {
-    const w = Math.max(MIN_SIZE, (next.w / CANVAS_W) * 100);
-    const h = Math.max(MIN_SIZE, (next.h / CANVAS_H) * 100);
-    const left = (next.x / CANVAS_W) * 100;
-    const top = (next.y / CANVAS_H) * 100;
-    set({ inset: { left: round(left), top: round(top), right: round(100 - left - w), bottom: round(100 - top - h) } });
-  };
-  const num = (key: keyof typeof px, label: string) => (
-    <label className="num-field">
-      <input type="number" value={px[key]} onChange={(e) => setBox({ ...px, [key]: Number(e.target.value) || 0 })} />
-      <span>{label}</span>
-    </label>
-  );
-
-  return (
-    <>
-      <section className="insp-section">
-        <div className="insp-heading">Font</div>
-        <FontSelect className="insp-wide" value={eff.fontFamily} onChange={(fontFamily) => set({ fontFamily })} />
-        <Field label="Max size">
-          <input type="number" min={12} max={300} value={eff.fontSize} onChange={(e) => set({ fontSize: Number(e.target.value) || 12 })} />
-        </Field>
-        <Field label="Weight">
-          <select value={eff.fontWeight} onChange={(e) => set({ fontWeight: Number(e.target.value) })}>
-            {[300, 400, 500, 600, 700, 800, 900].map((w) => (
-              <option key={w} value={w}>
-                {w}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Color">
-          <input type="color" value={eff.color} onChange={(e) => set({ color: e.target.value })} />
-        </Field>
-        <div className="insp-tools">
-          <div className="seg">
-            <button className={eff.italic ? 'on' : ''} onClick={() => set({ italic: !eff.italic })} title="Italic">
-              <i>I</i>
-            </button>
-            <button className={eff.uppercase ? 'on' : ''} onClick={() => set({ uppercase: !eff.uppercase })} title="All caps">
-              AA
-            </button>
-          </div>
-          <AlignButtons theme={eff} onChange={set} />
-        </div>
-      </section>
-      <section className="insp-section">
-        <div className="insp-heading">Position</div>
-        <div className="num-grid">
-          {num('x', 'X')}
-          {num('y', 'Y')}
-          {num('w', 'Width')}
-          {num('h', 'Height')}
-        </div>
-        <CenterButtons onCenter={(axis) => set({ inset: centerInset(inset, axis) })} />
-        <p className="small-print muted">
-          Drag the text box on the canvas (it snaps to the middle; hold ⌘ or Ctrl to move it freely), or nudge it with the arrow keys (Shift
-          for 10px).
-        </p>
-      </section>
-      <section className="insp-section">
-        <div className="insp-heading">Text Style</div>
-        <div className="button-row">
-          <button
-            className="btn"
-            onClick={() => s.copyTextStyle(p.id, slide.id)}
-            title={`Copy this slide's text style (${shortcut('C', true)})`}
-          >
-            Copy Style
-          </button>
-          <button
-            className="btn"
-            disabled={!clipboard}
-            onClick={() => s.pasteTextStyle(p.id, { slideId: slide.id })}
-            title={`Paste the copied text style onto this slide (${shortcut('V', true)})`}
-          >
-            Paste Style
-          </button>
-        </div>
-        <p className="small-print muted">
-          {clipboard ? (
-            <>
-              Copied: {clipboard.fontFamily?.split(',')[0].replace(/["']/g, '')} · {clipboard.fontSize}px ·{' '}
-              <span className="color-chip" style={{ background: clipboard.color }} /> {clipboard.color}. Right-click a slide or group to
-              paste it there or on every slide.
-            </>
-          ) : (
-            'Copies the font, size, color and alignment, to paste onto other slides, groups or presentations.'
-          )}
-        </p>
-      </section>
-      <div className="button-row">
-        <button
-          className="btn"
-          onClick={() => s.applyStyleToAll(p.id, slide.id)}
-          title="Give every slide in the presentation this slide's Text Style"
-        >
-          Apply to All Slides
-        </button>
-        <button className="btn" onClick={() => s.resetSlideStyle(p.id, slide.id, base)} title="Put this slide back to the theme's look">
-          Reset to Theme
-        </button>
-      </div>
-    </>
   );
 }

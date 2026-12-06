@@ -10,6 +10,7 @@ import type { AppState } from './store';
 import { resolveTheme, slideTheme } from './theme';
 import { bolder, parseRich, type Run } from './richText';
 import type { Slide, Theme, ThemeBackground } from './types';
+import { capitalizationOf, caseRuns, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shadowOf, shapeText } from './textEffects';
 
 export type ImageFormat = 'jpeg' | 'png';
 
@@ -27,7 +28,9 @@ export const IMAGE_SIZES = [
 
 type Ctx = CanvasRenderingContext2D;
 
-const fontOf = (t: Theme, size: number, weight = t.fontWeight) => `${t.italic ? 'italic ' : ''}${weight} ${size}px ${t.fontFamily}`;
+const smallCaps = (t: Theme) => (capitalizationOf(t) === 'smallCaps' ? 'small-caps ' : '');
+const fontOf = (t: Theme, size: number, weight = t.fontWeight) =>
+  `${t.italic ? 'italic ' : ''}${smallCaps(t)}${weight} ${size}px ${t.fontFamily}`;
 
 /** Splits text into the lines CSS would show: at line breaks, and between words where a line gets too wide. */
 export function wrapLines(text: string, maxWidth: number, measure: (s: string) => number): string[] {
@@ -50,6 +53,8 @@ export function wrapLines(text: string, maxWidth: number, measure: (s: string) =
 
 interface Block {
   lines: Run[][];
+  /** Whether each line ends its paragraph (a justified paragraph's last line isn't spread out). */
+  ends: boolean[];
   size: number;
   weight: number;
   alpha: number;
@@ -58,13 +63,13 @@ interface Block {
 
 /** A run's font: the theme's, made bold or italic as the run is. */
 const runFont = (t: Theme, size: number, weight: number, r: Pick<Run, 'b' | 'i'>) =>
-  `${t.italic || r.i ? 'italic ' : ''}${r.b ? bolder(weight) : weight} ${size}px ${t.fontFamily}`;
+  `${t.italic || r.i ? 'italic ' : ''}${smallCaps(t)}${r.b ? bolder(weight) : weight} ${size}px ${t.fontFamily}`;
 
 /**
  * Splits formatted text into the lines CSS would show, as wrapLines does, keeping each word's
  * formatting: a line is a list of runs.
  */
-export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => number): Run[][] {
+export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => number, ends?: boolean[]): Run[][] {
   const width = (line: Run[]) => line.reduce((sum, r) => sum + measure(r), 0);
   const trimEnd = (line: Run[]) => {
     const out = [...line];
@@ -96,6 +101,10 @@ export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => num
       } else line.push(part);
     }
     lines.push(trimEnd(line));
+    if (ends) {
+      while (ends.length < lines.length - 1) ends.push(false);
+      ends.push(true);
+    }
   }
   return lines;
 }
@@ -107,14 +116,14 @@ function layout(ctx: Ctx, t: Theme, text: string, caption: string | undefined, s
     ctx.font = runFont(t, px, weight, r);
     return ctx.measureText(r.text).width;
   };
-  const add = (runs: Run[], px: number, weight: number, uppercase: boolean, alpha: number, gapBefore: number) => {
-    const shown = uppercase ? runs.map((r) => ({ ...r, text: r.text.toUpperCase() })) : runs;
-    blocks.push({ lines: wrapRuns(shown, w, measure(px, weight)), size: px, weight, alpha, gapBefore });
+  const add = (runs: Run[], px: number, weight: number, alpha: number, gapBefore: number) => {
+    const ends: boolean[] = [];
+    blocks.push({ lines: wrapRuns(runs, w, measure(px, weight), ends), ends, size: px, weight, alpha, gapBefore });
   };
-  add(parseRich(text), size, t.fontWeight, t.uppercase, 1, 0);
+  add(caseRuns(parseRich(text), capitalizationOf(t)), size, t.fontWeight, 1, 0);
   if (caption) {
     const px = size * t.captionScale;
-    add([{ text: caption, b: false, i: false, u: false }], px, 400, false, 0.85, px * 0.5);
+    add([{ text: caption, b: false, i: false, u: false }], px, 400, 0.85, px * 0.5);
   }
   let height = 0;
   let widest = 0;
@@ -127,11 +136,18 @@ function layout(ctx: Ctx, t: Theme, text: string, caption: string | undefined, s
         line.reduce((sum, r) => sum + m(r), 0),
       );
   }
-  return { blocks, height, fits: height <= h + 1 && widest <= w + 1 };
+  return { blocks, height, widest, fits: height <= h + 1 && widest <= w + 1 };
 }
 
-/** Draws text in a theme's box, shrinking it from the theme's size until it fits, as the screens do. */
-function drawText(ctx: Ctx, t: Theme, text: string, caption?: string) {
+/** Largest font size scaling text up (or up or down) gives, as on the screens. */
+const MAX_FIT = 1000;
+
+/**
+ * Draws text in a theme's box as the screens do: at its size, or scaled to fit (Scaling), or, given
+ * how long it has been up (`scrolledMs`), scrolling by (Scrolling).
+ */
+function drawText(ctx: Ctx, t: Theme, words: string, caption?: string, scrolledMs?: number) {
+  const text = shapeText(words, t);
   const pad = t.boxColor ? { x: 48, y: 24 } : { x: 0, y: 0 };
   const box = {
     x: (t.inset.left / 100) * CANVAS_W,
@@ -143,24 +159,55 @@ function drawText(ctx: Ctx, t: Theme, text: string, caption?: string) {
     ctx.fillStyle = t.boxColor;
     ctx.fillRect(box.x, box.y, box.w, box.h);
   }
+  ctx.save();
+  ctx.letterSpacing = `${t.letterSpacing ?? 0}px`;
   const inner = { x: box.x + pad.x, y: box.y + pad.y, w: box.w - pad.x * 2, h: box.h - pad.y * 2 };
-  let fitted = layout(ctx, t, text, caption, t.fontSize, inner.w, inner.h);
-  if (!fitted.fits) {
-    let lo = 8;
-    let hi = t.fontSize;
+  const scroll = !!t.scrolling && scrolledMs !== undefined;
+  const direction = t.scrollDirection ?? 'left';
+  const across = direction === 'left' || direction === 'right';
+  // Scrolling across, each line stays whole.
+  const wrapAt = scroll && across ? Infinity : inner.w;
+  const at = (px: number) => layout(ctx, t, text, caption, px, wrapAt, inner.h);
+  const largest = (lo: number, hi: number) => {
     while (hi - lo > 1) {
       const mid = Math.floor((lo + hi) / 2);
-      if (layout(ctx, t, text, caption, mid, inner.w, inner.h).fits) lo = mid;
+      if (at(mid).fits) lo = mid;
       else hi = mid;
     }
-    fitted = layout(ctx, t, text, caption, lo, inner.w, inner.h);
+    return lo;
+  };
+  const scaling = scroll ? 'none' : (t.scaling ?? 'down');
+  let fitted = at(t.fontSize);
+  if (scaling !== 'none') {
+    if (!fitted.fits && scaling !== 'up') fitted = at(largest(8, t.fontSize));
+    else if (fitted.fits && scaling !== 'down') fitted = at(largest(t.fontSize, MAX_FIT));
   }
 
-  ctx.save();
   ctx.beginPath();
   ctx.rect(box.x, box.y, box.w, box.h);
   ctx.clip();
-  let y = inner.y + { top: 0, middle: (inner.h - fitted.height) / 2, bottom: inner.h - fitted.height }[t.verticalAlign];
+  // Where the words are: in the box as aligned, or, scrolling, as far along as they've gone.
+  let dx = 0;
+  let top = inner.y + { top: 0, middle: (inner.h - fitted.height) / 2, bottom: inner.h - fitted.height }[t.verticalAlign];
+  let width = inner.w;
+  if (scroll) {
+    const room = across ? inner.w : inner.h;
+    const length = across ? fitted.widest : fitted.height;
+    const travel = room + length;
+    const pxPerMs = scrollPxPerSecond(t) / 1000;
+    let gone = scrolledMs * pxPerMs;
+    gone = t.scrollRepeat === false ? Math.min(gone, travel) : gone % travel;
+    const forward = direction === 'left' || direction === 'up';
+    const offset = forward ? room - gone : -length + gone;
+    if (across) {
+      dx = offset;
+      width = fitted.widest;
+    } else top = inner.y + offset;
+  }
+  let y = top;
+  const scale = ctx.getTransform().a || 1;
+  const shadow = shadowOf(t);
+  const lines = linesFill(t);
   // Each line is placed by its width, and its runs drawn one after another from its left end.
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -172,18 +219,21 @@ function drawText(ctx: Ctx, t: Theme, text: string, caption?: string) {
     const m = ctx.measureText('Hg');
     const ascent = m.fontBoundingBoxAscent ?? b.size * 0.8;
     const descent = m.fontBoundingBoxDescent ?? b.size * 0.2;
-    const shadow = () => {
-      if (!t.shadow) return;
-      ctx.shadowColor = 'rgba(0,0,0,0.75)';
-      ctx.shadowOffsetY = b.size * 0.04;
-      ctx.shadowBlur = b.size * 0.12;
+    // Canvas shadows are measured in the canvas's own pixels, not the scaled 1920 × 1080 ones.
+    const withShadow = () => {
+      if (!shadow) return;
+      ctx.shadowColor = shadow.color;
+      ctx.shadowOffsetX = shadow.x * scale;
+      ctx.shadowOffsetY = shadow.y * scale;
+      ctx.shadowBlur = shadow.blur * scale;
     };
     const noShadow = () => {
       ctx.shadowColor = 'transparent';
       ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
     };
-    for (const line of b.lines) {
+    b.lines.forEach((line, li) => {
       // CSS centres the glyphs in each line box.
       const baseline = y + (lineH - ascent - descent) / 2 + ascent;
       const widths = line.map((r) => {
@@ -191,28 +241,48 @@ function drawText(ctx: Ctx, t: Theme, text: string, caption?: string) {
         return ctx.measureText(r.text).width;
       });
       const total = widths.reduce((sum, w) => sum + w, 0);
-      let x = { left: inner.x, center: inner.x + (inner.w - total) / 2, right: inner.x + inner.w - total }[t.textAlign];
+      const left = inner.x + dx;
+      // Justified: the room left over goes between the words, except on a paragraph's last line.
+      const gaps = line.filter((r) => !r.text.trim()).length;
+      const spread = t.textAlign === 'justify' && !b.ends[li] && gaps > 0 && !scroll ? (width - total) / gaps : 0;
+      let x = {
+        left,
+        justify: left,
+        center: left + (width - total) / 2,
+        right: left + width - total,
+      }[t.textAlign];
+      if (lines && b.alpha === 1 && total > 0) {
+        const padX = b.size * LINES_PADDING_EM;
+        ctx.fillStyle = lines;
+        ctx.fillRect(x - padX, baseline - ascent, total + spread * gaps + padX * 2, ascent + descent);
+      }
       line.forEach((r, k) => {
         ctx.font = runFont(t, b.size, b.weight, r);
-        // An underline sits under the letters, about where CSS draws it.
-        const underline = () => r.u && ctx.fillRect(x, baseline + b.size * 0.1, widths[k], Math.max(1, b.size * 0.06));
+        // A justified line's spaces take their share of the room left over (and their underline with them).
+        const w = widths[k] + (r.text.trim() ? 0 : spread);
+        // Underlined and struck through words, about where CSS draws the lines.
+        const decorate = () => {
+          const thick = Math.max(1, b.size * 0.06);
+          if (r.u || t.underline) ctx.fillRect(x, baseline + b.size * 0.1, w, thick);
+          if (t.strike) ctx.fillRect(x, baseline - b.size * 0.3, w, thick);
+        };
         // The outline goes under the fill (paint-order: stroke fill), so half of it shows.
         if (t.outline) {
-          shadow();
+          withShadow();
           ctx.lineJoin = 'round';
           ctx.lineWidth = t.outline;
           ctx.strokeStyle = t.outlineColor;
           ctx.strokeText(r.text, x, baseline);
           noShadow();
-        } else shadow();
+        } else withShadow();
         ctx.fillStyle = t.color;
         ctx.fillText(r.text, x, baseline);
-        underline();
+        decorate();
         noShadow();
-        x += widths[k];
+        x += w;
       });
       y += lineH;
-    }
+    });
   }
   ctx.restore();
 }
@@ -314,11 +384,11 @@ export async function drawSlide(
 }
 
 /** A slide's words and caption, in their boxes, on a 1920 × 1080 canvas. */
-export function drawWords(ctx: Ctx, theme: Theme, text: string, caption?: string) {
+export function drawWords(ctx: Ctx, theme: Theme, text: string, caption?: string, scrolledMs?: number) {
   if (theme.captionBox) {
-    drawText(ctx, theme, text);
+    drawText(ctx, theme, text, undefined, scrolledMs);
     if (caption) drawText(ctx, captionBoxTheme(theme, theme.captionBox), caption);
-  } else drawText(ctx, theme, text, caption);
+  } else drawText(ctx, theme, text, caption, scrolledMs);
 }
 
 /** Images of a presentation's slides, in the order they're shown, named "Title 01.jpg" and so on. */

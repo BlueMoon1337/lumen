@@ -4,6 +4,7 @@ import { setScreensEnabled, syncBrowserWindows, useDisplays } from '../outputs';
 import { activeOutputs, hostKey } from '../screens';
 import { useStore, type Mode } from '../store';
 import { applyStyles, resolveTheme } from '../theme';
+import { capitalizationOf } from '../textEffects';
 import type { ScreenKind, TextStyle, Theme } from '../types';
 import { SlidePreview } from './Canvas';
 import { openContextMenu } from './ContextMenu';
@@ -326,7 +327,14 @@ function TextPopover() {
           <button className={eff.italic ? 'on' : ''} onClick={() => set({ italic: !eff.italic })} title="Italic">
             <i>I</i>
           </button>
-          <button className={eff.uppercase ? 'on' : ''} onClick={() => set({ uppercase: !eff.uppercase })} title="All caps">
+          <button
+            className={capitalizationOf(eff) === 'upper' ? 'on' : ''}
+            onClick={() => {
+              const upper = capitalizationOf(eff) !== 'upper';
+              set({ uppercase: upper, capitalization: upper ? 'upper' : 'none' });
+            }}
+            title="All caps"
+          >
             AA
           </button>
         </div>

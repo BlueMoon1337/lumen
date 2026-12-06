@@ -7384,3 +7384,265 @@ h3.looks-name {
   gap: 12px;
   padding: 4px 0;
 }
+
+/* ---- Edit ▸ Text (src/components/TextTab.tsx) ---- */
+
+.text-tab .insp-row {
+  grid-template-columns: 112px minmax(0, 1fr);
+}
+
+.text-tab .insp-control > .menu-select {
+  flex: 1;
+}
+
+.tt-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tt-between {
+  justify-content: space-between;
+  font-size: 14px;
+}
+
+.tt-grow {
+  flex: 1;
+}
+
+.tt-font {
+  font-size: 13px;
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+.stepper input {
+  width: 64px;
+  text-align: right;
+}
+
+.stepper-arrows {
+  display: flex;
+  flex-direction: column;
+}
+
+.stepper-arrows button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 13px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.stepper-arrows button:hover {
+  color: var(--text);
+}
+
+.tt-format button {
+  min-width: 34px;
+  height: 28px;
+  font-size: 15px;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.tt-gear {
+  position: relative;
+  margin-left: auto;
+}
+
+.tt-gear-button {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #3f3f3f;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.tt-gear-button.on,
+.tt-gear-button:hover {
+  background: #4a4a4a;
+}
+
+.tt-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 280px;
+  padding: 12px;
+  border: 1px solid #1a1a1a;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+
+.tt-popover .insp-row {
+  grid-template-columns: 130px minmax(0, 1fr);
+}
+
+.tt-color {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-well.tt-swatch {
+  width: 64px;
+  height: 22px;
+  border-radius: 5px;
+}
+
+.tt-wheel {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+  cursor: pointer;
+}
+
+.tt-wheel:hover {
+  border-color: #fff;
+}
+
+.tt-seg {
+  display: flex;
+  width: 100%;
+}
+
+.tt-seg button {
+  flex: 1;
+  height: 30px;
+}
+
+.tt-seg-gap {
+  width: 10px;
+  flex: none;
+  background: var(--panel);
+}
+
+.tt-seg-gap + button {
+  border-left: 0;
+}
+
+.tt-check-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.tt-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.tt-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--pink);
+}
+
+.tt-aside {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tt-captioned {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.tt-shadow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tt-shadow .stepper input {
+  width: 52px;
+}
+
+.angle-dial {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  flex: none;
+  border-radius: 50%;
+  background: #3f3f3f;
+  border: 1px solid #1a1a1a;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.angle-dot {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  margin: -2.5px 0 0 -2.5px;
+  border-radius: 50%;
+  background: var(--text);
+  pointer-events: none;
+}
+
+/* ---- Text on the screens: Lines Only and Scrolling (src/components/Canvas.tsx) ---- */
+
+.slide-lines {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+@keyframes lumen-scroll-x {
+  from {
+    transform: translateX(var(--scroll-from));
+  }
+  to {
+    transform: translateX(var(--scroll-to));
+  }
+}
+
+@keyframes lumen-scroll-y {
+  from {
+    transform: translateY(var(--scroll-from));
+  }
+  to {
+    transform: translateY(var(--scroll-to));
+  }
+}

@@ -5,6 +5,7 @@ import { SlidePreview } from './Canvas';
 import { deleteTheme } from './deleting';
 import { FontSelect } from './FontSelect';
 import { Dialog, NumberField } from './ui';
+import { capitalizationOf } from '../textEffects';
 
 const SAMPLE = 'Amazing grace, how sweet the sound\nThat saved a wretch like me';
 const VERSE = 'For God so loved the world, that he gave his only begotten Son';
@@ -100,7 +101,12 @@ export function ThemeEditorDialog() {
             <Row label="Style">
               <span className="checks">
                 <label>
-                  <input type="checkbox" checked={t.uppercase} onChange={(e) => set({ uppercase: e.target.checked })} /> Caps
+                  <input
+                    type="checkbox"
+                    checked={capitalizationOf(t) === 'upper'}
+                    onChange={(e) => set({ uppercase: e.target.checked, capitalization: e.target.checked ? 'upper' : 'none' })}
+                  />{' '}
+                  Caps
                 </label>
                 <label>
                   <input type="checkbox" checked={t.italic} onChange={(e) => set({ italic: e.target.checked })} /> Italic

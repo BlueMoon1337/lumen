@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { buildFrame } from './frame';
+import { textStyleOf } from './slideOps';
+import { useStore } from './store';
+import { capitalizationOf, caseRuns, linkedText, listMarker, shadowOf, shapeText, textShadowCss, ticks, withOpacity } from './textEffects';
+import { defaultThemes } from './seed';
+
+const run = (text: string) => ({ text, b: false, i: false, u: false });
+
+describe('Text tab settings', () => {
+  it('cases words as Capitalization says, across runs', () => {
+    expect(caseRuns([run('amazing gr'), run('ace (how) sweet')], 'title').map((r) => r.text)).toEqual(['Amazing Gr', 'ace (How) Sweet']);
+    expect(caseRuns([run('Grace')], 'upper')[0].text).toBe('GRACE');
+    expect(caseRuns([run('Grace')], 'lower')[0].text).toBe('grace');
+    expect(caseRuns([run('Grace')], 'smallCaps')[0].text).toBe('Grace');
+    // Themes from before Capitalization keep their All Caps.
+    expect(capitalizationOf({ uppercase: true })).toBe('upper');
+    expect(capitalizationOf({ uppercase: true, capitalization: 'title' })).toBe('title');
+  });
+
+  it('takes line returns out, or replaces them, and makes lists', () => {
+    const text = 'Amazing grace\n  how <b>sweet</b>\n\nthe sound';
+    expect(shapeText(text, {})).toBe(text);
+    expect(shapeText(text, { lineTransform: 'remove' })).toBe('Amazing grace how <b>sweet</b> the sound');
+    expect(shapeText(text, { lineTransform: 'replace', lineDelimiter: ' / ' })).toBe('Amazing grace / how <b>sweet</b> / the sound');
+    expect(shapeText('a\n\nb\nc', { list: true, listStyle: 'number' })).toBe('1. a\n\n2. b\n3. c');
+    expect(shapeText('a\nb', { list: true })).toBe('• a\n• b');
+    expect([1, 4, 9, 14].map((n) => listMarker('roman', n))).toEqual(['I.', 'IV.', 'IX.', 'XIV.']);
+    expect([1, 26, 27].map((n) => listMarker('upperLetter', n))).toEqual(['A.', 'Z.', 'AA.']);
+  });
+
+  it('casts the shadow at its angle, offset, blur and opacity', () => {
+    expect(shadowOf({ shadow: false })).toBeNull();
+    // 315°: down and to the right.
+    expect(
+      shadowOf({ shadow: true, shadowAngle: 315, shadowOffset: 10, shadowBlur: 20, shadowColor: '#ff0000', shadowOpacity: 0.5 }),
+    ).toEqual({
+      x: 7.07,
+      y: 7.07,
+      blur: 20,
+      color: 'rgba(255, 0, 0, 0.5)',
+    });
+    // Unset: straight down, as Lumen's shadow always was.
+    expect(textShadowCss({ shadow: true })).toBe('0px 4px 12px rgba(0, 0, 0, 0.75)');
+    expect(withOpacity('#abc', 1)).toBe('rgba(170, 187, 204, 1)');
+  });
+
+  it('copies the new settings with Copy Style, as they look', () => {
+    const style = textStyleOf({ ...defaultThemes[0], uppercase: true, shadowAngle: 315, linked: true, linkedTo: 'clock' });
+    expect(style).toMatchObject({ capitalization: 'upper', shadowAngle: 315, shadowOffset: 4, scaling: 'down', list: false });
+    // Linked Text is what the box shows, not how it looks.
+    expect(style).not.toHaveProperty('linked');
+  });
+
+  it('shows what a linked text box is linked to on the screens', () => {
+    expect(linkedText('clock', { title: 'T', group: 'G', next: 'N' })).toBe('{clock}');
+    expect(linkedText('group', { title: 'T', group: 'Chorus', next: 'N' })).toBe('Chorus');
+    expect(ticks({ linked: true }, '{countdown}')).toBe(true);
+    // A slide's own words that look like a token don't tick unless the box is linked.
+    expect(ticks({}, '{clock}')).toBe(false);
+
+    const s = useStore.getState();
+    const p = Object.values(s.presentations).find((x) => x.title === 'Amazing Grace')!;
+    const [first, second] = p.groups[0].slides;
+    s.updateSlide(p.id, first.id, { style: { linked: true, linkedTo: 'next' } });
+    s.goLive(p.id, 0);
+    expect(buildFrame(useStore.getState()).slide?.text).toBe(second.text);
+    s.updateSlide(p.id, first.id, { style: { linked: true, linkedTo: 'title' } });
+    expect(buildFrame(useStore.getState()).slide?.text).toBe('Amazing Grace');
+    s.updateSlide(p.id, first.id, { style: undefined });
+    expect(buildFrame(useStore.getState()).slide?.text).toBe(first.text);
+    s.clearAll();
+  });
+});

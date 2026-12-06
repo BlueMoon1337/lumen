@@ -17,6 +17,7 @@ import { MASKS } from './looks';
 import { getMediaBlob, loadMedia } from './media';
 import { notify } from './notices';
 import { drawWords, loadFonts, wrapLines } from './slideImages';
+import { ticks } from './textEffects';
 import { useStore } from './store';
 import { toFrameBackground } from './theme';
 import type {
@@ -312,8 +313,20 @@ export class ScreenRenderer {
     };
   }
 
+  /** When each scrolling text box came up, by layer key, so its words go on from where they were. */
+  private scrollStarts = new Map<string, number>();
+
   /** Words drawn once into a picture of their own, since fitting them takes a while. */
-  private text(key: string, theme: Theme, text: string, caption?: string): Shown {
+  private text(key: string, theme: Theme, words: string, caption: string | undefined, frame: OutputFrame): Shown {
+    // A linked clock or countdown, as it reads now.
+    const text = ticks(theme, words) ? resolveTokens(words, frame.timer, Date.now(), frame.videoClock) : words;
+    if (theme.scrolling) {
+      // Scrolling words move every frame: drawn afresh each time.
+      if (!this.scrollStarts.has(key)) this.scrollStarts.set(key, performance.now());
+      if (this.scrollStarts.size > 12) this.scrollStarts.delete(this.scrollStarts.keys().next().value!);
+      const start = this.scrollStarts.get(key)!;
+      return { key, draw: (ctx) => drawWords(ctx, theme, text, caption, performance.now() - start) };
+    }
     const id = JSON.stringify([text, caption, theme]);
     return {
       key,
@@ -364,7 +377,7 @@ export class ScreenRenderer {
         ? (() => {
             const words = slide.picture
               ? this.picture(slide.picture)
-              : this.text(slide.key, lookTheme ?? slide.theme, slide.text, slide.caption);
+              : this.text(slide.key, lookTheme ?? slide.theme, slide.text, slide.caption, frame);
             return {
               key: slide.key,
               draw: (c: Ctx) => {
@@ -382,7 +395,7 @@ export class ScreenRenderer {
       a
         ? (() => {
             const bg = a.background ? this.fill(a.background) : null;
-            const words = a.picture ? this.picture(a.picture) : this.text(`a:${a.key}`, a.theme, a.text, a.caption);
+            const words = a.picture ? this.picture(a.picture) : this.text(`a:${a.key}`, a.theme, a.text, a.caption, frame);
             return {
               key: a.key,
               draw: (c: Ctx) => {

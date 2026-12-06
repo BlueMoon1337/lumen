@@ -8,6 +8,7 @@ import { screenLook } from './looks';
 import { countdownFade, findMessage } from './countdowns';
 import { slideWords } from './slideshows';
 import { layoutFor } from './stageLayouts';
+import { linkedText } from './textEffects';
 import type { FrameBackground, OutputFrame, Presentation, SequenceEntry, SlidePicture } from './types';
 
 const label = (p: Presentation, groupName: string) => `${p.title} · ${groupName}`;
@@ -54,7 +55,10 @@ export function buildFrame(s: AppState): OutputFrame {
           // Every Bible passage goes live as the same presentation: its copy's time tells them apart,
           // so a new passage comes in with its transition even at the same verse number.
           key: p.id === BIBLE_LIVE_ID ? `${p.id}:${p.updatedAt}:${ref.index}` : `${p.id}:${ref.index}`,
-          text: entry.slide.text,
+          // Linked Text: the box shows the clock, a countdown, the title… instead of its words.
+          text: theme.linked
+            ? linkedText(theme.linkedTo, { title: p.title, group: entry.group.name, next: next?.entry.slide.text ?? '' })
+            : entry.slide.text,
           caption: entry.slide.caption,
           footer: showCredit ? copyrightLine(p, s.settings) : undefined,
           theme,
@@ -98,7 +102,13 @@ export function buildFrame(s: AppState): OutputFrame {
     ap && aEntry && aTheme && aRef
       ? {
           key: `${ap.id}:${aRef.index}`,
-          text: aEntry.slide.text,
+          text: aTheme.linked
+            ? linkedText(aTheme.linkedTo, {
+                title: ap.title,
+                group: aEntry.group.name,
+                next: getSequence(ap)[aRef.index + 1]?.slide.text ?? '',
+              })
+            : aEntry.slide.text,
           caption: aEntry.slide.caption,
           theme: aTheme,
           background: withLoop(toFrameBackground(aEntry.slide.background ?? aTheme.background)),

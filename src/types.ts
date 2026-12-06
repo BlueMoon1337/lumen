@@ -1,5 +1,58 @@
+/** Capitalization (Text tab): how the words' letters are cased on screen. */
+export type Capitalization = 'none' | 'upper' | 'smallCaps' | 'title' | 'lower';
+/**
+ * Scaling (Text tab): the font size is the size to show, or the largest (down), the smallest (up),
+ * or a starting point (fit) for a size that fills the box.
+ */
+export type TextScaling = 'none' | 'down' | 'up' | 'fit';
+/** Line Transform (Text tab): the line returns as written, taken out, or replaced by a delimiter. */
+export type LineTransform = 'none' | 'remove' | 'replace';
+/** List (Text tab): what goes before each line. */
+export type ListStyle = 'bullet' | 'dash' | 'arrow' | 'square' | 'number' | 'letter' | 'upperLetter' | 'roman';
+/** Linked Text (Text tab): what the text box shows instead of its own words. */
+export type LinkedSource = 'clock' | 'countdown' | 'video' | 'title' | 'group' | 'next';
+export type ScrollDirection = 'left' | 'right' | 'up' | 'down';
+
+/** The Text tab's settings beyond the font (all optional: older themes and slides don't have them). */
+export interface TextEffects {
+  underline?: boolean;
+  strike?: boolean;
+  capitalization?: Capitalization;
+  /** Extra space between letters, in px on the 1920 × 1080 canvas. */
+  letterSpacing?: number;
+  /** Unset: down, as Lumen always did. */
+  scaling?: TextScaling;
+  lineTransform?: LineTransform;
+  /** What Replace puts where each line return was. */
+  lineDelimiter?: string;
+  shadowColor?: string;
+  /** 0 to 1. */
+  shadowOpacity?: number;
+  /** Degrees, counterclockwise from pointing right (315: down and to the right). */
+  shadowAngle?: number;
+  /** px */
+  shadowOffset?: number;
+  /** px */
+  shadowBlur?: number;
+  /** Lines Only: a fill behind each line of text. */
+  linesOnly?: boolean;
+  linesColor?: string;
+  /** 0 to 1. */
+  linesOpacity?: number;
+  scrolling?: boolean;
+  scrollDirection?: ScrollDirection;
+  /** 1 (slow) to 10 (fast). */
+  scrollSpeed?: number;
+  /** Unset or true: it scrolls by again and again; false: once. */
+  scrollRepeat?: boolean;
+  list?: boolean;
+  listStyle?: ListStyle;
+  linked?: boolean;
+  linkedTo?: LinkedSource;
+}
+
 /** Text formatting that overrides the theme, for one slide or a whole presentation. */
-export interface TextStyle {
+export interface TextStyle extends TextEffects {
   fontFamily?: string;
   fontSize?: number;
   fontWeight?: number;
@@ -9,6 +62,10 @@ export interface TextStyle {
   textAlign?: Theme['textAlign'];
   verticalAlign?: Theme['verticalAlign'];
   inset?: Theme['inset'];
+  lineHeight?: number;
+  shadow?: boolean;
+  outline?: number;
+  outlineColor?: string;
 }
 
 export interface Slide {
@@ -172,7 +229,7 @@ export interface ThemeBackground {
   mediaId?: string;
 }
 
-export interface Theme {
+export interface Theme extends TextEffects {
   id: string;
   name: string;
   fontFamily: string;
@@ -181,7 +238,7 @@ export interface Theme {
   fontWeight: number;
   italic: boolean;
   color: string;
-  textAlign: 'left' | 'center' | 'right';
+  textAlign: 'left' | 'center' | 'right' | 'justify';
   verticalAlign: 'top' | 'middle' | 'bottom';
   uppercase: boolean;
   lineHeight: number;

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { shownTimer, useNow } from '../clock';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { shownTimer, shownVideoClock, useNow } from '../clock';
 import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
 import { liveVideoElement } from '../liveVideo';
@@ -10,6 +10,7 @@ import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
 import { maskClip } from '../looks';
 import type { FrameBackground, OutputFrame, ScreenLook, SlideTransition, Theme, ThemeBackground, ThemeTextBox } from '../types';
 import { formatClock, formatDuration } from '../util';
+import { capitalizationOf, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shapeText, textShadowCss, ticks } from '../textEffects';
 
 export const CANVAS_W = 1920;
 export const CANVAS_H = 1080;
@@ -60,14 +61,26 @@ function fitKey(text: string, caption: string | undefined, t: Theme) {
     t.fontSize,
     t.fontWeight,
     t.italic,
-    t.uppercase,
+    capitalizationOf(t),
     t.lineHeight,
     t.outline,
     t.inset,
     !!t.boxColor,
     t.captionScale,
+    t.letterSpacing,
+    t.scaling,
+    t.linesOnly,
   ]);
 }
+
+/** Largest font size the box takes when scaling text up (or up or down) to fit. */
+const MAX_FIT = 1000;
+
+/** Output screens scroll Scrolling text; thumbnails and the editor show it still. */
+export const ScrollingText = createContext(false);
+
+/** The timers a linked text box's clock and countdowns show (Linked Text). */
+export const LinkedTimers = createContext<Pick<OutputFrame, 'timer' | 'videoClock'> | null>(null);
 
 export function slideBoxStyle(theme: Theme): CSSProperties {
   const { inset } = theme;
@@ -90,12 +103,17 @@ export function slideTextStyle(theme: Theme, size: number): CSSProperties {
     fontStyle: theme.italic ? 'italic' : 'normal',
     color: theme.color,
     textAlign: theme.textAlign,
-    textTransform: theme.uppercase ? 'uppercase' : 'none',
+    textTransform: TEXT_TRANSFORMS[capitalizationOf(theme)],
+    fontVariantCaps: capitalizationOf(theme) === 'smallCaps' ? 'small-caps' : undefined,
+    letterSpacing: theme.letterSpacing ? `${theme.letterSpacing}px` : undefined,
+    textDecorationLine: [theme.underline && 'underline', theme.strike && 'line-through'].filter(Boolean).join(' ') || undefined,
     lineHeight: theme.lineHeight,
-    textShadow: theme.shadow ? '0 0.04em 0.12em rgba(0,0,0,0.75)' : 'none',
+    textShadow: textShadowCss(theme),
     WebkitTextStroke: theme.outline ? `${theme.outline}px ${theme.outlineColor}` : undefined,
   };
 }
+
+const TEXT_TRANSFORMS = { none: 'none', upper: 'uppercase', smallCaps: 'none', title: 'capitalize', lower: 'lowercase' } as const;
 
 /** The theme a caption box draws with: the box's own position and type, the rest from the main text. */
 export function captionBoxTheme(theme: Theme, box: ThemeTextBox): Theme {
@@ -109,9 +127,15 @@ export function captionBoxTheme(theme: Theme, box: ThemeTextBox): Theme {
     fontWeight: box.fontWeight ?? theme.fontWeight,
     color: box.color ?? theme.color,
     uppercase: box.uppercase ?? theme.uppercase,
+    capitalization: box.uppercase === undefined ? theme.capitalization : box.uppercase ? 'upper' : 'none',
     italic: box.italic ?? theme.italic,
     boxColor: '',
     captionBox: undefined,
+    // The caption is the caption: not a list, scrolling, or linked to something else.
+    list: false,
+    lineTransform: 'none',
+    scrolling: false,
+    linked: false,
   };
 }
 
@@ -147,6 +171,8 @@ export function RichText({ text }: { text: string }) {
 
 export function SlideText({ text, caption, theme, picture }: { text: string; caption?: string; theme: Theme; picture?: string }) {
   if (picture) return <SlideImage mediaId={picture} />;
+  // Linked Text showing a clock or a countdown: the words tick.
+  if (ticks(theme, text)) return <TickingText text={text} caption={caption} theme={theme} />;
   if (!theme.captionBox) return <FittedText text={text} caption={caption} theme={theme} />;
   return (
     <>
@@ -156,14 +182,25 @@ export function SlideText({ text, caption, theme, picture }: { text: string; cap
   );
 }
 
-/** Text in a theme's box, shrunk from the theme's font size until it fits. */
-function FittedText({ text, caption, theme }: { text: string; caption?: string; theme: Theme }) {
+function TickingText({ text, caption, theme }: { text: string; caption?: string; theme: Theme }) {
+  const now = useNow(500);
+  const timers = useContext(LinkedTimers);
+  return (
+    <SlideText text={resolveTokens(text, timers?.timer, now, timers?.videoClock)} caption={caption} theme={{ ...theme, linked: false }} />
+  );
+}
+
+/** Text in a theme's box, at the theme's font size, or scaled to fit the box (Scaling), or scrolling by (Scrolling). */
+function FittedText({ text: words, caption, theme }: { text: string; caption?: string; theme: Theme }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  // Line Transform and List change the words shown.
+  const text = shapeText(words, theme);
+  const scroll = useContext(ScrollingText) && !!theme.scrolling;
   // Re-measure once fonts finish loading; until then the fallback font was measured.
   const fontsVersion = useFontsVersion();
-  const key = box && `${fitKey(text, caption, theme)}|${box.w}x${box.h}|${fontsVersion}`;
+  const key = box && `${fitKey(text, caption, theme)}|${box.w}x${box.h}|${fontsVersion}|${scroll}`;
   const [size, setSize] = useState(theme.fontSize);
 
   // The box is sized by the theme's insets on the fixed canvas, so it only
@@ -194,16 +231,22 @@ function FittedText({ text, caption, theme }: { text: string; caption?: string; 
       content.style.fontSize = `${px}px`;
       return content.scrollHeight <= maxH + 1 && content.scrollWidth <= maxW + 1;
     };
-    let best = theme.fontSize;
-    if (!fits(best)) {
-      let lo = 8;
-      let hi = theme.fontSize;
+    // The largest size from lo (which fits) up to hi that fits.
+    const largest = (lo: number, hi: number) => {
       while (hi - lo > 1) {
         const mid = Math.floor((lo + hi) / 2);
         if (fits(mid)) lo = mid;
         else hi = mid;
       }
-      best = lo;
+      return lo;
+    };
+    // Scrolling text goes past the box at its own size.
+    const scaling = scroll ? 'none' : (theme.scaling ?? 'down');
+    let best = theme.fontSize;
+    if (scaling !== 'none') {
+      const fitsAsSet = fits(best);
+      if (!fitsAsSet && scaling !== 'up') best = largest(8, theme.fontSize);
+      else if (fitsAsSet && scaling !== 'down') best = largest(theme.fontSize, MAX_FIT);
     }
     content.style.fontSize = `${best}px`;
     // Kept small: every text measured while typing would otherwise stay for the whole session.
@@ -212,11 +255,56 @@ function FittedText({ text, caption, theme }: { text: string; caption?: string; 
     setSize(best);
   }, [key, theme.fontSize]);
 
+  // Scrolling: from just past one edge of the box to just past the other, at its speed.
+  const direction = theme.scrollDirection ?? 'left';
+  const across = direction === 'left' || direction === 'right';
+  const [run, setRun] = useState<{ from: number; to: number; seconds: number } | null>(null);
+  useLayoutEffect(() => {
+    const boxEl = boxRef.current;
+    const content = contentRef.current;
+    if (!scroll || !boxEl || !content) return setRun(null);
+    const cs = getComputedStyle(boxEl);
+    const room = across
+      ? boxEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+      : boxEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const length = across ? content.offsetWidth : content.offsetHeight;
+    const forward = direction === 'left' || direction === 'up';
+    const seconds = Math.max(0.5, (room + length) / scrollPxPerSecond(theme));
+    setRun((prev) => {
+      const next = { from: forward ? room : -length, to: forward ? -length : room, seconds };
+      return prev && prev.from === next.from && prev.to === next.to && prev.seconds === next.seconds ? prev : next;
+    });
+  }, [scroll, key, size, direction, across, theme]);
+
+  const lines = linesFill(theme);
+  const rich = <RichText text={text} />;
+  const boxStyle = slideBoxStyle(theme);
+  const contentStyle = slideTextStyle(theme, size);
+  if (scroll) {
+    // Across: each line stays whole, and the lines go by together. Up or down: from the top.
+    if (across) Object.assign(contentStyle, { width: 'max-content', alignSelf: 'flex-start' });
+    else boxStyle.justifyContent = 'flex-start';
+    Object.assign(contentStyle, {
+      visibility: run ? undefined : 'hidden',
+      '--scroll-from': `${run?.from ?? 0}px`,
+      '--scroll-to': `${run?.to ?? 0}px`,
+      animation: run
+        ? `${across ? 'lumen-scroll-x' : 'lumen-scroll-y'} ${run.seconds}s linear 0s ${theme.scrollRepeat === false ? 1 : 'infinite'} both`
+        : undefined,
+    });
+  }
+
   return (
-    <div ref={boxRef} className="slide-box" style={slideBoxStyle(theme)}>
-      <div ref={contentRef} className="slide-content" style={slideTextStyle(theme, size)}>
+    <div ref={boxRef} className="slide-box" style={boxStyle}>
+      <div ref={contentRef} className="slide-content" style={contentStyle}>
         <div className="slide-text">
-          <RichText text={text} />
+          {lines ? (
+            <span className="slide-lines" style={{ background: lines, padding: `0 ${LINES_PADDING_EM}em` }}>
+              {rich}
+            </span>
+          ) : (
+            rich
+          )}
         </div>
         {caption && (
           <div className="slide-caption" style={{ fontSize: `${theme.captionScale}em` }}>
@@ -470,8 +558,11 @@ export function Transition({
 
 const DISSOLVE = { kind: 'dissolve' } as const;
 
-export function resolveTokens(text: string, timer: OutputFrame['timer'], now: number) {
-  return text.replace(/\{countdown\}/gi, formatDuration(shownTimer(timer, now) ?? 0)).replace(/\{clock\}/gi, formatClock(new Date(now)));
+export function resolveTokens(text: string, timer: OutputFrame['timer'] | undefined, now: number, videoClock?: OutputFrame['videoClock']) {
+  return text
+    .replace(/\{countdown\}/gi, () => formatDuration((timer && shownTimer(timer, now)) ?? 0))
+    .replace(/\{clock\}/gi, () => formatClock(new Date(now)))
+    .replace(/\{video\}/gi, () => formatDuration(shownVideoClock(videoClock, now) ?? 0));
 }
 
 function MessageBanner({ text, timer }: { text: string; timer: OutputFrame['timer'] }) {
@@ -618,13 +709,17 @@ export function OutputView({
   );
   return (
     <ScaledCanvas className="output-view">
-      {look && look.mask !== 'none' ? (
-        <div className="look-mask" style={{ clipPath: maskClip(look.mask), transition: `clip-path ${look.fadeMs}ms ease` }}>
-          {picture}
-        </div>
-      ) : (
-        picture
-      )}
+      <ScrollingText.Provider value>
+        <LinkedTimers.Provider value={frame}>
+          {look && look.mask !== 'none' ? (
+            <div className="look-mask" style={{ clipPath: maskClip(look.mask), transition: `clip-path ${look.fadeMs}ms ease` }}>
+              {picture}
+            </div>
+          ) : (
+            picture
+          )}
+        </LinkedTimers.Provider>
+      </ScrollingText.Provider>
     </ScaledCanvas>
   );
 }
