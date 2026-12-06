@@ -15,7 +15,7 @@ import { useStore, type AppState } from '../store';
 import type { Presentation } from '../types';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
-import { deleteLibrary, deletePlaylist, deletePresentation, deleteSlides, removePlaylistItem } from './deleting';
+import { cutSlides, deleteLibrary, deletePlaylist, deletePresentation, deleteSlides, removePlaylistItem } from './deleting';
 import { readClipboard } from './fileCommands';
 import { openSearch } from './toolbarState';
 import { shortcut } from './ui';
@@ -359,7 +359,7 @@ function runOnSlides(cmd: EditCommand, p: Presentation, ids: string[]) {
   const last = ids[ids.length - 1] ?? null;
   switch (cmd) {
     case 'cut':
-      return s.cutSlides(p.id, ids);
+      return cutSlides(p.id, ids);
     case 'copy':
       return s.copySlides(p.id, ids);
     case 'copy-style':

@@ -27,6 +27,7 @@ import { QuickEdit } from './EditView';
 import { NamePopup, openPopupAtMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { LabelPopup } from './LabelPopup';
 import {
+  cutSlides,
   deleteGroup,
   deleteLibrary,
   deleteMedia,
@@ -229,7 +230,7 @@ export function slideMenu(
     opts.index != null && { label: 'Show Slide', action: () => s.goLive(p.id, opts.index!, opts.playlistItemId) },
     !inEdit && { label: 'Edit Slide', action: () => s.openEditor(slide.id) },
     '-',
-    { label: `Cut${many}`, shortcut: shortcut('X'), action: () => s.cutSlides(p.id, ids) },
+    { label: `Cut${many}`, shortcut: shortcut('X'), action: () => cutSlides(p.id, ids) },
     { label: `Copy${many}`, shortcut: shortcut('C'), action: () => s.copySlides(p.id, ids) },
     {
       label: s.slideClipboard && s.slideClipboard.length > 1 ? `Paste ${s.slideClipboard.length} Slides` : 'Paste',

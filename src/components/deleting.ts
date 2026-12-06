@@ -46,29 +46,34 @@ export function deletePresentation(id: string) {
 /** Deletes a slide (no question: it's one slide, and Undo brings it back). */
 export const deleteSlide = (presentationId: string, slideId: string) => deleteSlides(presentationId, [slideId]);
 
-/** Deletes slides straight away (Undo brings them back), and selects the slide after them. */
-export function deleteSlides(presentationId: string, slideIds: string[]) {
+/** Takes slides away with `remove`, then selects the slide after them (in Edit, it opens on the canvas). Returns how many went, and where the first was. */
+function removeSlides(presentationId: string, slideIds: string[], remove: (ids: string[]) => void) {
   const s = st();
   const p = s.presentations[presentationId];
-  if (!p) return;
+  if (!p) return null;
   const slides = slidesOf(p);
   const gone = new Set(slideIds);
   const positions = slides.flatMap((sl, i) => (gone.has(sl.id) ? [i] : []));
-  if (!positions.length) return;
+  if (!positions.length) return null;
   const last = positions[positions.length - 1];
   const neighbour = slides.slice(last + 1).find((sl) => !gone.has(sl.id)) ?? [...slides.slice(0, positions[0])].reverse()[0];
   const editing = s.editSlideId !== null && gone.has(s.editSlideId);
-  s.deleteSlides(
-    presentationId,
-    positions.map((i) => slides[i].id),
-  );
+  remove(positions.map((i) => slides[i].id));
   if (neighbour)
     st().setUI({ selectedSlideIds: [neighbour.id], ...(editing ? { editSlideId: neighbour.id, editTextSelected: false } : {}) });
-  notify(
-    `${positions.length === 1 ? `Deleted slide ${positions[0] + 1}` : `Deleted ${positions.length} slides`}. ${undoHint()}`,
-    'info',
-    3500,
-  );
+  return { count: positions.length, first: positions[0] };
+}
+
+/** Deletes slides straight away (Undo brings them back), and selects the slide after them. */
+export function deleteSlides(presentationId: string, slideIds: string[]) {
+  const done = removeSlides(presentationId, slideIds, (ids) => st().deleteSlides(presentationId, ids));
+  if (!done) return;
+  notify(`${done.count === 1 ? `Deleted slide ${done.first + 1}` : `Deleted ${done.count} slides`}. ${undoHint()}`, 'info', 3500);
+}
+
+/** Cuts slides, and selects the slide after them, as deleting does (so a Paste goes where the selection is). */
+export function cutSlides(presentationId: string, slideIds: string[]) {
+  removeSlides(presentationId, slideIds, (ids) => st().cutSlides(presentationId, ids));
 }
 
 export function deleteGroup(presentationId: string, groupId: string) {
