@@ -87,4 +87,11 @@ describe('undoing a new playlist', () => {
     undo();
     expect(s().playlists.some((pl) => pl.id === s().activePlaylistId)).toBe(true);
   });
+
+  it('shows All Media when it was a media playlist', () => {
+    s().createMediaPlaylist('Walk-in');
+    expect(s().mediaFilter).toBe('playlist');
+    undo();
+    expect(s()).toMatchObject({ mediaFilter: 'all', mediaPlaylistId: null });
+  });
 });
