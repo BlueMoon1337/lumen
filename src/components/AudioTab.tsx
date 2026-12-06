@@ -33,6 +33,9 @@ const importAudio = async (files?: File[], playlistId?: string) => {
   // The system gives some files (a .flac, say) no type: their name says it.
   const audio = chosen.filter((f) => (f.type || mimeFromName(f.name) || '').startsWith('audio/'));
   if (chosen.length && !audio.length) return notify('Those files aren’t audio.', 'error');
+  const left = chosen.length - audio.length;
+  if (left)
+    notify(`${left === 1 ? 'One file isn’t' : `${left} files aren’t`} audio, so ${left === 1 ? 'it was' : 'they were'} left out.`, 'error');
   const added = await st().addMediaFiles(audio);
   if (playlistId && added.length)
     st().addToAudioPlaylist(
