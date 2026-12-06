@@ -378,7 +378,9 @@ async function importAll(files: File[], category: Category) {
     if (first?.type === 'presentation') st.select(first.presentationId, first.id);
   } else if (lastId) {
     s.select(lastId);
-    s.setUI({ sidebar: 'library', libraryCategory: lastCategory, mode: 'show' });
+    // The library it's in: a song already kept elsewhere is shown where it is.
+    const where = useStore.getState().presentations[lastId]?.category ?? lastCategory;
+    s.setUI({ sidebar: 'library', libraryCategory: where, mode: 'show' });
   }
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const done = [

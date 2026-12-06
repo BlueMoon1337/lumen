@@ -1,7 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { findBook, formatRange, parseReference, type BibleBookMeta } from '../bible';
-import { importPlaylistFile } from '../commands';
+import { importFiles, importPlaylistFile } from '../commands';
 import { useStore } from '../store';
 import { parseProPlaylist } from './proplaylist';
 import { parseProPresenter7 } from './propresenter';
@@ -402,6 +402,18 @@ function proPresenterZip(entries: [string, Uint8Array][]): Uint8Array {
   e.setUint32(16, offset, true);
   return concat([...parts, cd, end]);
 }
+
+describe('importing a song already in the library', () => {
+  it('shows it in the library it is in', async () => {
+    const song = concat([str(3, 'Kept Song'), group('G1', 'Verse 1', [0, 0, 1], ['C1']), cue('C1', ['Only words'])]);
+    await importFiles([new File([song], 'Kept Song.pro')], 'song');
+    const id = Object.values(useStore.getState().presentations).find((p) => p.title === 'Kept Song')!.id;
+    useStore.getState().setUI({ libraryCategory: 'other' });
+    await importFiles([new File([song], 'Kept Song.pro')], 'other');
+    expect(Object.values(useStore.getState().presentations).filter((p) => p.title === 'Kept Song')).toHaveLength(1);
+    expect(useStore.getState()).toMatchObject({ selectedPresentationId: id, libraryCategory: 'song' });
+  });
+});
 
 describe('ProPresenter playlists', () => {
   const song = concat([
