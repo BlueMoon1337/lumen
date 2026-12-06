@@ -25,14 +25,24 @@ const FADE_MS = 600;
 /** How long the next clearing of the Audio layer fades for (fadeOutMusic), instead of FADE_MS. */
 let nextClearMs: number | null = null;
 
+/** The transport's Fade button: as long as Player's Fade Length is unless changed there. */
+export const FADE_OUT_SECONDS = 4;
+
 /**
- * Fades the music on the Audio layer out over `seconds`, then clears the layer (Player's Fade Out
- * Music box asks for this; see src/remote.ts). Nothing playing: nothing to do.
+ * The track Fade is taking out: the Audio layer has cleared already, and the transport keeps
+ * showing it ("Fading…") until it's quiet. Null when nothing is fading out.
+ */
+export const useAudioFade = create<{ id: string | null }>(() => ({ id: null }));
+
+/**
+ * Fades the music on the Audio layer out over `seconds`, then clears the layer (the transport's
+ * Fade button, and Player's Fade Out Music box; see src/remote.ts). Nothing playing: nothing to do.
  */
 export function fadeOutMusic(seconds: number) {
   const s = useStore.getState();
   if (!s.live.audioId) return;
-  nextClearMs = Math.max(0.1, Math.min(30, Number.isFinite(seconds) ? seconds : 4)) * 1000;
+  nextClearMs = Math.max(0.1, Math.min(30, Number.isFinite(seconds) ? seconds : FADE_OUT_SECONDS)) * 1000;
+  useAudioFade.setState({ id: s.live.audioId });
   s.clearLayers(['audio']);
 }
 
@@ -145,19 +155,25 @@ export function AudioPlayer() {
       nextClearMs = null;
       clearing.current = true;
       let left = 0;
+      const quiet = () => {
+        clearing.current = false;
+        useAudioFade.setState({ id: null });
+      };
       [0, 1].forEach((j) => {
         const p = el(j);
         if (!p || p.paused) return release(j);
         left++;
         ramp(p, false, ms, () => {
           release(j);
-          if (--left === 0) clearing.current = false;
+          if (--left === 0) quiet();
         });
       });
-      if (!left) clearing.current = false;
+      if (!left) quiet();
       return;
     }
     clearing.current = false;
+    // Another track started: whatever was fading out is done with.
+    useAudioFade.setState({ id: null });
     const { on, seconds } = songCrossfade(useStore.getState().settings);
     const playing = !!a && !a.paused && !!decksRef.current[i];
     if (on && playing && (asked || audioId !== decksRef.current[i])) {

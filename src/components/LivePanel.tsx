@@ -8,7 +8,7 @@ import { ALL_LAYERS, isLayerLive, LAYERS } from '../layers';
 import { formatDuration, parseDuration } from '../util';
 import { AudioTab } from './AudioTab';
 import { RandomCountdown } from './RandomCountdown';
-import { seekAudio, useAudioStatus } from './AudioPlayer';
+import { FADE_OUT_SECONDS, fadeOutMusic, seekAudio, useAudioFade, useAudioStatus } from './AudioPlayer';
 import { OutputView } from './Canvas';
 import { ClearGroupsRow } from './ClearGroups';
 import { openContextMenu } from './ContextMenu';
@@ -86,7 +86,11 @@ function Scrubber({ time, duration, onSeek, label }: { time: number; duration: n
 function NowPlaying() {
   const live = useStore((s) => s.live);
   const video = useStore((s) => s.media.find((m) => m.id === s.live.mediaId && m.kind === 'video'));
-  const audio = useStore((s) => s.media.find((m) => m.id === s.live.audioId));
+  // The track on the Audio layer, or the one Fade is taking out (the layer has cleared already).
+  const fadingId = useAudioFade((f) => f.id);
+  const fading = useStore((s) => (fadingId && !s.live.audioId ? s.media.find((m) => m.id === fadingId) : undefined));
+  const playing = useStore((s) => s.media.find((m) => m.id === s.live.audioId));
+  const audio = playing ?? fading;
   const status = useAudioStatus();
   const s = useStore.getState();
   const image = useStore((s) => s.media.find((m) => m.id === s.live.mediaId && m.kind === 'image'));
@@ -117,14 +121,32 @@ function NowPlaying() {
           <span className="np-time">
             {time(status.time)} / {time(status.duration)}
           </span>
-          <IconButton icon="previousTrack" title="Previous song (or from the start, at the first)" onClick={s.previousTrack} />
-          <IconButton icon="reset" title="Play from the start" onClick={s.restartAudio} />
+          <IconButton
+            icon="previousTrack"
+            title="Previous song (or from the start, at the first)"
+            disabled={!playing}
+            onClick={s.previousTrack}
+          />
+          <IconButton icon="reset" title="Play from the start" disabled={!playing} onClick={s.restartAudio} />
           <IconButton
             icon={live.audioPaused ? 'play' : 'pause'}
             title={live.audioPaused ? 'Play' : 'Pause'}
+            disabled={!playing}
             onClick={() => s.setAudioPaused(!live.audioPaused)}
           />
           <IconButton icon="nextTrack" title={hasNext ? 'Next song' : 'No song after this one'} disabled={!hasNext} onClick={s.nextTrack} />
+          {/* Under the song's name: fades the music out over a few seconds, then the Audio layer is clear. */}
+          <div className="np-fade">
+            <button
+              type="button"
+              className={`btn small ${fading ? 'on' : ''}`}
+              disabled={!!fading || live.audioPaused}
+              onClick={() => fadeOutMusic(FADE_OUT_SECONDS)}
+              title={fading ? 'The music is fading out' : `Fade the music out over ${FADE_OUT_SECONDS} seconds`}
+            >
+              {fading ? 'Fading…' : 'Fade'}
+            </button>
+          </div>
           <Scrubber time={status.time} duration={status.duration} onSeek={seekAudio} label="Position" />
         </div>
       )}

@@ -1,4 +1,4 @@
-import { fadeOutMusic } from './components/AudioPlayer';
+import { FADE_OUT_SECONDS, fadeOutMusic } from './components/AudioPlayer';
 import { useStore, type AppState } from './store';
 
 /**
@@ -84,7 +84,7 @@ export function playForRemote({ what, seconds }: RemoteRequest) {
   else if (what === 'outro') s.playOutro();
   else if (what === 'fade-music') {
     // The music fades out over Player's Fade Length; everything else clears now, and the logo comes up.
-    fadeOutMusic(seconds ?? 4);
+    fadeOutMusic(seconds ?? FADE_OUT_SECONDS);
     useStore.getState().clearToLogo();
   }
 }

@@ -5105,6 +5105,18 @@ body.resizing-y * {
   height: 14px;
 }
 
+/* The Fade button, on a line of its own under the song's name (past the music icon). */
+.np-fade {
+  flex-basis: 100%;
+  padding-left: 20px;
+}
+
+/* Fading…: lit, not greyed out, while the music fades. */
+.np-fade .btn.on:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
 .audio-tab {
   display: flex;
   flex-direction: column;
