@@ -109,6 +109,28 @@ describe('live control', () => {
     s.clearAll();
     expect(useStore.getState().live).toMatchObject({ slide: null, stageMessage: 'hi' });
   });
+
+  it('keeps the slide on screen while slides before it are added, deleted or moved', () => {
+    const s = useStore.getState();
+    const id = s.createPresentation({ title: 'Live Edits' }, '[Verse 1]\na\n\nb\n\n[Chorus]\nc\n\nd\n\n[Verse 2]\ne');
+    const get = () => useStore.getState().presentations[id];
+    const [v1, chorus, v2] = get().groups;
+    // The chorus twice: the second time round is live.
+    s.updatePresentation(id, { arrangement: [v1.id, chorus.id, v2.id, chorus.id] });
+    s.goLive(id, 6);
+    const shown = () => buildFrame(useStore.getState()).slide?.text;
+    expect(shown()).toBe('d');
+    s.deleteSlide(id, v1.slides[0].id);
+    expect(shown()).toBe('d');
+    expect(useStore.getState().live.slide?.index).toBe(5);
+    s.addSlide(id, get().groups[0].slides[0].id);
+    expect(shown()).toBe('d');
+    s.updatePresentation(id, { arrangement: [chorus.id, v1.id, v2.id, chorus.id] });
+    expect(useStore.getState().live.slide?.index).toBe(6);
+    // Gone, it leaves the place as it is.
+    s.deleteSlide(id, chorus.slides[1].id);
+    expect(useStore.getState().live.slide?.index).toBe(6);
+  });
 });
 
 describe('timer', () => {

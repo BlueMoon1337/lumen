@@ -2014,6 +2014,37 @@ export const useStore = create<AppState>()(
   ),
 );
 
+/**
+ * The place in `now` of the slide at `index` in `before` (the same slide, the same time round
+ * when the order repeats it), or null when it's still there or is gone.
+ */
+export function followSlide(before: Presentation, now: Presentation, index: number): number | null {
+  const was = getSequence(before);
+  const id = was[index]?.slide.id;
+  const seq = getSequence(now);
+  if (!id || seq[index]?.slide.id === id) return null;
+  const round = was.slice(0, index).filter((e) => e.slide.id === id).length;
+  const places = seq.flatMap((e, i) => (e.slide.id === id ? [i] : []));
+  return places.length ? places[Math.min(round, places.length - 1)] : null;
+}
+
+// A slide on screen stays there while its presentation is edited: the screen's places are by
+// position, so slides added, deleted or moved before it (or an Undo) put another slide up.
+useStore.subscribe((s, before) => {
+  if (s.presentations === before.presentations) return;
+  let live = s.live;
+  for (const layer of ['slide', 'announcement', 'stageSlide'] as const) {
+    const ref = s.live[layer];
+    // Unless it was just put up (with the presentation, as a Bible passage is).
+    if (!ref || ref !== before.live[layer]) continue;
+    const was = before.presentations[ref.presentationId];
+    const now = s.presentations[ref.presentationId];
+    const index = was && now && was !== now ? followSlide(was, now, ref.index) : null;
+    if (index !== null) live = { ...live, [layer]: { ...ref, index } };
+  }
+  if (live !== s.live) useStore.setState({ live });
+});
+
 export function exportLibrary(): LibraryData {
   const s = useStore.getState();
   return useStore.persist.getOptions().partialize!(s) as LibraryData;
