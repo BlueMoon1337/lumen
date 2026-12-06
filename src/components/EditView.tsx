@@ -1191,7 +1191,9 @@ function GroupSection({ presentation: p, slide, group }: { presentation: Present
         <MenuSelect label="Slide's group" value={known ? group.name : ''} entries={entries} onChange={pick} />
       </Field>
       {!first && (
-        <p className="small-print muted">Choosing a group starts it at this slide; the slides after it in “{group.name}” move with it.</p>
+        <p className="small-print muted">
+          Choosing a group starts it at this slide; the slides after it in “{group.name || UNNAMED_GROUP}” move with it.
+        </p>
       )}
       <Field label="Name">
         <input value={group.name} onChange={(e) => s.updateGroup(p.id, group.id, { name: e.target.value })} />

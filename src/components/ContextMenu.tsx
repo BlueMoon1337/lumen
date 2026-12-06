@@ -163,7 +163,8 @@ function useDismiss(open: boolean, inside: string, close: () => void, closeOnBlu
 
 function Popup({ x, y, children }: { x: number; y: number; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [style, setStyle] = useState<CSSProperties>({ left: x, top: y, visibility: 'hidden' });
+  // Unseen until placed: by opacity, not visibility, which a field can't take the focus under, so its autoFocus was lost.
+  const [style, setStyle] = useState<CSSProperties>({ left: x, top: y, opacity: 0 });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
