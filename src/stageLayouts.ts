@@ -56,7 +56,7 @@ export const STAGE_KINDS: Record<StageObjectKind, Kind> = {
   },
   groupName: {
     label: 'Current Group',
-    sample: 'Verse 1 · Amazing Grace',
+    sample: 'Amazing Grace · Verse 1',
     caption: 'Group',
     defaults: text(56, '#c4c4c4', { width: 1200, height: 90, verticalAlign: 'middle', fontWeight: 600 }),
   },
