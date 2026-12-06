@@ -12,4 +12,10 @@ describe('looks', () => {
     expect(sameLook(a, b, ['s1'])).toBe(true);
     expect(sameLook(a, { ...DEFAULT_LOOK, screens: { s1: screen(false) } }, ['s1'])).toBe(false);
   });
+
+  it('treats a mask set back to None as no mask', () => {
+    const a: Look = { ...DEFAULT_LOOK, screens: { s1: screen(true) } };
+    expect(sameLook(a, { ...DEFAULT_LOOK, screens: { s1: { ...screen(true), mask: 'none' } } }, ['s1'])).toBe(true);
+    expect(sameLook(a, { ...DEFAULT_LOOK, screens: { s1: { ...screen(true), mask: 'lowerThird' } } }, ['s1'])).toBe(false);
+  });
 });

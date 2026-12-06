@@ -57,10 +57,11 @@ export function screenLook(look: Look, screenId: string, themes: Theme[], fadeMs
 /** Whether two looks show the same thing (so the live look still is the preset it came from). */
 export function sameLook(a: Look, b: Look, screenIds: string[]): boolean {
   // Key order and unset keys don't matter: an edited look can hold the same settings in another order.
+  // A mask of None is no mask, as a look that never had one.
   const key = (look: Look, id: string) =>
     JSON.stringify(
       Object.entries(lookScreen(look, id))
-        .filter(([, v]) => v !== undefined)
+        .filter(([k, v]) => v !== undefined && !(k === 'mask' && v === 'none'))
         .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
     );
   return screenIds.every((id) => key(a, id) === key(b, id));
