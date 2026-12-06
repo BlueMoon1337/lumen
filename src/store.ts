@@ -1747,7 +1747,9 @@ export const useStore = create<AppState>()(
           // Arrow keys drive the presentation on screen in the operator view,
           // starting it from the top if it is not the one that is live.
           if (selected && ref?.presentationId !== selected) {
-            if (s.presentations[selected]) s.goLive(selected, 0, s.selectedPlaylistItemId);
+            // One with no slides leaves the screen as it is.
+            const chosen = s.presentations[selected];
+            if (chosen && getSequence(chosen).length) s.goLive(selected, 0, s.selectedPlaylistItemId);
             return;
           }
           if (!ref) return;

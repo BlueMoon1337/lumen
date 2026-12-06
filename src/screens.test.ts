@@ -78,6 +78,14 @@ describe('planning outputs', () => {
     expect(activeOutputs(s, [laptop, tv]).map((p) => `${p.screen.name}#${p.index}`)).toEqual(['Screen 1#0']);
   });
 
+  it('gives the spare display to the screens that are on', () => {
+    const s = setup();
+    s.audienceEnabled = false;
+    expect(activeOutputs(s, [laptop, tv]).map((p) => [p.screen.name, p.status, p.display?.label])).toEqual([
+      ['Stage Screen 1', 'display', 'E65-E0'],
+    ]);
+  });
+
   it('mirrors a screen to several outputs', () => {
     const s = setup();
     s.screens[0].outputs.push(newOutput());

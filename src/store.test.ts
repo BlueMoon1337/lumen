@@ -55,6 +55,15 @@ describe('live control', () => {
     expect(useStore.getState().live.slide).toMatchObject({ presentationId: titled('Holy, Holy, Holy').id, index: 7 });
   });
 
+  it('leaves the slide on screen when the selected presentation has no slides', () => {
+    const s = useStore.getState();
+    const holy = playlistItem('Holy, Holy, Holy');
+    s.goLive(titled('Holy, Holy, Holy').id, 3, holy.id);
+    s.select(s.createPresentation({ title: 'Nothing Yet' }, ''));
+    useStore.getState().next();
+    expect(useStore.getState().live.slide).toMatchObject({ presentationId: titled('Holy, Holy, Holy').id, index: 3 });
+  });
+
   it('stops at the end when continuing is turned off', () => {
     const s = useStore.getState();
     s.updateSettings({ advanceAcrossItems: false });

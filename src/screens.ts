@@ -281,7 +281,9 @@ export function planOutputs(setup: ScreenSetup, displays: DetectedDisplay[]): Pl
   const spare = () => displays.filter((d) => !used.has(d) && !operator(d)).sort((a, b) => Number(!!a.internal) - Number(!!b.internal))[0];
   // Split outputs of the same screen share one display; another screen's don't.
   const shared = new Map<ScreenConfig, DetectedDisplay>();
-  for (const e of entries) {
+  // Screens that are on come first: one switched off doesn't keep a display from one that's on.
+  const on = (e: PlannedOutput) => (e.kind === 'audience' ? setup.audienceEnabled : setup.stageEnabled);
+  for (const e of [...entries.filter(on), ...entries.filter((e) => !on(e))]) {
     if (e.output.display || e.status === 'placeholder') continue;
     const split = e.output.target.type !== 'full';
     const d = (split && shared.get(e.screen)) || spare();
