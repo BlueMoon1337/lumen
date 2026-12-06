@@ -26,6 +26,8 @@ interface Pending extends PromptOptions {
   seq: number;
   /** The text typed for a prompt, "" for yes to a confirm or OK to an alert, null for Cancel. */
   resolve: (answer: string | null) => void;
+  /** Where the focus was when it was asked, to go back to once it's answered. */
+  from: Element | null;
 }
 
 const useAsk = create<{ pending: Pending | null }>(() => ({ pending: null }));
@@ -34,8 +36,9 @@ let seq = 0;
 function ask(kind: Pending['kind'], options: PromptOptions): Promise<string | null> {
   return new Promise((resolve) => {
     // A new question cancels one left open.
-    useAsk.getState().pending?.resolve(null);
-    useAsk.setState({ pending: { ...options, kind, seq: ++seq, resolve } });
+    const open = useAsk.getState().pending;
+    open?.resolve(null);
+    useAsk.setState({ pending: { ...options, kind, seq: ++seq, resolve, from: open ? open.from : document.activeElement } });
   });
 }
 
@@ -76,6 +79,17 @@ function AskBox({ ask }: { ask: Pending }) {
     if (ask.kind !== 'prompt') return answer('');
     if (value.trim()) answer(value.trim());
   };
+
+  // Answered, the focus goes back where it was (the list or media bin asked from), so its keys
+  // still work there: left on the page, the next Delete would delete the selected slides.
+  useEffect(
+    () => () => {
+      const from = ask.from;
+      if (from instanceof HTMLElement && from.isConnected && (!document.activeElement || document.activeElement === document.body))
+        from.focus({ preventScroll: true });
+    },
+    [ask],
+  );
 
   useEffect(() => {
     if (ask.kind !== 'prompt') confirmRef.current?.focus();
