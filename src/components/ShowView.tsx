@@ -427,7 +427,7 @@ function useSlides(p: Presentation, playlistItemId?: string) {
   const live = useStore((s) => s.live[layerOf(p)]);
   const base = resolveTheme({ themes, settings }, p);
   const seq = useMemo(() => getSequence(p), [p]);
-  // In a continuous playlist the same song can be in it twice: only the item it was shown from is live.
+  // A playlist can have the same song in it twice: only the item it was shown from is live (and the arrows go on from it).
   const here = live?.presentationId === p.id && (!playlistItemId || !live.playlistItemId || live.playlistItemId === playlistItemId);
   const liveIndex = here && live ? live.index : -1;
   const liveId = seq[liveIndex]?.slide.id;
@@ -443,7 +443,7 @@ function useSlides(p: Presentation, playlistItemId?: string) {
 function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentation: Presentation; playlistItemId?: string; easy: boolean }) {
   const gridSize = useStore((s) => s.settings.gridSize);
   const playlistItemId = useItemId(own);
-  const { base, seq, liveIndex } = useSlides(p, own);
+  const { base, seq, liveIndex } = useSlides(p, playlistItemId ?? undefined);
   const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
   const { gap, ...gapDrop } = useGapDrop(p.id);
@@ -570,7 +570,7 @@ const SlideThumb = memo(function SlideThumb({
 
 function SlideList({ presentation: p, playlistItemId: own }: { presentation: Presentation; playlistItemId?: string }) {
   const playlistItemId = useItemId(own);
-  const { base, seq, liveIndex } = useSlides(p, own);
+  const { base, seq, liveIndex } = useSlides(p, playlistItemId ?? undefined);
   const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
   const { gap, ...gapDrop } = useGapDrop(p.id);
