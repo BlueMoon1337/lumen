@@ -3,11 +3,13 @@ import { captureFileName, captureSource, CAPTURE_ENCODINGS, encodingLabel, sameE
 import { elapsed } from './components/CaptureDialog';
 import { runScreensCommand, screensCommandFor } from './components/screensCommands';
 import { buildFrame } from './frame';
+import { installHistory, undo } from './history';
 import { DEFAULT_LOOK, lookScreen, maskClip, sameLook, screenLook } from './looks';
 import { adjustBox, copyLayout, DEFAULT_STAGE_LAYOUTS, layoutFor, newStageObject } from './stageLayouts';
 import { useStore } from './store';
 
 const s = () => useStore.getState();
+installHistory();
 const audienceId = () => s().screens.screens.find((sc) => sc.kind === 'audience')!.id;
 const stageId = () => s().screens.screens.find((sc) => sc.kind === 'stage')!.id;
 
@@ -83,7 +85,7 @@ describe('Stage layouts', () => {
     expect(adjustBox(box, 'e', -1000, 0, layout).width).toBe(20);
   });
 
-  it('are edited with undo, and deleting one leaves its screens on the first', () => {
+  it('are edited with undo, and deleting one leaves its screens on the first until it is undone', () => {
     const id = s().addStageLayout(copyLayout(DEFAULT_STAGE_LAYOUTS[0]));
     const layout = s().stageLayouts.find((l) => l.id === id)!;
     expect(layout.name).toBe('Current + Next Text copy');
@@ -95,9 +97,17 @@ describe('Stage layouts', () => {
     s().restackStageObject(id, clock.id, -100);
     expect(s().stageLayouts.find((l) => l.id === id)!.objects[0]).toMatchObject({ id: clock.id, x: 5 });
     s().updateScreen(stageId(), { stageLayoutId: id });
+    const shown = () =>
+      layoutFor(
+        s().screens.screens.find((sc) => sc.id === stageId())!,
+        s().stageLayouts,
+      ).id;
     s().deleteStageLayout(id);
-    expect(s().screens.screens.find((sc) => sc.id === stageId())!.stageLayoutId).toBeUndefined();
+    expect(shown()).toBe(s().stageLayouts[0].id);
     expect(s().stageLayouts.some((l) => l.id === id)).toBe(false);
+    // Undone: back on the stage screen that showed it.
+    undo();
+    expect(shown()).toBe(id);
   });
 });
 

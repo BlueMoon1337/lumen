@@ -1258,14 +1258,8 @@ export const useStore = create<AppState>()(
           set((s) => {
             if (s.stageLayouts.length <= 1) return {};
             const stageLayouts = s.stageLayouts.filter((l) => l.id !== id);
-            return {
-              stageLayouts,
-              stageLayoutId: s.stageLayoutId === id ? stageLayouts[0].id : s.stageLayoutId,
-              screens: {
-                ...s.screens,
-                screens: s.screens.screens.map((sc) => (sc.stageLayoutId === id ? { ...sc, stageLayoutId: undefined } : sc)),
-              },
-            };
+            // Stage screens that showed it show the first (layoutFor) and keep its id, so undoing puts it back on them.
+            return { stageLayouts, stageLayoutId: s.stageLayoutId === id ? stageLayouts[0].id : s.stageLayoutId };
           }),
         addStageObject: (layoutId, object) =>
           set((s) => ({
