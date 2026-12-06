@@ -18,6 +18,15 @@ const shownText = (p: Presentation, e: SequenceEntry, theme: Theme, after: Seque
   theme.linked ? linkedText(theme.linkedTo, { title: p.title, group: e.group.name, next: after?.slide.text ?? '' }) : e.slide.text;
 
 /** Derives what the outputs should show from the operator's state. */
+/**
+ * What tells a slide on screen apart, for its transition: the slide, and which time round when the
+ * order repeats it. Not its place, which slides added or deleted before it change.
+ */
+const slideKey = (pid: string, seq: SequenceEntry[], index: number) => {
+  const id = seq[index]?.slide.id;
+  return `${pid}:${id}:${seq.slice(0, index).filter((e) => e.slide.id === id).length}`;
+};
+
 export function buildFrame(s: AppState): OutputFrame {
   const ref = s.live.slide;
   const p = ref ? s.presentations[ref.presentationId] : undefined;
@@ -68,7 +77,7 @@ export function buildFrame(s: AppState): OutputFrame {
       ? {
           // Every Bible passage goes live as the same presentation: its copy's time tells them apart,
           // so a new passage comes in with its transition even at the same verse number.
-          key: p.id === BIBLE_LIVE_ID ? `${p.id}:${p.updatedAt}:${ref.index}` : `${p.id}:${ref.index}`,
+          key: p.id === BIBLE_LIVE_ID ? `${p.id}:${p.updatedAt}:${ref.index}` : slideKey(p.id, seq, ref.index),
           text: shownText(p, entry, theme, next?.entry),
           caption: entry.slide.caption,
           footer: showCredit ? copyrightLine(p, s.settings) : undefined,
@@ -107,13 +116,14 @@ export function buildFrame(s: AppState): OutputFrame {
   // The Announcements layer: its own slide, theme and background, over the slides.
   const aRef = s.live.announcement;
   const ap = aRef ? s.presentations[aRef.presentationId] : undefined;
-  const aEntry = ap && aRef ? getSequence(ap)[aRef.index] : undefined;
+  const aSeq = ap ? getSequence(ap) : [];
+  const aEntry = aRef ? aSeq[aRef.index] : undefined;
   const aTheme = ap && aEntry ? slideTheme(resolveTheme(s, ap), ap, aEntry.slide) : undefined;
   const announcement =
     ap && aEntry && aTheme && aRef
       ? {
-          key: `${ap.id}:${aRef.index}`,
-          text: shownText(ap, aEntry, aTheme, getSequence(ap)[aRef.index + 1]),
+          key: slideKey(ap.id, aSeq, aRef.index),
+          text: shownText(ap, aEntry, aTheme, aSeq[aRef.index + 1]),
           caption: aEntry.slide.caption,
           theme: aTheme,
           background: withLoop(toFrameBackground(aEntry.slide.background ?? aTheme.background)),

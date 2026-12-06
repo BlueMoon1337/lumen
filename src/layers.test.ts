@@ -64,7 +64,7 @@ describe('announcements', () => {
     expect(s().live.announcement).toMatchObject({ presentationId: loop().id, index: 1 });
     const frame = buildFrame(s());
     expect(frame.slide?.text).toBe('a');
-    expect(frame.announcement).toMatchObject({ text: 'Coffee', key: `${loop().id}:1` });
+    expect(frame.announcement).toMatchObject({ text: 'Coffee', key: `${loop().id}:${loop().groups[0].slides[1].id}:0` });
     expect(frame.announcement?.background).toBeTruthy();
   });
 

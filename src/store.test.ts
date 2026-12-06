@@ -119,9 +119,13 @@ describe('live control', () => {
     s.updatePresentation(id, { arrangement: [v1.id, chorus.id, v2.id, chorus.id] });
     s.goLive(id, 6);
     const shown = () => buildFrame(useStore.getState()).slide?.text;
+    const key = () => buildFrame(useStore.getState()).slide?.key;
     expect(shown()).toBe('d');
+    const before = key();
     s.deleteSlide(id, v1.slides[0].id);
     expect(shown()).toBe('d');
+    // The same slide: its transition doesn't play again.
+    expect(key()).toBe(before);
     expect(useStore.getState().live.slide?.index).toBe(5);
     s.addSlide(id, get().groups[0].slides[0].id);
     expect(shown()).toBe('d');
@@ -130,6 +134,12 @@ describe('live control', () => {
     // Gone, it leaves the place as it is.
     s.deleteSlide(id, chorus.slides[1].id);
     expect(useStore.getState().live.slide?.index).toBe(6);
+    // A one-slide chorus twice in a row: the second time round comes in as a new slide.
+    s.updatePresentation(id, { arrangement: [chorus.id, chorus.id] });
+    s.goLive(id, 0);
+    const first = key();
+    s.next();
+    expect(key()).not.toBe(first);
   });
 });
 
