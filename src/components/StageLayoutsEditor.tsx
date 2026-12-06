@@ -314,8 +314,6 @@ function LayoutCanvas({ layout }: { layout: StageLayout }) {
   );
 }
 
-const num = (v: string, fallback: number) => (Number.isFinite(parseFloat(v)) ? Math.round(parseFloat(v)) : fallback);
-
 function LayoutSection({ layout: l }: { layout: StageLayout }) {
   const s = useStore.getState();
   const size = `${l.width}x${l.height}`;
@@ -378,9 +376,16 @@ function ObjectSection({ layout, o }: { layout: StageLayout; o: StageObject }) {
   const set = (patch: Partial<StageObject>) => s.updateStageObject(layout.id, o.id, patch);
   const kind = STAGE_KINDS[o.kind];
   const words = o.kind !== 'shape' && o.kind !== 'currentSlide' && o.kind !== 'nextSlide';
+  // On the layout: a place from its edge, a size of at least a pixel.
   const boxField = (key: 'x' | 'y' | 'width' | 'height', label: string) => (
     <label className="stage-num">
-      <input type="number" value={o[key]} onChange={(e) => set({ [key]: num(e.target.value, o[key]) })} aria-label={label} />
+      <NumberField
+        min={key === 'x' || key === 'y' ? 0 : 1}
+        max={key === 'x' || key === 'width' ? layout.width : layout.height}
+        value={o[key]}
+        onChange={(v) => set({ [key]: Math.round(v) })}
+        aria-label={label}
+      />
       <span>{label}</span>
     </label>
   );
