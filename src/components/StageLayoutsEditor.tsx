@@ -10,6 +10,7 @@ import { notify } from '../notices';
 import { defaultThemes } from '../seed';
 import { adjustBox, copyLayout, LAYOUT_SIZES, layoutTemplates, newStageObject, STAGE_KINDS, STAGE_MENUS, type Box } from '../stageLayouts';
 import { useStore } from '../store';
+import { isTypingTarget } from '../util';
 import type { StageLayout, StageObject, StageObjectKind } from '../types';
 import { NamePopup, openContextMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { undoHint } from './deleting';
@@ -178,6 +179,13 @@ function LayoutCanvas({ layout }: { layout: StageLayout }) {
   draftRef.current = draft;
   const selectedId = useStore((s) => s.stageObjectId);
   const s = useStore.getState();
+
+  // An object picked in the Objects list takes the arrow keys and Delete, unless words are being typed.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!selectedId || (active && active !== document.body && (isTypingTarget(active) || areaRef.current?.contains(active)))) return;
+    areaRef.current?.focus({ preventScroll: true });
+  }, [selectedId]);
 
   useLayoutEffect(() => {
     const el = areaRef.current;
