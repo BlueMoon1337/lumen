@@ -571,8 +571,15 @@ const SlideThumb = memo(function SlideThumb({
 function SlideList({ presentation: p, playlistItemId: own }: { presentation: Presentation; playlistItemId?: string }) {
   const playlistItemId = useItemId(own);
   const { base, seq, liveIndex } = useSlides(p, own);
+  const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
   const { gap, ...gapDrop } = useGapDrop(p.id);
+
+  // As in the grid: the row on screen stays in view as the arrows move through a long song.
+  useEffect(() => {
+    liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [liveIndex]);
+
   if (seq.length === 0) return <NoSlides presentationId={p.id} playlistItemId={playlistItemId} />;
   return (
     <div ref={marquee.ref} className={`slide-list ${own ? 'inline' : ''}`} onPointerDown={marquee.onPointerDown} {...gapDrop}>
@@ -580,6 +587,7 @@ function SlideList({ presentation: p, playlistItemId: own }: { presentation: Pre
       {seq.map((entry, i) => (
         <SlideRow
           key={`${entry.group.id}:${entry.slide.id}:${i}`}
+          ref={i === liveIndex ? liveRef : undefined}
           presentationId={p.id}
           entry={entry}
           index={i}
@@ -603,6 +611,7 @@ function SlideRow({
   playlistItemId,
   continuous,
   gapLine,
+  ref,
 }: {
   presentationId: string;
   entry: SequenceEntry;
@@ -613,6 +622,7 @@ function SlideRow({
   continuous: boolean;
   /** Slides dragged into the open space beside this one would land on this side of it. */
   gapLine?: 'before' | 'after' | null;
+  ref?: Ref<HTMLDivElement>;
 }) {
   const { group, slide, indexInGroup } = entry;
   const { over, moveAt: dropAt, ...drop } = useMediaDrop(presentationId, slide.id, 'y');
@@ -620,6 +630,7 @@ function SlideRow({
   const selected = useStore((s) => s.selectedSlideIds.includes(slide.id));
   return (
     <div
+      ref={ref}
       role="button"
       tabIndex={-1}
       data-slide-id={slide.id}
