@@ -15,7 +15,7 @@ import type { EditableSlide } from './deck';
 import { renderDeckSlide } from './deckRender';
 import { slideWords } from './slideshows';
 import type { Category, FontMeta, Group, PlaylistItem, Slide, SlideSource } from './types';
-import { uid } from './util';
+import { readTextFile, uid } from './util';
 
 /** File types File ▸ Import ▸ File… and drag-and-drop accept. */
 export const IMPORT_ACCEPT = '.pro,.proplaylist,.txt,.rvbible,.lumen,.lumenbundle,.lumenplaylist,.lumenthemes,.pptx,.key,text/plain';
@@ -313,7 +313,7 @@ async function importAll(files: File[], category: Category) {
           break;
         }
         case 'txt':
-          lastId = s.createPresentation({ title: baseName(file), category }, await file.text());
+          lastId = s.createPresentation({ title: baseName(file), category }, await readTextFile(file));
           presentations++;
           break;
         case 'proplaylist': {

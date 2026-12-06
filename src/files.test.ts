@@ -11,6 +11,7 @@ import {
   themesFile,
   zipFile,
 } from './fileFormats';
+import { importFiles } from './commands';
 import { clearHistory, installHistory, undo } from './history';
 import { getSequence, parseLyrics, slidesEvery, titleFromText } from './lyrics';
 import { extensionsOf } from './components/ui';
@@ -290,5 +291,29 @@ describe('slide images', () => {
     expect(wrapLines('one\n\ntwo', 100, measure)).toEqual(['one', '', 'two']);
     // A word too long for the line stays whole (and the text shrinks to fit it).
     expect(wrapLines('Hallelujah', 50, measure)).toEqual(['Hallelujah']);
+  });
+});
+
+describe('text files', () => {
+  const lines = (id: string) => getSequence(s().presentations[id]).map((e) => e.slide.text);
+  const newest = () => Object.values(s().presentations).find((p) => p.title === 'Grace')!.id;
+
+  it('import whether saved as UTF-8, UTF-16 or Windows ANSI', async () => {
+    const words = '[Verse 1]\nCafé’s grace\n\nHow sweet';
+    const utf16 = new Uint8Array([0xff, 0xfe, ...[...words].flatMap((c) => [c.charCodeAt(0) & 0xff, c.charCodeAt(0) >> 8])]);
+    // "Café’s" in Windows-1252: é is 0xE9, ’ is 0x92.
+    const ansi = new Uint8Array(
+      [...'[Verse 1]\nCaf']
+        .map((c) => c.charCodeAt(0))
+        .concat(
+          [0xe9, 0x92],
+          [...'s grace'].map((c) => c.charCodeAt(0)),
+        ),
+    );
+    for (const bytes of [new TextEncoder().encode(words), utf16, ansi]) {
+      await importFiles([new File([bytes], 'Grace.txt')]);
+      expect(lines(newest())[0]).toBe('Café’s grace');
+      s().deletePresentation(newest());
+    }
   });
 });
