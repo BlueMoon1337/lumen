@@ -137,6 +137,7 @@ function restore(doc: Doc) {
       stageLayouts: doc.stageLayouts,
       stageLayoutId: doc.stageLayouts.some((l) => l.id === s.stageLayoutId) ? s.stageLayoutId : (doc.stageLayouts[0]?.id ?? null),
       libraryCategory: doc.libraries.some((l) => l.id === s.libraryCategory) ? s.libraryCategory : doc.libraries[0].id,
+      activePlaylistId: doc.playlists.some((pl) => pl.id === s.activePlaylistId) ? s.activePlaylistId : doc.playlists[0].id,
       settings: { ...s.settings, ...doc.settings },
       selectedPresentationId: s.selectedPresentationId && presentations[s.selectedPresentationId] ? s.selectedPresentationId : null,
       selectedPlaylistItemId: inPlaylist(s.selectedPlaylistItemId) ? s.selectedPlaylistItemId : null,

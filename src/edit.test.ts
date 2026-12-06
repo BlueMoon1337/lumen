@@ -78,3 +78,13 @@ describe('selected slides', () => {
     expect(slides[3].style).toBeUndefined();
   });
 });
+
+describe('undoing a new playlist', () => {
+  it('opens a playlist that is still there', () => {
+    const before = s().activePlaylistId;
+    s().createPlaylist('Temporary');
+    expect(s().activePlaylistId).not.toBe(before);
+    undo();
+    expect(s().playlists.some((pl) => pl.id === s().activePlaylistId)).toBe(true);
+  });
+});
