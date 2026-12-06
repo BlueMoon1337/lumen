@@ -4070,8 +4070,8 @@ body.resizing-y * {
 }
 
 .menu-select-chevrons {
-  width: 9px;
-  height: 14px;
+  width: 11px;
+  height: 18px;
   flex: none;
   color: var(--text-2);
 }
@@ -7441,8 +7441,8 @@ h3.looks-name {
 .stepper-arrows button {
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 13px;
+  width: 20px;
+  height: 14px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -7645,4 +7645,46 @@ h3.looks-name {
   to {
     transform: translateY(var(--scroll-to));
   }
+}
+
+/*
+ * Bigger arrows in pop-up menus and number fields than the system draws: the same up-and-down
+ * chevrons as Lumen's own menus (MenuSelect), in both the Mac and Windows web views.
+ */
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M2 6l3-3 3 3M2 10l3 3 3-3' fill='none' stroke='%23b3b3b3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 11px 18px;
+}
+
+select:not([multiple]):disabled {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M2 6l3-3 3 3M2 10l3 3 3-3' fill='none' stroke='%237d7d7d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* The stepper's top half counts up and its bottom half down, as the system's does. */
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  align-self: stretch;
+  width: 15px;
+  margin: 0 -2px 0 4px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M2 6l3-3 3 3M2 10l3 3 3-3' fill='none' stroke='%23b3b3b3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 11px 18px no-repeat;
+  opacity: 1;
+  pointer-events: auto;
+  cursor: default;
+}
+
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number']:disabled::-webkit-inner-spin-button {
+  opacity: 0.4;
+  pointer-events: none;
 }

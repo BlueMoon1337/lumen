@@ -113,10 +113,10 @@ export function Stepper({
       />
       <span className="stepper-arrows">
         <button type="button" tabIndex={-1} onClick={() => by(1)} aria-label={`More ${label.toLowerCase()}`}>
-          <Icon name="chevronUp" size={11} />
+          <Icon name="chevronUp" size={14} />
         </button>
         <button type="button" tabIndex={-1} onClick={() => by(-1)} aria-label={`Less ${label.toLowerCase()}`}>
-          <Icon name="chevronDown" size={11} />
+          <Icon name="chevronDown" size={14} />
         </button>
       </span>
     </span>
