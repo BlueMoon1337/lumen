@@ -150,7 +150,8 @@ function AngleDial({ value, onChange }: { value: number; onChange: (degrees: num
     const at = (ev: { clientX: number; clientY: number }) => {
       const dx = ev.clientX - (r.left + r.width / 2);
       const dy = ev.clientY - (r.top + r.height / 2);
-      onChange(Math.round(((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360));
+      // Rounded before wrapping, so just under 360° is 0°, not 360° (past the Angle field's 359).
+      onChange(Math.round((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360);
     };
     at(e);
     el.setPointerCapture(e.pointerId);
