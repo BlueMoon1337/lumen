@@ -192,12 +192,22 @@ export function deleteMediaItems(ids: string[]) {
   const items = s.media.filter((m) => ids.includes(m.id));
   if (!items.length) return;
   const slides = Object.values(s.presentations).reduce((n, p) => n + ids.reduce((k, id) => k + usesMedia(p, id), 0), 0);
+  const themes = s.themes.filter((t) => t.background.mediaId && ids.includes(t.background.mediaId)).length;
   const live = items.some((m) => s.live.mediaId === m.id || s.live.audioId === m.id);
+  // As deleting one says: what uses them, the logo and the outro too.
+  const uses = [
+    slides > 0 && count(slides, 'slide'),
+    themes > 0 && count(themes, 'theme'),
+    !!s.settings.logoMediaId && ids.includes(s.settings.logoMediaId) && 'the logo',
+    !!s.settings.outroMediaId && ids.includes(s.settings.outroMediaId) && 'the outro',
+  ]
+    .filter(Boolean)
+    .join(', ');
   confirmThen(
     {
       title: `Delete ${items.length} items?`,
       message: sentences(
-        slides > 0 && `They’re used by ${count(slides, 'slide')}, which will do without them.`,
+        uses && `They’re used by ${uses}, which will do without them.`,
         live && 'One is playing now, and will be cleared.',
         undoHint(),
       ),
