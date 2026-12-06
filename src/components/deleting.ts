@@ -225,7 +225,7 @@ export function deleteTheme(id: string) {
   const t = s.themes.find((x) => x.id === id);
   if (!t) return;
   if (s.themes.length <= 1) return void notify('Lumen needs at least one theme.', 'info');
-  const users = Object.values(s.presentations).filter((p) => p.themeId === id).length;
+  const users = Object.values(s.presentations).filter((p) => p.themeId === id && !p.hidden).length;
   confirmThen(
     {
       title: `Delete the theme “${t.name}”?`,
