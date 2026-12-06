@@ -167,7 +167,12 @@ export function LooksDialog({ onClose }: { onClose: () => void }) {
               {identify ? 'Disable Identify' : 'Enable Identify'}
             </button>
             {preset && (
-              <button className="btn small" onClick={() => s.triggerLook(preset.id)} title="Put this look on the screens">
+              <button
+                className="btn small"
+                // As shown here: changes not saved yet go on the screens too (and Live shows as edited).
+                onClick={() => (draft ? useStore.setState({ liveLook: structuredClone(draft) }) : s.triggerLook(preset.id))}
+                title="Put this look on the screens"
+              >
                 Make Live
               </button>
             )}
