@@ -1,5 +1,6 @@
 import { moveSlides } from '../slideOps';
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type Ref } from 'react';
+import { verseTag } from '../bibleSlides';
 import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
@@ -18,10 +19,16 @@ import { DRAG_MEDIA, Icon, IconButton, nearestGap, setDragPreview, useMarqueeSel
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
 
 /** A slide label's tag on a thumbnail or row. */
-export function LabelTag({ label }: { label: ColorLabel }) {
+export function LabelTag({
+  label,
+  text,
+}: {
+  label: ColorLabel;
+  /** Shown instead of the name (a Bible slide's verse number). */ text?: string;
+}) {
   return (
     <span className="slide-label-tag" style={{ background: label.color, color: inkFor(label.color) }} title={`Label: ${label.name}`}>
-      {label.name}
+      {text ?? label.name}
     </span>
   );
 }
@@ -529,6 +536,8 @@ const SlideThumb = memo(function SlideThumb({
   ref?: Ref<HTMLDivElement>;
 }) {
   const { group, slide } = entry;
+  // A saved Bible passage's slides show their verse numbers, as in Bible mode.
+  const verse = useStore((s) => verseTag(s.presentations[presentationId], group.name, slide));
   const { over, moveAt: dropAt, ...drop } = useMediaDrop(presentationId, slide.id);
   const moveAt = dropAt ?? gapLine ?? null;
   const selected = useStore((s) => s.selectedSlideIds.includes(slide.id));
@@ -564,7 +573,7 @@ const SlideThumb = memo(function SlideThumb({
       <div className="slide-thumb-label" style={{ background: group.color, color: inkFor(group.color) }}>
         <span className="slide-number">{index + 1}</span>
         <span className="slide-group">{entry.indexInGroup === 0 ? group.name : ''}</span>
-        {slide.label && <LabelTag label={slide.label} />}
+        {slide.label && <LabelTag label={slide.label} text={verse ?? undefined} />}
       </div>
     </div>
   );
@@ -627,6 +636,7 @@ function SlideRow({
   ref?: Ref<HTMLDivElement>;
 }) {
   const { group, slide, indexInGroup } = entry;
+  const verse = useStore((s) => verseTag(s.presentations[presentationId], group.name, slide));
   const { over, moveAt: dropAt, ...drop } = useMediaDrop(presentationId, slide.id, 'y');
   const moveAt = dropAt ?? gapLine ?? null;
   const selected = useStore((s) => s.selectedSlideIds.includes(slide.id));
@@ -659,7 +669,7 @@ function SlideRow({
       <span className="slide-row-text">
         {slideWords(slide) || <span className="muted">(blank)</span>}
         <span className="slide-row-tags">
-          {slide.label && <LabelTag label={slide.label} />}
+          {slide.label && <LabelTag label={slide.label} text={verse ?? undefined} />}
           <MediaBadge presentationId={presentationId} slide={slide} />
           <TransitionBadge presentationId={presentationId} slide={slide} />
         </span>

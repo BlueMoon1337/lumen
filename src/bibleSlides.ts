@@ -1,5 +1,5 @@
 import type { Passage, Verse } from './bible';
-import type { BibleSettings, BibleSlot, Group, Settings, Theme } from './types';
+import type { BibleSettings, BibleSlot, Group, Presentation, Settings, Slide, Theme } from './types';
 import { uid } from './util';
 
 /** Bible mode's slides as they're being put together, kept out of the library. */
@@ -40,6 +40,23 @@ export function rangeLabel(verses: Verse[]): string {
 export function verseNumbers(label: string, oneChapter: boolean): string {
   const verses = label.slice(label.lastIndexOf(' ') + 1);
   return oneChapter ? verses.replace(/^\d+:/, '') : verses;
+}
+
+/** A slide label that's a verse reference, as Bible mode names its slides: "Juan 3:16", "Genesis 25:34-26:2". */
+const VERSE_LABEL = /\s\d+:\d+(?:-\d+(?::\d+)?)?$/;
+
+/**
+ * A Bible passage's slide, saved in the library, tagged with its verse number as in Bible mode
+ * ("12", or "5:12" when the presentation's verses are in more than one chapter) rather than the
+ * whole reference its group already names. Null for any other slide (its own label shows).
+ */
+export function verseTag(p: Pick<Presentation, 'groups'> | undefined, groupName: string, slide: Pick<Slide, 'label'>): string | null {
+  const name = slide.label?.name;
+  // Bible mode names a verse's slides and their group alike.
+  if (!p || !name || name !== groupName || !VERSE_LABEL.test(name)) return null;
+  const chapter = (label: string) => label.slice(0, label.lastIndexOf(':'));
+  const oneChapter = p.groups.every((g) => !VERSE_LABEL.test(g.name) || chapter(g.name) === chapter(name));
+  return verseNumbers(name, oneChapter);
 }
 
 const SAMPLE = 'Then he arose and went to Zarephath; y cuando llegó a la puerta de la ciudad, he aquí una mujer viuda';

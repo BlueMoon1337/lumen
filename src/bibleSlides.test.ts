@@ -10,6 +10,7 @@ import {
   rangeLabel,
   slideCapacity,
   splitText,
+  verseTag,
 } from './bibleSlides';
 import { getSequence } from './lyrics';
 import { useStore } from './store';
@@ -295,5 +296,26 @@ describe('long verses', () => {
   it('a template with a bigger font holds fewer characters', () => {
     const t = defaultThemes[0];
     expect(slideCapacity({ ...t, fontSize: 140 })).toBeLessThan(slideCapacity({ ...t, fontSize: 70 }));
+  });
+});
+
+describe('a saved Bible passage in Show mode', () => {
+  const slides = (labels: string[]) => bibleGroups(labels.map((label) => ({ label, text: label })));
+  it('tags each slide with its verse number, as Bible mode does', () => {
+    const p = slides(['1 Tesalonicenses 5:12', '1 Tesalonicenses 5:13']);
+    expect(p.groups.flatMap((g) => g.slides.map((sl) => verseTag(p, g.name, sl)))).toEqual(['12', '13']);
+    // A run of verses, and verses from two chapters (the chapter then shows too).
+    const two = slides(['Genesis 25:30-31', 'Genesis 25:34-26:2']);
+    expect(two.groups.map((g) => verseTag(two, g.name, g.slides[0]))).toEqual(['25:30-31', '25:34-26:2']);
+    const one = slides(['Jeremías 3:15']);
+    expect(verseTag(one, one.groups[0].name, one.groups[0].slides[0])).toBe('15');
+  });
+  it('leaves other labels as they are', () => {
+    const song = {
+      groups: [{ id: 'g', name: 'Verse 1', color: '', slides: [{ id: 's', text: '', label: { name: 'Key change', color: '' } }] }],
+    };
+    expect(verseTag(song, 'Verse 1', song.groups[0].slides[0])).toBeNull();
+    // A label of its own on a Bible slide.
+    expect(verseTag(song, 'Juan 3:16', { label: { name: 'Pastor reads', color: '' } })).toBeNull();
   });
 });
