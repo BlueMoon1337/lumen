@@ -29,6 +29,7 @@ const HIGHLIGHTS = [
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = IS_MAC ? '⌘' : 'Ctrl';
 const ALT = IS_MAC ? '⌥' : 'Alt';
+const CTRL = IS_MAC ? '⌃' : 'Ctrl';
 
 /**
  * Settings ▸ Startup: open Lumen when the computer starts (when the operator logs in). The
@@ -687,9 +688,17 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
           </dt>
           <dd>Audience / Stage screens on or off</dd>
           <dt>
+            <kbd>Shift</kbd> <kbd>{MOD}</kbd> <kbd>1</kbd> / <kbd>{MOD}</kbd> <kbd>4</kbd>
+          </dt>
+          <dd>Edit looks / stage layouts</dd>
+          <dt>
             <kbd>{ALT}</kbd> <kbd>{MOD}</kbd> <kbd>1</kbd>
           </dt>
           <dd>Configure Screens</dd>
+          <dt>
+            <kbd>{CTRL}</kbd> <kbd>S</kbd> <kbd>E</kbd> <kbd>R</kbd> <kbd>B</kbd>
+          </dt>
+          <dd>Show / Edit / Reflow / Bible</dd>
           <dt>
             <kbd>{MOD}</kbd> <kbd>Z</kbd> / <kbd>Shift</kbd> <kbd>{MOD}</kbd> <kbd>Z</kbd>
           </dt>
