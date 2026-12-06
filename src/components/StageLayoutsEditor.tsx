@@ -11,7 +11,7 @@ import { defaultThemes } from '../seed';
 import { adjustBox, copyLayout, LAYOUT_SIZES, layoutTemplates, newStageObject, STAGE_KINDS, STAGE_MENUS, type Box } from '../stageLayouts';
 import { useStore } from '../store';
 import type { StageLayout, StageObject, StageObjectKind } from '../types';
-import { NamePopup, openContextMenu, openPopupAtMenu, type ContextEntries } from './ContextMenu';
+import { NamePopup, openContextMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { undoHint } from './deleting';
 import { Field, HANDLES, RULER, Rulers, Switch, type Handle } from './EditView';
 import { FontSelect } from './FontSelect';
@@ -44,8 +44,10 @@ function menuBelow(el: HTMLElement, entries: ContextEntries) {
   openContextMenu({ clientX: r.left, clientY: r.bottom + 4, preventDefault() {}, stopPropagation() {}, currentTarget: el }, entries);
 }
 
-function renameLayout(l: StageLayout) {
-  openPopupAtMenu(
+/** Rename Layout, under its row in the list. */
+function renameLayout(l: StageLayout, row: Element) {
+  openPopupBelow(
+    row,
     <NamePopup
       title="Rename Layout"
       colors={false}
@@ -62,10 +64,10 @@ function deleteLayout(l: StageLayout) {
   notify(`Deleted the layout “${l.name}”. ${undoHint()}`);
 }
 
-function layoutMenu(l: StageLayout): ContextEntries {
+function layoutMenu(l: StageLayout, row: Element): ContextEntries {
   const s = useStore.getState();
   return [
-    { label: 'Rename…', action: () => renameLayout(l) },
+    { label: 'Rename…', action: () => renameLayout(l, row) },
     { label: 'Duplicate', action: () => s.addStageLayout(copyLayout(l)) },
     '-',
     { label: 'Delete', danger: true, disabled: s.stageLayouts.length <= 1, action: () => deleteLayout(l) },
@@ -104,10 +106,10 @@ function LayoutList({ layout }: { layout?: StageLayout }) {
             key={l.id}
             className={`outline-slide stage-layout-row ${l.id === layout?.id ? 'selected editing' : ''}`}
             onClick={() => s.setUI({ stageLayoutId: l.id, stageObjectId: null })}
-            onDoubleClick={() => renameLayout(l)}
+            onDoubleClick={(e) => renameLayout(l, e.currentTarget)}
             onContextMenu={(e) => {
               s.setUI({ stageLayoutId: l.id, stageObjectId: null });
-              openContextMenu(e, layoutMenu(l));
+              openContextMenu(e, layoutMenu(l, e.currentTarget));
             }}
             title="Right-click to rename, duplicate or delete"
           >
