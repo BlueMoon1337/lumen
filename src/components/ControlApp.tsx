@@ -89,11 +89,18 @@ function useUndoKeys() {
   }, []);
 }
 
+/**
+ * Words being typed: the slide keys leave them alone. A slider, checkbox or button the operator
+ * has just used keeps the focus but not the keys, so the arrows and Space still change slides.
+ */
+const typingIn = (el: EventTarget | null) =>
+  isTypingTarget(el) && !(el instanceof HTMLInputElement && ['range', 'checkbox', 'radio', 'button', 'color'].includes(el.type));
+
 function useShortcuts(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const s = useStore.getState();
       // Slide navigation only in Show, where Edit's arrow keys nudge the selected text box instead.
       // (The function keys clear layers: see presentationCommands.ts.)
