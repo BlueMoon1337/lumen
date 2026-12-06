@@ -1518,11 +1518,9 @@ export const useStore = create<AppState>()(
         },
         renameAudioPlaylist: (id, name) =>
           set((s) => ({ audioPlaylists: s.audioPlaylists.map((pl) => (pl.id === id ? { ...pl, name } : pl)) })),
-        deleteAudioPlaylist: (id) =>
-          set((s) => ({
-            audioPlaylists: s.audioPlaylists.filter((pl) => pl.id !== id),
-            live: s.live.audioFrom === id ? { ...s.live, audioFrom: null } : s.live,
-          })),
+        // The track playing from it plays on, then the music stops (nothing plays from a playlist
+        // that's gone); where it played from stays, so Undo brings the rest of the playlist back too.
+        deleteAudioPlaylist: (id) => set((s) => ({ audioPlaylists: s.audioPlaylists.filter((pl) => pl.id !== id) })),
         addToAudioPlaylist: (playlistId, mediaIds, before) =>
           set((s) => {
             const audio = new Set(s.media.filter((m) => m.kind === 'audio').map((m) => m.id));

@@ -113,6 +113,17 @@ describe('audio playlists', () => {
     redo();
     expect(s().audioPlaylists).toEqual([]);
   });
+
+  it('play on after undoing the deletion of the one playing', () => {
+    installHistory();
+    const pl = s().createAudioPlaylist('Walk-in');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c']);
+    s().playAudio('a', pl);
+    s().deleteAudioPlaylist(pl);
+    expect(upcomingAudio(s())).toEqual([]);
+    undo();
+    expect(upcomingAudio(s())).toEqual(['b', 'c']);
+  });
 });
 
 describe('shuffle', () => {
