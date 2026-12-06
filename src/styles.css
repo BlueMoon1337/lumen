@@ -4897,6 +4897,8 @@ body.resizing-y * {
 
 .labels-tabs {
   align-self: flex-start;
+  /* The dialog's body scrolls; without this the long list squeezes the tabs to nothing. */
+  flex: none;
 }
 
 .labels-tabs button {
