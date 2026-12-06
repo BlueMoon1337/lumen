@@ -290,7 +290,10 @@ interface Actions {
   createAudioPlaylist(name: string): string;
   renameAudioPlaylist(id: string, name: string): void;
   deleteAudioPlaylist(id: string): void;
-  /** Adds tracks to an audio playlist, before `before` (or at the end); tracks already in it move there. */
+  /**
+   * Adds tracks to an audio playlist. Dropped at a place (before `before`, or at the end for null),
+   * tracks already in it move there; with no place given, they stay where they are.
+   */
   addToAudioPlaylist(playlistId: string, mediaIds: string[], before?: string | null): void;
   removeFromAudioPlaylist(playlistId: string, mediaId: string): void;
   updateAudioPlaylist(id: string, patch: Partial<Pick<MediaPlaylist, 'loop' | 'shuffle'>>): void;
@@ -1528,6 +1531,8 @@ export const useStore = create<AppState>()(
             if (before && adding.includes(before)) return {};
             const audioPlaylists = s.audioPlaylists.map((pl) => {
               if (pl.id !== playlistId) return pl;
+              // Added (Add to Playlist, or dropped from elsewhere): tracks in it already stay where they are.
+              if (before === undefined) return { ...pl, items: [...pl.items, ...adding.filter((x) => !pl.items.includes(x))] };
               const rest = pl.items.filter((x) => !adding.includes(x));
               const at = before ? rest.indexOf(before) : -1;
               return { ...pl, items: at < 0 ? [...rest, ...adding] : [...rest.slice(0, at), ...adding, ...rest.slice(at)] };

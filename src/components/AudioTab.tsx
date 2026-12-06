@@ -388,7 +388,8 @@ function AudioPlaylistRow({
             return;
           }
           const d = dropped(e);
-          if (d) s.addToAudioPlaylist(playlist.id, d.ids);
+          // Its own tracks go to the end; others join it (any in it already stay where they are).
+          if (d) s.addToAudioPlaylist(playlist.id, d.ids, d.from === playlist.id ? null : undefined);
           else void importAudio(Array.from(e.dataTransfer.files), playlist.id);
         }}
         title="Drop tracks here to add them. Drag to reorder; double-click to rename."
@@ -425,7 +426,7 @@ function AudioPlaylistRow({
             if (!d) return;
             e.preventDefault();
             e.stopPropagation();
-            s.addToAudioPlaylist(playlist.id, d.ids);
+            s.addToAudioPlaylist(playlist.id, d.ids, d.from === playlist.id ? null : undefined);
           }}
         >
           {tracks.map((m, i) => (

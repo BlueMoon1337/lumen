@@ -24,6 +24,13 @@ describe('audio playlists', () => {
     expect(items(pl)).toEqual(['c', 'a', 'b']);
     s().addToAudioPlaylist(pl, ['b'], 'c');
     expect(items(pl)).toEqual(['b', 'c', 'a']);
+    // Added again with no place given (Add to Playlist): it stays where it is.
+    s().addToAudioPlaylist(pl, ['b']);
+    expect(items(pl)).toEqual(['b', 'c', 'a']);
+    // Dropped at the end of its own playlist: it moves there.
+    s().addToAudioPlaylist(pl, ['b'], null);
+    expect(items(pl)).toEqual(['c', 'a', 'b']);
+    s().addToAudioPlaylist(pl, ['b'], 'c');
     s().removeFromAudioPlaylist(pl, 'c');
     expect(items(pl)).toEqual(['b', 'a']);
     s().renameAudioPlaylist(pl, 'Offering');
