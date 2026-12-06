@@ -293,7 +293,8 @@ export function mediaKeys(key: string): boolean {
   }
   const grid = active?.closest<HTMLElement>('.media-grid');
   if (!grid || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) return false;
-  const tiles = [...grid.querySelectorAll<HTMLElement>('.media-tile')];
+  // Not the items whose files are missing: they can't be shown (clicking one offers to reconnect it).
+  const tiles = [...grid.querySelectorAll<HTMLElement>('.media-tile:not(.missing)')];
   if (!tiles.length) return true;
   const from = tiles.find((t) => t.classList.contains('live'));
   let target: HTMLElement | undefined;
