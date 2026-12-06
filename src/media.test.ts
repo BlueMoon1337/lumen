@@ -287,6 +287,16 @@ describe('logos', () => {
     s().pressLogo();
     expect(s().live).toMatchObject({ logo: false, mediaId: null });
   });
+  it('go off when the one on screen leaves the Logo tab, so the next one added waits for the button', () => {
+    s().setActiveMedia('logo', 'i1');
+    s().toggleLogo();
+    expect(s().live.logo).toBe(true);
+    s().setInTab('logo', ['i1'], false);
+    expect(s().live.logo).toBe(false);
+    s().setInTab('logo', ['v2'], true);
+    expect(s().settings.logoMediaId).toBe('v2');
+    expect(buildFrame(s()).logoMediaId).toBeFalsy();
+  });
 });
 
 describe('a theme that keeps its background', () => {

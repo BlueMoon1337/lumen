@@ -1446,6 +1446,9 @@ export const useStore = create<AppState>()(
               media: s.media.map((m) => (m.id === id ? (on ? joinTab(m, tab) : { ...m, [tab]: undefined }) : m)),
               settings:
                 on && !active ? { ...s.settings, [key]: id } : !on && active === id ? { ...s.settings, [key]: undefined } : s.settings,
+              // The logo on screen taken out of its tab goes off, as with no active logo (setActiveMedia):
+              // left on, the next one added would go straight on air.
+              ...(tab === 'logo' && !on && active === id && s.live.logo ? { live: { ...s.live, logo: false } } : {}),
             };
           }),
         setInTab: (tab, ids, on) => {
