@@ -43,7 +43,12 @@ type Doc = Pick<
   | 'stageLayouts'
 > & {
   settings: Pick<Settings, SettingKey>;
+  /** The rest of the library, kept for a step that replaces all of it (Restore Backup). */
+  rest?: Pick<AppState, 'bibles' | 'fonts' | 'screens' | 'liveLook' | 'settings'>;
 };
+
+/** Steps that replace the whole library: undo puts back everything they replaced, not just the parts above. */
+const WHOLE_LIBRARY = new Set(['Import Library']);
 
 interface Entry {
   label: string;
@@ -74,8 +79,11 @@ let finishing: string | null = null;
 
 const publish = () => useHistory.setState({ undo: undoStack.at(-1)?.label ?? null, redo: redoStack.at(-1)?.label ?? null });
 
-function docOf(s: AppState): Doc {
+function docOf(s: AppState, label?: string): Doc {
   return {
+    ...(label && WHOLE_LIBRARY.has(label)
+      ? { rest: { bibles: s.bibles, fonts: s.fonts, screens: s.screens, liveLook: s.liveLook, settings: s.settings } }
+      : {}),
     presentations: s.presentations,
     themes: s.themes,
     playlists: s.playlists,
@@ -142,7 +150,8 @@ function restore(doc: Doc) {
       ...(s.mediaPlaylistId && !doc.mediaPlaylists.some((pl) => pl.id === s.mediaPlaylistId)
         ? { mediaPlaylistId: null, mediaFilter: s.mediaFilter === 'playlist' ? ('all' as const) : s.mediaFilter }
         : {}),
-      settings: { ...s.settings, ...doc.settings },
+      settings: { ...(doc.rest?.settings ?? s.settings), ...doc.settings },
+      ...(doc.rest && { bibles: doc.rest.bibles, fonts: doc.rest.fonts, screens: doc.rest.screens, liveLook: doc.rest.liveLook }),
       selectedPresentationId: s.selectedPresentationId && presentations[s.selectedPresentationId] ? s.selectedPresentationId : null,
       selectedPlaylistItemId: inPlaylist(s.selectedPlaylistItemId) ? s.selectedPlaylistItemId : null,
       selectedSlideIds: s.selectedSlideIds.filter((id) => slides.has(id)),
@@ -173,7 +182,7 @@ function describe(label: string, result: Doc, other: Doc) {
 export function undo(): string | null {
   const entry = undoStack.pop();
   if (!entry) return null;
-  const now = docOf(useStore.getState());
+  const now = docOf(useStore.getState(), entry.label);
   redoStack.push({ label: entry.label, doc: now });
   restore(entry.doc);
   publish();
@@ -183,7 +192,7 @@ export function undo(): string | null {
 export function redo(): string | null {
   const entry = redoStack.pop();
   if (!entry) return null;
-  const now = docOf(useStore.getState());
+  const now = docOf(useStore.getState(), entry.label);
   undoStack.push({ label: entry.label, doc: now, key: null, time: 0, call: -1 });
   restore(entry.doc);
   publish();
@@ -249,7 +258,7 @@ function onChange(state: AppState, prev: AppState) {
   }
   const label = current?.label ?? finishing ?? 'Change';
   finishing = null;
-  undoStack.push({ label, doc: docOf(prev), key: current?.key ?? null, time: now, call: current?.call ?? -1 });
+  undoStack.push({ label, doc: docOf(prev, label), key: current?.key ?? null, time: now, call: current?.call ?? -1 });
   if (undoStack.length > LIMIT) undoStack.shift();
   redoStack = [];
   publish();

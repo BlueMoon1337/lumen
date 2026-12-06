@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BIBLE_DRAFT_ID } from './bibleSlides';
 import { clearHistory, installHistory, redo, undo, undoBatch, useHistory } from './history';
-import { useStore } from './store';
+import { useStore, type LibraryData } from './store';
 
 installHistory();
 
@@ -25,6 +25,34 @@ describe('undo and redo', () => {
     undo();
     expect(get()).toBeUndefined();
     expect(s().live.stageSlide).toBeNull();
+  });
+
+  it('puts back the Bibles, fonts, screens and settings a restored backup replaced', () => {
+    const bible = { id: 'bible-x', name: 'Test Bible', abbreviation: 'TB', books: [] };
+    const font = { id: 'font-x', family: 'Test Sans', weight: 400, italic: false, fileName: 'test.ttf' };
+    useStore.setState({ bibles: [bible], fonts: [font] });
+    s().updateSettings({ crossfadeSongs: true });
+    const { presentations, themes, playlists, media, messages, activePlaylistId, screens } = s();
+    const { mediaPlaylists, audioPlaylists, libraries, looks, liveLook, stageLayouts } = s();
+    const backup: LibraryData = {
+      ...{ presentations, themes, playlists, media, messages, activePlaylistId, bibles: [], fonts: [] },
+      ...{ mediaPlaylists, audioPlaylists, libraries, looks, liveLook, stageLayouts },
+      settings: { ...s().settings, crossfadeSongs: undefined },
+      screens: { ...screens, audienceEnabled: !screens.audienceEnabled },
+    };
+    clearHistory();
+    s().importLibrary(structuredClone(backup));
+    expect(s().bibles).toEqual([]);
+    undo();
+    expect(s().bibles).toEqual([bible]);
+    expect(s().fonts).toEqual([font]);
+    expect(s().screens.audienceEnabled).toBe(screens.audienceEnabled);
+    expect(s().settings.crossfadeSongs).toBe(true);
+    redo();
+    expect(s().bibles).toEqual([]);
+    expect(s().settings.crossfadeSongs).toBeUndefined();
+    expect(s().screens.audienceEnabled).toBe(!screens.audienceEnabled);
+    undo();
   });
 
   it('undoes and redoes a step, naming it', () => {
