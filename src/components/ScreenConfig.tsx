@@ -90,8 +90,9 @@ function statusOf(p: PlannedOutput | undefined, openHosts: string[], enabled: bo
   if (!p) return { text: '', tone: 'idle' };
   if (p.status === 'placeholder') return { text: 'Placeholder · not shown', tone: 'idle' };
   if (p.status === 'disconnected') return { text: 'Disconnected', tone: 'warn' };
-  if (openHosts.includes(hostKey(p))) return { text: p.status === 'window' ? 'Showing in a window' : 'Showing', tone: 'ok' };
+  // Before the window: one on its display may be showing another kind of screen.
   if (!enabled) return { text: 'Screen off', tone: 'idle' };
+  if (openHosts.includes(hostKey(p))) return { text: p.status === 'window' ? 'Showing in a window' : 'Showing', tone: 'ok' };
   return { text: desktop() ? 'Opening…' : 'Click the screen switch to show', tone: 'idle' };
 }
 
