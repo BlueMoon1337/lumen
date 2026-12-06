@@ -4,7 +4,7 @@ import { loadMedia, useMedia } from '../media';
 import { useThumbnail } from '../thumbnails';
 import { convertHeicPhotos } from '../heic';
 import { dismiss, notify } from '../notices';
-import { useStore } from '../store';
+import { mimeFromName, useStore } from '../store';
 import { fitsTab, type MediaItem, type MediaPlaylist } from '../types';
 import { foldText, formatDuration } from '../util';
 import { CameraFill } from './Canvas';
@@ -106,7 +106,8 @@ export async function importMediaFiles(
   });
   const audio = added.filter((m) => m.kind === 'audio').length;
   if (audio) notify(`${audio === 1 ? 'The audio file went' : 'Audio files went'} to the Audio tab, in the live panel.`, 'info');
-  const skipped = files.length - added.length;
+  // Files of other kinds (a file that couldn't be saved has its own notice, from addMediaFiles).
+  const skipped = files.filter((f) => !/^(image|video|audio)\//.test(f.type || mimeFromName(f.name))).length;
   if (skipped)
     notify(
       `${skipped} file${skipped === 1 ? " isn't an image or video" : "s aren't images or videos"}, so ${skipped === 1 ? 'it was' : 'they were'} left out.`,
