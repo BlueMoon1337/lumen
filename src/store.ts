@@ -1989,15 +1989,18 @@ export const useStore = create<AppState>()(
           whenTimerEnds(null);
         },
 
-        importLibrary: (data) =>
-          set({
+        importLibrary: (data) => {
+          const libraries = librariesFor(data.libraries, data.presentations);
+          set((s) => ({
             ...upgradeTransitions(data),
             // Settings added since the backup was made take their defaults, as at launch (merge).
             settings: { ...defaultSettings, ...data.settings },
             bibles: data.bibles ?? [],
             mediaPlaylists: data.mediaPlaylists ?? [],
             audioPlaylists: data.audioPlaylists ?? [],
-            libraries: librariesFor(data.libraries, data.presentations),
+            libraries,
+            // A library made since the backup is gone: open one it has, so what's made next shows up.
+            libraryCategory: libraries.some((l) => l.id === s.libraryCategory) ? s.libraryCategory : libraries[0].id,
             looks: data.looks?.length ? data.looks : [DEFAULT_LOOK],
             liveLook: data.liveLook ?? DEFAULT_LOOK,
             stageLayouts: data.stageLayouts?.length ? data.stageLayouts : DEFAULT_STAGE_LAYOUTS,
@@ -2014,7 +2017,8 @@ export const useStore = create<AppState>()(
             stageLayoutId: null,
             stageObjectId: null,
             live: emptyLive,
-          }),
+          }));
+        },
       };
     },
     {

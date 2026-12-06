@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shownTimer, shownVideoClock, timerRemaining } from './clock';
 import { buildFrame } from './frame';
-import { useStore } from './store';
+import { useStore, type LibraryData } from './store';
 import { foldText, formatDuration, parseDuration } from './util';
 
 const titled = (title: string) => Object.values(useStore.getState().presentations).find((p) => p.title === title)!;
@@ -265,5 +265,20 @@ describe('searching by name', () => {
     expect(foldText('Canción del SEÑOR')).toBe('cancion del senor');
     expect(foldText('Canción').includes(foldText('cancion'))).toBe(true);
     expect(foldText('Ñandú')).toBe('nandu');
+  });
+});
+
+describe('restoring a backup', () => {
+  it('opens a library the backup has, so new presentations show up', () => {
+    const s = () => useStore.getState();
+    const { presentations, themes, playlists, media, messages, activePlaylistId, settings, screens, bibles, fonts } = s();
+    const { mediaPlaylists, audioPlaylists, libraries, looks, liveLook, stageLayouts } = s();
+    const backup: LibraryData = structuredClone({
+      ...{ presentations, themes, playlists, media, messages, activePlaylistId, settings, screens, bibles, fonts },
+      ...{ mediaPlaylists, audioPlaylists, libraries, looks, liveLook, stageLayouts },
+    });
+    s().createLibrary('Made after the backup');
+    s().importLibrary(backup);
+    expect(s().libraries.map((l) => l.id)).toContain(s().libraryCategory);
   });
 });
