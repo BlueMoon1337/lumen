@@ -88,9 +88,10 @@ export function Stepper({
   const [draft, setDraft] = useState<string | null>(null);
   const clamp = (v: number) => Math.max(min, Math.min(max, Number(v.toFixed(decimals))));
   const shown = `${Number(value.toFixed(decimals))}${suffix}`;
+  // Only what was typed, and only a change: clicking in and out leaves the slide's own style alone.
   const commit = (text: string) => {
     const v = parseFloat(text);
-    if (Number.isFinite(v)) onChange(clamp(v));
+    if (draft !== null && Number.isFinite(v) && clamp(v) !== value) onChange(clamp(v));
     setDraft(null);
   };
   const by = (sign: 1 | -1) => onChange(clamp(value + sign * step));
