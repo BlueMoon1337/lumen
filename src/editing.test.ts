@@ -35,6 +35,17 @@ describe('slide editing', () => {
     expect(get().groups[1].color).toBe('#00ff00');
   });
 
+  it('keeps a PowerPoint slide pasted into a song through a reflow', () => {
+    const get = make('[Verse 1]\na\n\nb');
+    const s = useStore.getState();
+    const target = get().groups[0].slides[1];
+    s.updateSlide(get().id, target.id, { text: '', source: { picture: 'pic-1', text: 'Welcome', number: 3, file: 'deck-1' } });
+
+    s.setPresentationText(get().id, presentationToText(get()).replace('a', 'a changed'));
+    expect(get().groups[0].slides[0].text).toBe('a changed');
+    expect(get().groups[0].slides[1]).toMatchObject({ id: target.id, source: { picture: 'pic-1', file: 'deck-1' } });
+  });
+
   it('keeps two groups of the same name apart through a reflow', () => {
     const get = make('[Chorus]\na\n\n[Bridge]\nb');
     const s = useStore.getState();

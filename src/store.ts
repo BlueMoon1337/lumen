@@ -779,6 +779,8 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
             label: was.label,
             transition: was.transition,
             media: was.media,
+            // A PowerPoint or Keynote slide pasted into it keeps its picture.
+            source: was.source,
           }
         : slide;
     });

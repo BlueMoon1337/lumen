@@ -18,6 +18,7 @@ export function formatClock(date = new Date()): string {
 
 /** Parses "5", "5:30" or "1:05:30" into milliseconds. */
 export function parseDuration(text: string): number | null {
+  if (!text.trim()) return null;
   const parts = text
     .trim()
     .split(':')

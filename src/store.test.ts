@@ -203,5 +203,7 @@ describe('timer', () => {
     expect(parseDuration('5')).toBe(300_000);
     expect(parseDuration('2:30')).toBe(150_000);
     expect(parseDuration('abc')).toBeNull();
+    // An emptied box keeps the length it had.
+    expect(parseDuration('  ')).toBeNull();
   });
 });
