@@ -44,6 +44,29 @@ export function deletePresentation(id: string) {
   );
 }
 
+/** Deletes several presentations (the library's highlight) after one question, as one step to undo. */
+export function deletePresentations(ids: string[]) {
+  const s = st();
+  const doomed = ids.flatMap((id) => s.presentations[id] ?? []);
+  if (doomed.length <= 1) return doomed[0] && deletePresentation(doomed[0].id);
+  const gone = new Set(doomed.map((p) => p.id));
+  const inPlaylists = s.playlists.some((pl) => pl.items.some((it) => it.type === 'presentation' && gone.has(it.presentationId)));
+  const live = [s.live.slide, s.live.announcement].some((ref) => ref && gone.has(ref.presentationId));
+  confirmThen(
+    {
+      title: `Delete ${count(doomed.length, 'presentation')}?`,
+      message: sentences(
+        inPlaylists && 'They come out of the playlists they’re in, too.',
+        live && 'One of them is on screen, and will be cleared.',
+        undoHint(),
+      ),
+      confirmLabel: 'Delete',
+      danger: true,
+    },
+    () => undoBatch(`Delete ${count(doomed.length, 'Presentation')}`, () => doomed.forEach((p) => st().deletePresentation(p.id))),
+  );
+}
+
 /** Deletes a slide (no question: it's one slide, and Undo brings it back). */
 export const deleteSlide = (presentationId: string, slideId: string) => deleteSlides(presentationId, [slideId]);
 

@@ -11,11 +11,20 @@
 import { useEffect } from 'react';
 import { notify } from '../notices';
 import { recordStep } from '../richText';
+import { useLibrarySelection } from '../selection';
 import { useStore, type AppState } from '../store';
 import type { Presentation } from '../types';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
-import { cutSlides, deleteLibrary, deletePlaylist, deletePresentation, deleteSlides, removePlaylistItem } from './deleting';
+import {
+  cutSlides,
+  deleteLibrary,
+  deletePlaylist,
+  deletePresentation,
+  deletePresentations,
+  deleteSlides,
+  removePlaylistItem,
+} from './deleting';
 import { readClipboard } from './fileCommands';
 import { openSearch } from './toolbarState';
 import { shortcut } from './ui';
@@ -407,7 +416,12 @@ export function runIn(cmd: EditCommand, ctx: EditContext) {
       return void runOnText(cmd, ctx.el, ctx.saved);
     case 'library':
       if (cmd === 'duplicate') st().duplicatePresentation(ctx.presentationId);
-      if (cmd === 'delete') deletePresentation(ctx.presentationId);
+      if (cmd === 'delete') {
+        // Several highlighted (⌘- or ⇧-clicked): all of them, as their menu acts on all of them.
+        const ids = useLibrarySelection.getState().ids;
+        if (ids.length > 1) deletePresentations(ids);
+        else deletePresentation(ctx.presentationId);
+      }
       return;
     case 'playlist':
       return cmd === 'delete' && removePlaylistItem(ctx.itemId);

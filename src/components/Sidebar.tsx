@@ -1,4 +1,4 @@
-import { useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { importFiles } from '../commands';
 import { libraryIcon } from '../libraryIcons';
 import { useStore } from '../store';
@@ -324,6 +324,12 @@ function LibraryItems() {
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [presentations, category, filter]);
   const order = useMemo(() => list.map((p) => p.id), [list]);
+  // The highlight is only ever of rows that are shown, so Delete never takes a hidden one.
+  useEffect(() => {
+    const sel = useLibrarySelection.getState();
+    const shown = sel.ids.filter((id) => order.includes(id));
+    if (shown.length !== sel.ids.length) useLibrarySelection.setState({ ids: shown });
+  }, [order]);
 
   return (
     <div
@@ -350,7 +356,7 @@ function LibraryItems() {
         {list.map((p) => (
           <li
             key={p.id}
-            className={`item-row ${(selectedId === p.id && !selectedItem) || (highlighted.length > 1 && highlighted.includes(p.id)) ? 'selected' : ''}`}
+            className={`item-row ${(highlighted.length > 1 ? highlighted.includes(p.id) : selectedId === p.id && !selectedItem) ? 'selected' : ''}`}
             draggable
             onDragStart={(e) => {
               // A highlighted presentation takes the rest of the highlight with it.
