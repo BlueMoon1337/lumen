@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { CROSSFADE_MAX, songCrossfade } from '../countdowns';
 import { inkFor } from '../theme';
@@ -372,14 +372,17 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
   const bibles = useStore((s) => s.bibles);
   const fonts = useStore((s) => s.fonts);
   const s = useStore.getState();
-  const [copperplate] = useState(() =>
-    fonts.some((f) => /^copperplate/i.test(f.family))
-      ? 'added'
-      : isFontInstalled('Copperplate')
-        ? 'installed'
-        : isFontInstalled('Copperplate Gothic Light')
-          ? 'gothic'
-          : 'missing',
+  // Follows the font files added and removed below.
+  const copperplate = useMemo(
+    () =>
+      fonts.some((f) => /^copperplate/i.test(f.family))
+        ? 'added'
+        : isFontInstalled('Copperplate')
+          ? 'installed'
+          : isFontInstalled('Copperplate Gothic Light')
+            ? 'gothic'
+            : 'missing',
+    [fonts],
   );
   const screens = useStore((s) => s.screens.screens);
   const displayCount = useDisplays((s) => s.displays.length);
