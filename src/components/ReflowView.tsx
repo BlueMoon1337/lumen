@@ -105,6 +105,8 @@ function FormattingHelp() {
         <dd>A slide with no words</dd>
         <dt>\[Repeat 2x]</dt>
         <dd>A backslash keeps a line as words, not a group, caption or note</dd>
+        <dt>\</dt>
+        <dd>Alone on a line: an empty line in the slide</dd>
       </dl>
       <p className="small-print muted">
         Per-slide layout and backgrounds made in Edit are kept when you reflow, as long as the group keeps its name.

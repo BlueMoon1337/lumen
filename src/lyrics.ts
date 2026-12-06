@@ -88,11 +88,15 @@ export function parseLyrics(text: string): { groups: Group[]; arrangement: strin
   let current: { name: string; slides: Slide[] } | null = null;
   let slide: Slide | null = null;
   let blank = false;
+  // The slide's lines of words, empty ones (a backslash alone) included.
+  let words: string[] = [];
 
   const closeSlide = () => {
+    if (slide) slide.text = words.join('\n');
     if (current && slide && (slide.text || slide.caption || slide.notes || blank)) current.slides.push(slide);
     slide = null;
     blank = false;
+    words = [];
   };
   const closeGroup = () => {
     closeSlide();
@@ -132,8 +136,7 @@ export function parseLyrics(text: string): { groups: Group[]; arrangement: strin
     if (!slide) slide = { id: uid(), text: '' };
     const trimmed = line.trim();
     if (trimmed.startsWith('\\')) {
-      const words = trimmed.slice(1);
-      slide.text = slide.text ? `${slide.text}\n${words}` : words;
+      words.push(trimmed.slice(1));
     } else if (trimmed === BLANK_SLIDE) {
       blank = true;
     } else if (trimmed.startsWith('~')) {
@@ -142,7 +145,7 @@ export function parseLyrics(text: string): { groups: Group[]; arrangement: strin
       const note = trimmed.slice(1).trim();
       slide.notes = slide.notes ? `${slide.notes}\n${note}` : note;
     } else {
-      slide.text = slide.text ? `${slide.text}\n${trimmed}` : trimmed;
+      words.push(trimmed);
     }
   }
   closeGroup();
@@ -233,11 +236,12 @@ export function presentationToText(p: Presentation): string {
     }
     seen.add(group.id);
     const slides = group.slides.map((s) => {
-      const lines = s.text ? s.text.split('\n').map((l) => (needsEscape(l) ? `\\${l.trim()}` : l)) : [];
+      // A slide with no words and nothing else written would vanish (and its media move to the next).
+      if (!s.text.trim() && !s.caption && !s.notes) return BLANK_SLIDE;
+      // An empty line in the words is a backslash alone: written empty, it would start a new slide.
+      const lines = s.text.trim() ? s.text.split('\n').map((l) => (!l.trim() ? '\\' : needsEscape(l) ? `\\${l.trim()}` : l)) : [];
       if (s.caption) lines.push(`~ ${s.caption}`);
       if (s.notes) lines.push(...s.notes.split('\n').map((n) => `> ${n}`));
-      // A slide with no words and nothing else written would vanish (and its media move to the next).
-      if (!lines.some((l) => l.trim())) return BLANK_SLIDE;
       return lines.join('\n');
     });
     blocks.push([header, slides.join('\n\n')].join('\n'));

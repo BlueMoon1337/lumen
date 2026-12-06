@@ -58,6 +58,18 @@ describe('presentationToText', () => {
     expect(again.arrangement).toHaveLength(2);
   });
 
+  it('keeps an empty line in a slide’s words as one slide', () => {
+    const p = make('[Verse 1]\nx\n\ny');
+    p.groups[0].slides[0].text = 'line one\n\nline three';
+    p.groups[0].slides[1].text = '\nlow down\n';
+    const text = presentationToText(p);
+    expect(text).toBe('[Verse 1]\nline one\n\\\nline three\n\n\\\nlow down\n\\');
+    expect(parseLyrics(text).groups[0].slides.map((sl) => sl.text)).toEqual(['line one\n\nline three', '\nlow down\n']);
+    // A slide of only empty lines is a blank one.
+    p.groups[0].slides[1].text = '\n';
+    expect(presentationToText(p)).toBe('[Verse 1]\nline one\n\\\nline three\n\n(blank)');
+  });
+
   it('keeps words that look like a header, caption or note as words', () => {
     const p = make('[Chorus]\nx');
     p.groups[0].slides[0].text = '[Repeat 2x]\n~ not a caption\n> not a note\n(blank)\n\\back';
