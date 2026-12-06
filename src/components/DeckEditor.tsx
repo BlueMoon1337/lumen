@@ -176,7 +176,11 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
       .catch((e: unknown) => notify(`Couldn’t save the slide: ${e instanceof Error ? e.message : String(e)}`, 'error'))
       .finally(() => pending.current--);
   };
-  const change = (fn: (e: DeckElement) => DeckElement) => shown && selected !== null && commit(updateElement(shown, selected, fn));
+  // The selection as it is when it runs: a right-click selects and builds its menu in one go.
+  const change = (fn: (e: DeckElement) => DeckElement) => {
+    const { shown: sl, selected: i, commit: save } = latest.current;
+    if (sl && i !== null) save(updateElement(sl, i, fn));
+  };
   /** The selected shape in the middle of the slide: across, down or both. */
   const center = (axis: 'both' | 'x' | 'y' = 'both') =>
     change((x) => {
@@ -301,6 +305,8 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
   };
 
   const startTextEditing = () => {
+    const { shown, selected } = latest.current;
+    const element = shown && selected !== null ? shown.elements[selected] : undefined;
     if (!element || element.kind !== 'shape' || selected === null || !shown) return;
     if (!element.text) {
       // A shape without text gets an empty paragraph to type into.
@@ -346,9 +352,9 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
     }
   };
 
-  const elementMenu = (): ContextEntries => [
-    element?.kind === 'shape' && { label: 'Edit Text', shortcut: '↩', action: startTextEditing },
-    element?.kind === 'shape' && '-',
+  const elementMenu = (el = element): ContextEntries => [
+    el?.kind === 'shape' && { label: 'Edit Text', shortcut: '↩', action: startTextEditing },
+    el?.kind === 'shape' && '-',
     { label: 'Cut', shortcut: shortcut('X'), action: () => (copy(), remove()) },
     { label: 'Copy', shortcut: shortcut('C'), action: copy },
     { label: 'Paste', shortcut: shortcut('V'), disabled: !canPaste(), action: paste },
@@ -363,9 +369,10 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
     { label: 'Send to Back', action: () => restack(-Infinity) },
   ];
   const restack = (by: number) => {
-    if (!shown || selected === null) return;
-    const r = restackElement(shown, selected, by);
-    commit(r.slide);
+    const { shown: sl, selected: i } = latest.current;
+    if (!sl || i === null) return;
+    const r = restackElement(sl, i, by);
+    latest.current.commit(r.slide);
     setSelected(r.index);
   };
 
@@ -506,7 +513,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
                   if (hit === null) return;
                   e.preventDefault();
                   setSelected(hit);
-                  openContextMenu(e, elementMenu());
+                  openContextMenu(e, elementMenu(shown!.elements[hit]));
                 }}
               />
               {element && !element.template && !editingText && (
