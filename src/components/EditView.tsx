@@ -17,6 +17,7 @@ import { linkedText } from '../textEffects';
 import { canUngroup } from '../slideOps';
 import { centered, centerOn, snapToCenter, SNAP_PX, type Rect } from '../snap';
 import { useMedia } from '../media';
+import { isTypingTarget } from '../util';
 import { useStore } from '../store';
 import {
   applyMark,
@@ -758,6 +759,16 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
     setDraft(null);
     setPicker(null);
   }, [slide?.id]);
+
+  // The text box selected without a click on it (a new slide, the Objects list): the keys go to it,
+  // so Enter edits it rather than pressing the button that added the slide again.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!selected || !slide || (active && active !== document.body && (isTypingTarget(active) || areaRef.current?.contains(active))))
+      return;
+    areaRef.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, slide?.id]);
 
   const innerW = area.w - RULER;
   const innerH = area.h - RULER;
