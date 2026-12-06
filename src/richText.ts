@@ -160,22 +160,37 @@ function selectionIn(root: HTMLElement, base: BaseStyle): { start: number; end: 
   return { start: offsetOf(root, r.startContainer, r.startOffset, base), end: offsetOf(root, r.endContainer, r.endOffset, base) };
 }
 
-/** The DOM point at a character offset in an editor filled by richToHtml (text and <br> only, inside b/i/u). */
+/**
+ * The DOM point at a character offset in an editor, counted as domRuns reads it: text, <br>, and
+ * the line a block starts (the browser puts pasted lines in <div>s).
+ */
 function pointAt(root: Node, offset: number): { node: Node; offset: number } {
   let left = offset;
+  let ended = true;
   let found: { node: Node; offset: number } | null = null;
   const walk = (node: Node) => {
-    for (const child of Array.from(node.childNodes)) {
+    const children = Array.from(node.childNodes);
+    children.forEach((child, index) => {
       if (found) return;
       if (child.nodeType === 3) {
-        const n = child.textContent?.length ?? 0;
-        if (left <= n) return void (found = { node: child, offset: left });
-        left -= n;
+        const text = child.textContent ?? '';
+        if (!text) return;
+        if (left <= text.length) return void (found = { node: child, offset: left });
+        left -= text.length;
+        ended = text.endsWith('\n');
       } else if ((child as Element).tagName === 'BR') {
-        if (left === 0) return void (found = { node, offset: Array.from(node.childNodes).indexOf(child) });
+        if (left === 0) return void (found = { node, offset: index });
         left -= 1;
-      } else walk(child);
-    }
+        ended = true;
+      } else {
+        if (BLOCKS.has((child as Element).tagName) && !ended) {
+          if (left === 0) return void (found = { node, offset: index });
+          left -= 1;
+          ended = true;
+        }
+        walk(child);
+      }
+    });
   };
   walk(root);
   return found ?? { node: root, offset: root.childNodes.length };
