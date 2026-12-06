@@ -10,7 +10,7 @@ import { AUDIO_LIBRARY, mimeFromName, upcomingAudio, useStore } from '../store';
 import type { MediaItem, MediaPlaylist } from '../types';
 import { foldText, formatDuration } from '../util';
 import { NamePopup, openContextMenu, openPopupAtMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
-import { deleteAudioPlaylist, deleteMedia } from './deleting';
+import { deleteAudioPlaylist, deleteMedia, deleteMediaItems } from './deleting';
 import { RandomCountdown } from './RandomCountdown';
 import { Dialog, DRAG_AUDIO, setDragLabel, FilterField, hasOutsideFiles, Icon, IconButton, pickFiles, SectionHeader } from './ui';
 
@@ -755,7 +755,8 @@ function LibraryRow({
           '-',
           ...finderEntry(ids.map((id) => st().media.find((x) => x.id === id)).filter((x): x is MediaItem => !!x)),
           { label: 'Rename…', action: () => renameTrack(m) },
-          { label: 'Delete…', danger: true, action: () => deleteMedia(m.id) },
+          // All the selected tracks, as Add to Playlist does.
+          { label: ids.length > 1 ? `Delete ${ids.length} Tracks…` : 'Delete…', danger: true, action: () => deleteMediaItems(ids) },
         ]);
       }}
     >
