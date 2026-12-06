@@ -26,6 +26,23 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
   const latest = useRef(text);
   latest.current = text;
   const dirty = useRef(false);
+  // The presentation's words as last shown or committed here.
+  const known = useRef(text);
+
+  // Changes made elsewhere meanwhile (the slide list's menus, Undo) show here, rather than the next
+  // keystroke putting the old words back. What's typed is left as typed while it's being committed.
+  useEffect(() => {
+    const now = presentationToText(p);
+    if (now === known.current || dirty.current) return;
+    known.current = now;
+    setText(now);
+  }, [p]);
+
+  const commit = (value: string) => {
+    setPresentationText(p.id, value);
+    const after = useStore.getState().presentations[p.id];
+    if (after) known.current = presentationToText(after);
+  };
 
   // Commit shortly after typing stops; flush on unmount so nothing is lost.
   useEffect(
@@ -41,7 +58,7 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
     dirty.current = true;
     clearTimeout(pending.current);
     pending.current = setTimeout(() => {
-      setPresentationText(p.id, value);
+      commit(value);
       dirty.current = false;
     }, 300);
   };
