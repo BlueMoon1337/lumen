@@ -30,6 +30,20 @@ describe('audio playlists', () => {
     expect(s().audioPlaylists[0].name).toBe('Offering');
   });
 
+  it('go on from the track playing when it is taken out of the playlist', () => {
+    useStore.setState({ media: [...s().media, track('d')] });
+    const pl = s().createAudioPlaylist('Walk-in');
+    s().addToAudioPlaylist(pl, ['a', 'b', 'c', 'd']);
+    s().playAudio('b', pl);
+    s().removeFromAudioPlaylist(pl, 'b');
+    expect(upcomingAudio(s())).toEqual(['c', 'd']);
+    s().audioEnded();
+    expect(s().live.audioId).toBe('c');
+    s().audioEnded();
+    s().audioEnded();
+    expect(s().live.audioId).toBeNull();
+  });
+
   it('move up and down the list', () => {
     const [a, b, c] = ['A', 'B', 'C'].map((n) => s().createAudioPlaylist(n));
     s().moveAudioPlaylists([c], a);

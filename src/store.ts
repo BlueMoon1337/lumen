@@ -717,7 +717,8 @@ function queueAfter(
   const inOrder = new Set(src.order);
   if (src.shuffle) return (queue ?? []).filter((x) => x !== id && inOrder.has(x));
   const at = src.order.indexOf(id);
-  const base = at < 0 ? src.order : [...src.order.slice(at + 1), ...(src.loop ? src.order.slice(0, at) : [])];
+  // A track no longer in the playlist has no place in it: the order arranged is what follows it.
+  const base = at < 0 ? (queue ? [] : src.order) : [...src.order.slice(at + 1), ...(src.loop ? src.order.slice(0, at) : [])];
   if (!queue) return base;
   const kept = queue.filter((x) => x !== id && inOrder.has(x));
   const arranged = new Set(kept);
@@ -1535,11 +1536,16 @@ export const useStore = create<AppState>()(
             return { audioPlaylists, ...requeued(s, audioPlaylists) };
           }),
         removeFromAudioPlaylist: (playlistId, mediaId) =>
-          set((s) => ({
-            audioPlaylists: s.audioPlaylists.map((pl) =>
+          set((s) => {
+            const audioPlaylists = s.audioPlaylists.map((pl) =>
               pl.id === playlistId ? { ...pl, items: pl.items.filter((x) => x !== mediaId) } : pl,
-            ),
-          })),
+            );
+            // The track playing, taken out of the playlist it plays from: the ones that were to follow
+            // it still do, in order (its place goes with it, and the playlist would start over).
+            const { live } = s;
+            if (live.audioId !== mediaId || live.audioFrom !== playlistId || audioSource(s, playlistId)?.shuffle) return { audioPlaylists };
+            return { audioPlaylists, live: { ...live, audioQueue: upcomingAudio(s), audioArranged: true } };
+          }),
         updateAudioPlaylist: (id, patch) =>
           set((s) => {
             const audioPlaylists = s.audioPlaylists.map((pl) => (pl.id === id ? { ...pl, ...patch } : pl));
