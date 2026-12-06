@@ -96,8 +96,8 @@ export async function importMediaFiles(
   if (working !== null) dismiss(working);
   if (converted) notify(`${converted === 1 ? 'A HEIC photo was' : `${converted} HEIC photos were`} added as JPEG.`, 'success', 3500);
   for (const name of failed) notify(`“${name}” couldn’t be converted from HEIC: the photo may be damaged.`, 'error', 9000);
-  // Imported in the Backgrounds, Countdowns, Outro or Logo tab, they go in that tab.
-  const tab = useStore.getState().mediaFilter;
+  // Imported in the Backgrounds, Countdowns, Outro or Logo tab, they go in that tab (not when they're for a playlist).
+  const tab = playlistId ? null : useStore.getState().mediaFilter;
   const added = await useStore.getState().addMediaFiles(files, playlistId, {
     background: options?.background ?? tab === 'background',
     countdown: options?.countdown ?? tab === 'countdown',
