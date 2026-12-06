@@ -10,6 +10,7 @@
  */
 import { useEffect } from 'react';
 import { notify } from '../notices';
+import { recordStep } from '../richText';
 import { useStore, type AppState } from '../store';
 import type { Presentation } from '../types';
 import { isAsking, onAskChange } from './Ask';
@@ -117,8 +118,22 @@ async function writeClipboard(text: string) {
   }
 }
 
+/**
+ * A change about to be made with execCommand, which a slide text editor's own Undo doesn't see by
+ * itself (src/richText.ts): remembered as one of its steps. Other fields' own Undo sees it.
+ */
+const beforeChange = (el: TextElement) => !isInput(el) && recordStep(el);
+
 /** Types text in place of the selection, as typing would (so the field's own Undo takes it back). */
-const insertText = (text: string) => document.execCommand('insertText', false, text);
+const insertText = (el: TextElement, text: string) => {
+  beforeChange(el);
+  document.execCommand('insertText', false, text);
+};
+
+const deleteSelection = (el: TextElement) => {
+  beforeChange(el);
+  document.execCommand('delete');
+};
 
 /** The word around the caret, when nothing is selected (as macOS's Transformations do). */
 function selectWordAtCaret(el: TextElement) {
@@ -146,7 +161,7 @@ async function runOnText(cmd: EditCommand, el: TextElement, saved: SavedSelectio
       await writeClipboard(text);
       if (cmd === 'cut' && canEdit(el)) {
         restoreSelection(el, saved);
-        document.execCommand('delete');
+        deleteSelection(el);
       }
       return;
     }
@@ -156,11 +171,11 @@ async function runOnText(cmd: EditCommand, el: TextElement, saved: SavedSelectio
       if (!text || !canEdit(el)) return;
       // Reading the clipboard can take the focus away for a moment.
       restoreSelection(el, saved);
-      insertText(isInput(el) && el instanceof HTMLInputElement ? text.replace(/\r?\n/g, ' ') : text);
+      insertText(el, isInput(el) && el instanceof HTMLInputElement ? text.replace(/\r?\n/g, ' ') : text);
       return;
     }
     case 'delete':
-      if (selectedText(el) && canEdit(el)) document.execCommand('delete');
+      if (selectedText(el) && canEdit(el)) deleteSelection(el);
       return;
     case 'select-all':
       if (isInput(el)) el.select();
@@ -179,7 +194,7 @@ async function runOnText(cmd: EditCommand, el: TextElement, saved: SavedSelectio
       if (!text) return;
       const start = isInput(el) ? el.selectionStart : null;
       const changed = TRANSFORMS[cmd](text);
-      insertText(changed);
+      insertText(el, changed);
       // Keep the changed words selected (upper case can be longer: ß becomes SS).
       if (isInput(el) && start !== null) el.setSelectionRange(start, start + changed.length);
       return;
@@ -350,6 +365,9 @@ function runOnSlides(cmd: EditCommand, p: Presentation, ids: string[]) {
       return;
     }
     case 'delete':
+      // The slide's text box selected on the canvas: Delete empties the box (as deleting the text
+      // element does in ProPresenter) rather than deleting the slide.
+      if (editing && s.editTextSelected && ids.length === 1 && ids[0] === s.editSlideId) return s.updateSlide(p.id, ids[0], { text: '' });
       return deleteSlides(p.id, ids);
     case 'select-all':
       return s.setUI({ selectedSlideIds: p.groups.flatMap((g) => g.slides.map((sl) => sl.id)) });
