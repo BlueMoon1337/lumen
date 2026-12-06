@@ -37,6 +37,13 @@ export function nextOccurrence(hhmm: string, now = Date.now()): number {
   return d.getTime();
 }
 
+/** Text for matching a search: lowercase and without accents, so "cancion" finds "Canción". */
+export const foldText = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
 export function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);

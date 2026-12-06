@@ -6,7 +6,7 @@ import { convertHeicPhotos } from '../heic';
 import { dismiss, notify } from '../notices';
 import { useStore } from '../store';
 import { fitsTab, type MediaItem, type MediaPlaylist } from '../types';
-import { formatDuration } from '../util';
+import { foldText, formatDuration } from '../util';
 import { CameraFill } from './Canvas';
 import { closePopup, NamePopup, openContextMenu, openPopupBelow } from './ContextMenu';
 import { deleteMedia, deleteMediaPlaylist, removeFromTab, TAB_NAMES, type SpecialTab } from './deleting';
@@ -400,8 +400,8 @@ function TabPicker({ tab }: { tab: SpecialTab }) {
   const media = useStore((s) => s.media);
   const [query, setQuery] = useState('');
   const s = useStore.getState();
-  const q = query.trim().toLowerCase();
-  const choices = media.filter((m) => fitsTab(m, tab) && !m[tab] && (!q || m.name.toLowerCase().includes(q)));
+  const q = foldText(query.trim());
+  const choices = media.filter((m) => fitsTab(m, tab) && !m[tab] && (!q || foldText(m.name).includes(q)));
   const kinds = tab === 'countdown' || tab === 'outro' ? 'videos' : 'images and videos';
   return (
     <div className="tab-picker">
@@ -651,11 +651,11 @@ function MediaGrid() {
   };
 
   const items = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = foldText(query.trim());
     const shown = playlist
       ? playlist.items.map((id) => media.find((m) => m.id === id)).filter((m): m is MediaItem => !!m)
       : media.filter((m) => inFilter(m, filter));
-    return shown.filter((m) => !q || m.name.toLowerCase().includes(q));
+    return shown.filter((m) => !q || foldText(m.name).includes(q));
   }, [media, filter, playlist, query]);
   const order = useMemo(() => items.map((m) => m.id), [items]);
   const empty = playlist

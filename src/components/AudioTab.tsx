@@ -8,7 +8,7 @@ import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { AUDIO_LIBRARY, mimeFromName, upcomingAudio, useStore } from '../store';
 import type { MediaItem, MediaPlaylist } from '../types';
-import { formatDuration } from '../util';
+import { foldText, formatDuration } from '../util';
 import { NamePopup, openContextMenu, openPopupAtMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { deleteAudioPlaylist, deleteMedia } from './deleting';
 import { RandomCountdown } from './RandomCountdown';
@@ -802,8 +802,8 @@ export function AudioLibraryDialog({ onClose }: { onClose: () => void }) {
   const [dropping, setDropping] = useState(false);
   const onLength = useMemo(() => (id: string, seconds: number) => setLengths((l) => (l[id] === seconds ? l : { ...l, [id]: seconds })), []);
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const found = q ? audio.filter((m) => m.name.toLowerCase().includes(q)) : audio;
+    const q = foldText(query.trim());
+    const found = q ? audio.filter((m) => foldText(m.name).includes(q)) : audio;
     if (sort === 'name') return [...found].sort(byName);
     if (sort === 'length') return [...found].sort((a, b) => (lengths[a.id] ?? 0) - (lengths[b.id] ?? 0));
     return found;

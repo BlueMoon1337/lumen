@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { foldText } from '../util';
 import { runHistoryCommand, useHistory } from '../history';
 import { editorHistoryState } from '../richText';
 import { setScreensEnabled, syncBrowserWindows, useDisplays } from '../outputs';
@@ -246,14 +247,14 @@ function SearchPopover({ onDone }: { onDone: () => void }) {
   const [query, setQuery] = useState('');
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = foldText(query.trim());
     if (!q) return [];
     const out: { id: string; title: string; line?: string }[] = [];
     for (const p of Object.values(presentations)) {
       if (p.hidden) continue;
-      if (p.title.toLowerCase().includes(q)) out.push({ id: p.id, title: p.title });
+      if (foldText(p.title).includes(q)) out.push({ id: p.id, title: p.title });
       else {
-        const line = p.groups.flatMap((g) => g.slides.flatMap((s) => slideWords(s).split('\n'))).find((l) => l.toLowerCase().includes(q));
+        const line = p.groups.flatMap((g) => g.slides.flatMap((s) => slideWords(s).split('\n'))).find((l) => foldText(l).includes(q));
         if (line) out.push({ id: p.id, title: p.title, line });
       }
     }

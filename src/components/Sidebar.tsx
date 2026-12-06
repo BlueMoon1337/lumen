@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { foldText } from '../util';
 import { importFiles } from '../commands';
 import { libraryIcon } from '../libraryIcons';
 import { useStore } from '../store';
@@ -317,10 +318,10 @@ function LibraryItems() {
 
   const list = useMemo(() => {
     // By title only (the toolbar's Search finds words in the slides too).
-    const q = filter.trim().toLowerCase();
+    const q = foldText(filter.trim());
     return Object.values(presentations)
       .filter((p) => p.category === category && !p.hidden)
-      .filter((p) => !q || p.title.toLowerCase().includes(q))
+      .filter((p) => !q || foldText(p.title).includes(q))
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [presentations, category, filter]);
   const order = useMemo(() => list.map((p) => p.id), [list]);
@@ -420,11 +421,12 @@ function PlaylistItems() {
 
   if (!playlist) return null;
   const items = playlist.items;
-  const q = filter.trim().toLowerCase();
+  const q = foldText(filter.trim());
   const visible = (index: number) => {
     if (!q) return true;
     const it = items[index];
-    return it.type === 'header' ? it.label.toLowerCase().includes(q) : !!presentations[it.presentationId]?.title.toLowerCase().includes(q);
+    const p = it.type === 'presentation' ? presentations[it.presentationId] : undefined;
+    return foldText(it.type === 'header' ? it.label : (p?.title ?? '')).includes(q);
   };
   const count = items.filter((it) => it.type === 'presentation').length;
 

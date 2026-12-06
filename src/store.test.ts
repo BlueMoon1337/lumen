@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shownTimer, shownVideoClock, timerRemaining } from './clock';
 import { buildFrame } from './frame';
 import { useStore } from './store';
-import { formatDuration, parseDuration } from './util';
+import { foldText, formatDuration, parseDuration } from './util';
 
 const titled = (title: string) => Object.values(useStore.getState().presentations).find((p) => p.title === title)!;
 
@@ -257,5 +257,13 @@ describe('timer', () => {
     expect(parseDuration('abc')).toBeNull();
     // An emptied box keeps the length it had.
     expect(parseDuration('  ')).toBeNull();
+  });
+});
+
+describe('searching by name', () => {
+  it('ignores accents and case, so "cancion" finds "Canción" and "senor" finds "Señor"', () => {
+    expect(foldText('Canción del SEÑOR')).toBe('cancion del senor');
+    expect(foldText('Canción').includes(foldText('cancion'))).toBe(true);
+    expect(foldText('Ñandú')).toBe('nandu');
   });
 });
