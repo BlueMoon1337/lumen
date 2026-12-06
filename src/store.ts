@@ -18,6 +18,7 @@ import { DEFAULT_STAGE_LAYOUTS } from './stageLayouts';
 import { deckFileOf, isSlideshow, SLIDESHOW_LIBRARY_ID, SLIDESHOW_LIBRARY_NAME } from './slideshows';
 import { countdownFade, isBackgroundName, isCountdownName, isLogoName, isOutroName } from './countdowns';
 import type {
+  BibleTranslation,
   Category,
   Library,
   Look,
@@ -492,6 +493,18 @@ export function activePlaylist(s: LibraryData): Playlist | undefined {
  * Whether what is live is the presentation the operator has selected: the same song twice in a
  * playlist is two items, and selecting the other one starts it afresh.
  */
+/** Bible mode's translations with the Bibles that are gone swapped for another; a row that would repeat one above is dropped. */
+function swapBibles(settings: Settings, gone: string[], next: (used: string[]) => string): Settings {
+  const rows = settings.bible?.translations;
+  if (!rows?.some((r) => gone.includes(r.bibleId))) return settings;
+  const translations: BibleTranslation[] = [];
+  for (const row of rows) {
+    const bibleId = gone.includes(row.bibleId) ? next(rows.map((r) => r.bibleId)) : row.bibleId;
+    if (!translations.some((t) => t.bibleId === bibleId)) translations.push({ ...row, bibleId });
+  }
+  return { ...settings, bible: { ...settings.bible, translations } };
+}
+
 function isSelected(s: { selectedPresentationId: string | null; selectedPlaylistItemId: string | null }, ref: LiveSlideRef) {
   if (ref.presentationId !== s.selectedPresentationId) return false;
   return !s.selectedPlaylistItemId || !ref.playlistItemId || ref.playlistItemId === s.selectedPlaylistItemId;
@@ -1539,17 +1552,24 @@ export const useStore = create<AppState>()(
 
         addBible: (meta) =>
           set((s) => {
-            // Re-importing the same translation replaces it.
+            // Re-importing the same translation replaces it, in Bible mode too.
             const replaced = s.bibles.filter((b) => b.abbreviation === meta.abbreviation && b.name === meta.name);
             for (const b of replaced) quietly(deleteBibleText(b.id));
-            return { bibles: [...s.bibles.filter((b) => !replaced.includes(b)), meta], settings: { ...s.settings, lastBible: meta.id } };
+            const settings = swapBibles(
+              s.settings,
+              replaced.map((b) => b.id),
+              () => meta.id,
+            );
+            return { bibles: [...s.bibles.filter((b) => !replaced.includes(b)), meta], settings: { ...settings, lastBible: meta.id } };
           }),
         deleteBible: (id) => {
           quietly(deleteBibleText(id));
-          set((s) => ({
-            bibles: s.bibles.filter((b) => b.id !== id),
-            settings: s.settings.lastBible === id ? { ...s.settings, lastBible: undefined } : s.settings,
-          }));
+          set((s) => {
+            const bibles = s.bibles.filter((b) => b.id !== id);
+            // Bible mode reads another imported Bible instead, else the online one.
+            const settings = swapBibles(s.settings, [id], (used) => (bibles.find((b) => !used.includes(b.id)) ?? bibles[0])?.id ?? 'web');
+            return { bibles, settings: settings.lastBible === id ? { ...settings, lastBible: undefined } : settings };
+          });
         },
 
         addFonts: (fonts) =>

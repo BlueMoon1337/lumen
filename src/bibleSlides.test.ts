@@ -252,6 +252,25 @@ describe('long verses', () => {
     expect(groups[1].slides.map((sl) => sl.label?.color)).toEqual(['#123456', '#123456']);
   });
 
+  it('keep reading a Bible imported again, or another one when it is removed', () => {
+    const meta = (id: string, name: string, abbreviation: string) => ({ id, name, abbreviation, books: [] });
+    const s = useStore.getState();
+    s.addBible(meta('one', 'Primera', 'PRI'));
+    s.addBible(meta('two', 'Segunda', 'SEG'));
+    const rows = (...ids: string[]) => ids.map((bibleId) => ({ bibleId, verse: 'text' as const, reference: 'none' as const }));
+    s.updateSettings({ bible: { translations: rows('two', 'one') } });
+    const reading = () => useStore.getState().settings.bible?.translations?.map((t) => t.bibleId);
+    // The same file imported again: a new copy, read in its place.
+    s.addBible(meta('two-again', 'Segunda', 'SEG'));
+    expect(reading()).toEqual(['two-again', 'one']);
+    // Removed: the other imported Bible takes its place rather than appearing twice.
+    s.deleteBible('two-again');
+    expect(reading()).toEqual(['one']);
+    // The last one removed: the online translation.
+    s.deleteBible('one');
+    expect(reading()).toEqual(['web']);
+  });
+
   it('splits text into even parts at clause ends', () => {
     expect(splitText('One two three. Four five six.', 2)).toEqual(['One two three.', 'Four five six.']);
     expect(splitText('abc', 1)).toEqual(['abc']);
