@@ -97,13 +97,16 @@ export function MenuList({
   const subEntry = sub ? entries[sub.index] : undefined;
   const more = useScrollArrows(ref);
 
+  // Hidden until placed, and a hidden item can't take the focus.
+  const placed = style.visibility !== 'hidden';
   useEffect(() => {
+    if (!placed) return;
     // Focus the checked item (or the first) so the arrow keys work straight away.
     const el = ref.current;
     (
       el?.querySelector<HTMLButtonElement>('button.checked:not(:disabled)') ?? el?.querySelector<HTMLButtonElement>('button:not(:disabled)')
-    )?.focus();
-  }, [ref]);
+    )?.focus({ preventScroll: true });
+  }, [ref, placed]);
 
   const onKey = (e: KeyboardEvent) => {
     const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>(':scope > button:not(:disabled)') ?? [])];
@@ -205,7 +208,11 @@ export function MenuList({
             onPick={onPick}
             anchor={() => sub.rect}
             side="right"
-            onClose={() => setSub(null)}
+            onClose={() => {
+              // Back in this menu (← from the submenu), on the item it opened from.
+              ref.current?.querySelector<HTMLButtonElement>(':scope > button.has-sub.open')?.focus({ preventScroll: true });
+              setSub(null);
+            }}
             className="msl-sub"
             host={host ?? ref.current?.parentElement}
           />,
