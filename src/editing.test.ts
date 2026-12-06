@@ -35,6 +35,30 @@ describe('slide editing', () => {
     expect(get().groups[1].color).toBe('#00ff00');
   });
 
+  it('keeps each slide’s look, and the slide on screen, with its words when slides are added or removed in a reflow', () => {
+    const get = make('[Verse 1]\na\n\nb\n\nc');
+    const s = useStore.getState();
+    const [a, b, c] = get().groups[0].slides;
+    s.updateSlide(get().id, c.id, { style: { color: '#ff0000' } });
+    s.goLive(get().id, 2);
+
+    // A slide typed in above: the others keep theirs, and the screen stays on “c”.
+    s.setPresentationText(get().id, '[Verse 1]\nnew\n\na\n\nb\n\nc');
+    expect(get().groups[0].slides.map((sl) => sl.id)).toEqual([expect.any(String), a.id, b.id, c.id]);
+    expect(get().groups[0].slides[0].id).not.toBe(a.id);
+    expect(get().groups[0].slides[3].style).toEqual({ color: '#ff0000' });
+    expect(buildFrame(useStore.getState()).slide?.text).toBe('c');
+
+    // One taken out, and the slide on screen changed: it's still the same slide.
+    s.setPresentationText(get().id, '[Verse 1]\nnew\n\nb\n\nc!');
+    expect(
+      get()
+        .groups[0].slides.slice(1)
+        .map((sl) => sl.id),
+    ).toEqual([b.id, c.id]);
+    expect(buildFrame(useStore.getState()).slide?.text).toBe('c!');
+  });
+
   it('keeps a PowerPoint slide pasted into a song through a reflow', () => {
     const get = make('[Verse 1]\na\n\nb');
     const s = useStore.getState();

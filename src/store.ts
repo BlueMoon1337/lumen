@@ -768,6 +768,40 @@ export function nextMedia(s: Pick<LibraryData, 'media' | 'mediaPlaylists'>, id: 
   return at >= 0 && at + 1 < order.length ? order[at + 1] : null;
 }
 
+/**
+ * Which slide of a group each of its reflowed slides was: one with the same words, in order (a
+ * slide typed in above or taken out leaves the others as they were, the one on screen included),
+ * and between those, a changed slide for an old one, as they come.
+ */
+export function matchSlides(was: Slide[], now: Slide[]): (Slide | undefined)[] {
+  // The longest run, in order, of slides whose words are unchanged.
+  const common = Array.from({ length: was.length + 1 }, () => new Array<number>(now.length + 1).fill(0));
+  for (let i = was.length - 1; i >= 0; i--)
+    for (let j = now.length - 1; j >= 0; j--)
+      common[i][j] = was[i].text === now[j].text ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+  const out: (Slide | undefined)[] = new Array(now.length).fill(undefined);
+  let gone: number[] = [];
+  let added: number[] = [];
+  const pair = () => {
+    added.forEach((j, k) => (out[j] = k < gone.length ? was[gone[k]] : undefined));
+    gone = [];
+    added = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < was.length && j < now.length) {
+    if (was[i].text === now[j].text) {
+      pair();
+      out[j++] = was[i++];
+    } else if (common[i + 1][j] >= common[i][j + 1]) gone.push(i++);
+    else added.push(j++);
+  }
+  while (i < was.length) gone.push(i++);
+  while (j < now.length) added.push(j++);
+  pair();
+  return out;
+}
+
 function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arrangement'>) {
   // By the names the text has them under, so two groups of the same name ("Chorus" and, written,
   // "Chorus 2") each find their own.
@@ -778,8 +812,9 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
     const prev = old.get(g.name.toLowerCase());
     if (!prev) return g;
     ids.set(g.id, prev.id);
+    const match = matchSlides(prev.slides, g.slides);
     const slides = g.slides.map((slide, i) => {
-      const was = prev.slides[i];
+      const was = match[i];
       // Everything about a slide but its words survives reflowing.
       return was
         ? {
