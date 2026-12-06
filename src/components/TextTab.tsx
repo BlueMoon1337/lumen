@@ -15,7 +15,7 @@ import { openPopupBelow } from './ContextMenu';
 import { CenterButtons, centerInset, Field } from './EditView';
 import { FontSelect } from './FontSelect';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
-import { Icon, shortcut } from './ui';
+import { Icon, NumberField, shortcut } from './ui';
 
 const items = <T extends string>(list: { value: T; label: string }[]): MenuEntry[] =>
   list.map(({ value, label }) => ({ type: 'item', value, label }));
@@ -275,12 +275,17 @@ export function TextTab({ presentation: p, slide }: { presentation: Presentation
     const top = (next.y / CANVAS_H) * 100;
     set({ inset: { left: round(left), top: round(top), right: round(100 - left - w), bottom: round(100 - top - h) } });
   };
-  const num = (key: keyof typeof px, label: string) => (
-    <label className="num-field">
-      <input type="number" value={px[key]} onChange={(e) => setBox({ ...px, [key]: Number(e.target.value) || 0 })} />
-      <span>{label}</span>
-    </label>
-  );
+  // What's typed goes on the box once it's a number (a field emptied to type a new one leaves the box be).
+  const num = (key: keyof typeof px, label: string) => {
+    const side = key === 'x' || key === 'w' ? CANVAS_W : CANVAS_H;
+    const least = key === 'w' || key === 'h' ? Math.ceil((MIN_SIZE / 100) * side) : -side;
+    return (
+      <label className="num-field">
+        <NumberField value={px[key]} min={least} max={side * 2} onChange={(v) => setBox({ ...px, [key]: v })} />
+        <span>{label}</span>
+      </label>
+    );
+  };
 
   // The typefaces to pick from, with the one the text has even if it's an unusual weight.
   const faces: MenuEntry[] = [false, true].flatMap((italic) =>

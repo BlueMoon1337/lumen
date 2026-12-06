@@ -243,5 +243,12 @@ describe('helpers', () => {
     expect(centerInset({ top: 10, right: 30, bottom: 50, left: 10 }, 'x')).toEqual({ top: 10, right: 20, bottom: 50, left: 20 });
     // Never collapses below the minimum size.
     expect(adjustInset(start, 'w', 500, 0).left).toBe(87);
+    // A box past the right edge (set with Position) nudges either way without jumping back in, but no further out.
+    const over = { top: 10, right: -15, bottom: 10, left: 50 };
+    expect(adjustInset(over, 'move', 0.05, 0)).toEqual({ top: 10, right: -15, bottom: 10, left: 50 });
+    expect(adjustInset(over, 'move', -1, 0)).toEqual({ top: 10, right: -14, bottom: 10, left: 49 });
+    expect(adjustInset(over, 'e', -1, 0).right).toBe(-14);
+    expect(adjustInset(over, 'e', 1, 0).right).toBe(-15);
+    expect(adjustInset(over, 'e', -2, 0).right).toBe(-13);
   });
 });

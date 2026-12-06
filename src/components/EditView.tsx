@@ -249,15 +249,16 @@ const round = (v: number) => Math.round(v * 100) / 100;
 /** New insets (percent of the canvas) after dragging `handle` by dx/dy percent. */
 export function adjustInset(i: Theme['inset'], handle: Handle, dx: number, dy: number): Theme['inset'] {
   let { top, right, bottom, left } = i;
+  // Within the slide. A box already past an edge (put there with Position) moves and resizes freely, but no further out.
   if (handle === 'move') {
-    const mx = clamp(dx, -left, right);
-    const my = clamp(dy, -top, bottom);
+    const mx = clamp(dx, Math.min(0, -left), Math.max(0, right));
+    const my = clamp(dy, Math.min(0, -top), Math.max(0, bottom));
     return { top: round(top + my), bottom: round(bottom - my), left: round(left + mx), right: round(right - mx) };
   }
-  if (handle.includes('n')) top = clamp(top + dy, 0, 100 - bottom - MIN_SIZE);
-  if (handle.includes('s')) bottom = clamp(bottom - dy, 0, 100 - top - MIN_SIZE);
-  if (handle.includes('w')) left = clamp(left + dx, 0, 100 - right - MIN_SIZE);
-  if (handle.includes('e')) right = clamp(right - dx, 0, 100 - left - MIN_SIZE);
+  if (handle.includes('n')) top = clamp(top + dy, Math.min(0, top), 100 - bottom - MIN_SIZE);
+  if (handle.includes('s')) bottom = clamp(bottom - dy, Math.min(0, bottom), 100 - top - MIN_SIZE);
+  if (handle.includes('w')) left = clamp(left + dx, Math.min(0, left), 100 - right - MIN_SIZE);
+  if (handle.includes('e')) right = clamp(right - dx, Math.min(0, right), 100 - left - MIN_SIZE);
   return { top: round(top), right: round(right), bottom: round(bottom), left: round(left) };
 }
 
