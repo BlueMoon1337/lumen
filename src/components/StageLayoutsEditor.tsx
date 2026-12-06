@@ -18,7 +18,7 @@ import { Field, HANDLES, RULER, Rulers, Switch, type Handle } from './EditView';
 import { FontSelect } from './FontSelect';
 import { StageView } from './StageView';
 import { AlignButtons } from './Toolbar';
-import { Icon, IconButton } from './ui';
+import { Icon, IconButton, NumberField } from './ui';
 
 const TOOLBAR_SPACE = 64;
 const PAD = 36;
@@ -418,12 +418,12 @@ function ObjectSection({ layout, o }: { layout: StageLayout; o: StageObject }) {
           </Field>
           <Field label="Size">
             <span className="pair">
-              <input
-                type="number"
+              <NumberField
                 className="num-small"
                 min={8}
+                max={1000}
                 value={o.fontSize}
-                onChange={(e) => set({ fontSize: Math.max(8, num(e.target.value, o.fontSize)) })}
+                onChange={(fontSize) => set({ fontSize: Math.round(fontSize) })}
                 aria-label="Font size"
               />
               <select value={o.fontWeight ?? 600} onChange={(e) => set({ fontWeight: Number(e.target.value) })} aria-label="Weight">
