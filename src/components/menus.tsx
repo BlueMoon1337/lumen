@@ -212,8 +212,16 @@ export function slideMenu(
   const chosen = selectedSlides(s, p);
   const ids = chosen.includes(slide.id) ? chosen : [slide.id];
   const many = ids.length > 1 ? ` ${ids.length} Slides` : '';
-  // In Edit mode a new slide becomes the one on the canvas.
-  const select = (id: string | null) => inEdit && id && s.setUI({ editSlideId: id, editTextSelected: isNewSlide(useStore.getState(), id) });
+  // In Edit mode a new slide becomes the one on the canvas, and selected (pasted and duplicated slides already are).
+  const select = (id: string | null) => {
+    const now = useStore.getState();
+    if (inEdit && id)
+      s.setUI({
+        editSlideId: id,
+        editTextSelected: isNewSlide(now, id),
+        ...(now.selectedSlideIds.includes(id) ? {} : { selectedSlideIds: [id] }),
+      });
+  };
   return [
     // ProPresenter's Quick Edit: type on the slide, larger, without leaving Show (text slides).
     !inEdit &&

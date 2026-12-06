@@ -275,6 +275,19 @@ export function selectedSlides(s: AppState, p: Presentation): string[] {
   return ids;
 }
 
+/**
+ * Edit mode from Show (or Reflow): the first slide selected there opens on the canvas, as in
+ * ProPresenter, so the slides Edit's commands work on are the one being edited, not Show's.
+ */
+export function enterEditMode() {
+  const s = st();
+  if (s.mode === 'edit') return;
+  const p = s.selectedPresentationId ? s.presentations[s.selectedPresentationId] : undefined;
+  const first = p && selectedSlides(s, p)[0];
+  if (first) s.openEditor(first);
+  else s.setUI({ mode: 'edit', selectedSlideIds: [] });
+}
+
 export function editContext(active: Element | null = document.activeElement): EditContext {
   const el = textField(active);
   if (el) return { kind: 'text', el, saved: saveSelection(el) };
@@ -366,8 +379,15 @@ function runOnSlides(cmd: EditCommand, p: Presentation, ids: string[]) {
     }
     case 'delete':
       // The slide's text box selected on the canvas: Delete empties the box (as deleting the text
-      // element does in ProPresenter) rather than deleting the slide.
-      if (editing && s.editTextSelected && ids.length === 1 && ids[0] === s.editSlideId) return s.updateSlide(p.id, ids[0], { text: '' });
+      // element does in ProPresenter) rather than deleting the slide. In the slide list it's the slide.
+      if (
+        editing &&
+        s.editTextSelected &&
+        ids.length === 1 &&
+        ids[0] === s.editSlideId &&
+        !document.activeElement?.closest('.outline-list')
+      )
+        return s.updateSlide(p.id, ids[0], { text: '' });
       return deleteSlides(p.id, ids);
     case 'select-all':
       return s.setUI({ selectedSlideIds: p.groups.flatMap((g) => g.slides.map((sl) => sl.id)) });

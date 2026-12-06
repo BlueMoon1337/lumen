@@ -11,6 +11,7 @@ import type { Settings } from '../types';
 import { boldFromMenu } from '../richText';
 import { isTypingTarget } from '../util';
 import type { ContextEntries } from './ContextMenu';
+import { enterEditMode } from './editCommands';
 
 const st = () => useStore.getState();
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -35,7 +36,8 @@ export function runViewCommand(id: string): boolean {
   const s = st();
   if (id === 'view-reflow' && hasPresentation(s) && !reflowable(s)) return (void notify(REFLOW_NOTICE, 'info'), true);
   if (!canRunView(id, s)) return false;
-  if (id in MODES) s.setUI({ mode: MODES[id] });
+  if (id === 'view-edit') enterEditMode();
+  else if (id in MODES) s.setUI({ mode: MODES[id] });
   else if (id in SLIDE_VIEWS) s.updateSettings({ slideView: SLIDE_VIEWS[id] });
   else if (id === 'continuous-playlist') s.updateSettings({ continuousPlaylist: s.settings.continuousPlaylist === false });
   else return false;

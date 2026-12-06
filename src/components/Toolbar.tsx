@@ -8,7 +8,7 @@ import { capitalizationOf } from '../textEffects';
 import type { ScreenKind, TextStyle, Theme } from '../types';
 import { SlidePreview } from './Canvas';
 import { openContextMenu } from './ContextMenu';
-import { editContext, editEntries, refocus, type EditContext } from './editCommands';
+import { editContext, editEntries, enterEditMode, refocus, type EditContext } from './editCommands';
 import { fileEntries } from './fileCommands';
 import { presentationEntries } from './presentationCommands';
 import { screensEntries } from './screensCommands';
@@ -191,7 +191,7 @@ export function Toolbar({ onSettings, onScreens }: { onSettings: () => void; onS
       </div>
       <div className="tool-group">
         <Tool icon="play" label="Show" active={mode === 'show'} onClick={() => setMode('show')} />
-        <Tool icon="edit" label="Edit" active={mode === 'edit'} disabled={!hasSelection} onClick={() => setMode('edit')} />
+        <Tool icon="edit" label="Edit" active={mode === 'edit'} disabled={!hasSelection} onClick={enterEditMode} />
         <Tool
           icon="reflow"
           label="Reflow"
