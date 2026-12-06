@@ -76,16 +76,17 @@ export function slideCapacity(theme: Theme): number {
 
 /**
  * Splits text into `parts` pieces of about the same length, each ending at the end of a sentence
- * or clause where there's one near, else at a space.
+ * or clause where there's one near, else at a space; never inside a word, so short text can
+ * leave the last pieces empty.
  */
 export function splitText(text: string, parts: number): string[] {
   if (parts <= 1) return [text];
   const out: string[] = [];
+  const spaced = /\s/.test(text);
   let rest = text;
   for (let left = parts; left > 1; left--) {
     const target = rest.length / left;
-    const window = target * 0.3;
-    const near = (re: RegExp) => {
+    const near = (re: RegExp, window = target * 0.3) => {
       let best = -1;
       for (const m of rest.matchAll(re)) {
         const at = m.index + m[0].length;
@@ -96,7 +97,9 @@ export function splitText(text: string, parts: number): string[] {
     let cut = near(/[.;:!?»”"')]+\s/g);
     if (cut < 0) cut = near(/,\s/g);
     if (cut < 0) cut = near(/\s/g);
-    if (cut < 0) cut = Math.round(target);
+    if (cut < 0) cut = near(/\s/g, Infinity);
+    // Writing without spaces (Chinese, Japanese…) splits between characters; a last word stays whole.
+    if (cut < 0) cut = spaced ? rest.length : Math.round(target);
     out.push(rest.slice(0, cut).trim());
     rest = rest.slice(cut).trim();
   }

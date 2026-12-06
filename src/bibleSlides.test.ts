@@ -286,6 +286,10 @@ describe('long verses', () => {
   it('splits text into even parts at clause ends', () => {
     expect(splitText('One two three. Four five six.', 2)).toEqual(['One two three.', 'Four five six.']);
     expect(splitText('abc', 1)).toEqual(['abc']);
+    // Text too short for that many pieces (a parallel translation's shorter verse) isn't cut inside a word.
+    expect(splitText('Two b.', 4)).toEqual(['Two', 'b.', '', '']);
+    // Writing without spaces still splits, between characters.
+    expect(splitText('起初神創造天地地是空虛混沌', 2)).toEqual(['起初神創造天地', '地是空虛混沌']);
   });
 
   it('a template with a bigger font holds fewer characters', () => {
