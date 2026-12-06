@@ -810,6 +810,16 @@ function PresetList({
   );
 }
 
+type LabelsTab = 'groups' | 'labels';
+/** The tab Groups & Labels opens on next: Edit Labels… asks for the labels. */
+let labelsTabNext: LabelsTab = 'groups';
+
+/** Opens Groups & Labels on its groups or its labels. */
+export function editGroupsAndLabels(tab: LabelsTab) {
+  labelsTabNext = tab;
+  useStore.getState().setUI({ dialog: 'labels' });
+}
+
 /**
  * The groups and slide labels offered in the right-click menus and the inspector. Changing a
  * preset doesn't change slides that already use it.
@@ -817,7 +827,11 @@ function PresetList({
 export function LabelsDialog({ onClose }: { onClose: () => void }) {
   const settings = useStore((s) => s.settings);
   const s = useStore.getState();
-  const [tab, setTab] = useState<'groups' | 'labels'>('groups');
+  const [tab, setTab] = useState<LabelsTab>(() => labelsTabNext);
+  // Asked for once: opened another way, it starts on the groups.
+  useEffect(() => {
+    labelsTabNext = 'groups';
+  }, []);
   return (
     <Dialog title="Groups & Labels" onClose={onClose} className="labels-dialog">
       <div className="seg labels-tabs">

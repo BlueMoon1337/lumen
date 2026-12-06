@@ -51,6 +51,7 @@ import { clickSlide, selectForMenu } from './editCommands';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { ColorButton } from './ColorPicker';
 import { DeckEditor } from './DeckEditor';
+import { editGroupsAndLabels } from './Dialogs';
 import { canvasMenu, groupMenu, slideMenu } from './menus';
 import { addSlideAndEdit, LabelTag, MediaBadge, TransitionBadge, useMediaDrop } from './ShowView';
 import { LibraryOptions } from './Sidebar';
@@ -1297,7 +1298,7 @@ function LabelSection({ presentation: p, slide }: { presentation: Presentation; 
           value={labelKey(slide.label)}
           entries={entries}
           onChange={(v) => {
-            if (v === '\u0000edit') s.setUI({ dialog: 'labels' });
+            if (v === '\u0000edit') editGroupsAndLabels('labels');
             else set(presets.find((l) => labelKey(l) === v) ?? (v ? slide.label : undefined));
           }}
         />

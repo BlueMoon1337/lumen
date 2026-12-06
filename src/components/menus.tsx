@@ -23,6 +23,7 @@ import { fitsTab } from '../types';
 import { libraryIcon, LIBRARY_ICONS } from '../libraryIcons';
 import type { Group, Library, MediaItem, Playlist, PlaylistItem, Presentation, Slide, SlideTransition, VideoPlayback } from '../types';
 import { ColorPickerPanel } from './ColorPicker';
+import { editGroupsAndLabels } from './Dialogs';
 import { QuickEdit } from './EditView';
 import { NamePopup, openPopupAtMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { LabelPopup } from './LabelPopup';
@@ -190,7 +191,7 @@ function labelEntries(p: Presentation, slide: Slide, ids: string[], anchor?: Ele
     })),
     custom && slide.label && { label: slide.label.name, swatch: slide.label.color, checked: true, action: () => set(slide.label) },
     '-',
-    { label: 'Edit Labels…', action: () => s.setUI({ dialog: 'labels' }) },
+    { label: 'Edit Labels…', action: () => editGroupsAndLabels('labels') },
   ];
 }
 
