@@ -618,7 +618,8 @@ export function OutputView({
     ) : (
       node
     );
-  const slideTheme = (t: Theme) => lookTheme ?? t;
+  // The slide's Linked Text clock or countdown still ticks in the look's theme.
+  const slideTheme = (t: Theme) => (lookTheme ? { ...lookTheme, linked: t.linked } : t);
   const last = useRef({ background, camera });
   // A background that changes because media or a camera came or went uses the media transition.
   const backgroundFx = isLive(background) || isLive(last.current.background) || camera !== last.current.camera ? mediaFx : slideFx;

@@ -55,6 +55,8 @@ interface Block {
   lines: Run[][];
   /** Whether each line ends its paragraph (a justified paragraph's last line isn't spread out). */
   ends: boolean[];
+  /** Character Spacing for the words; the caption keeps its own, as on the screens (.slide-caption). */
+  spacing: string;
   size: number;
   weight: number;
   alpha: number;
@@ -112,24 +114,25 @@ export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => num
 /** The text and caption at a font size, laid out in the box; whether they fit. */
 function layout(ctx: Ctx, t: Theme, text: string, caption: string | undefined, size: number, w: number, h: number) {
   const blocks: Block[] = [];
-  const measure = (px: number, weight: number) => (r: Run) => {
+  const measure = (px: number, weight: number, spacing: string) => (r: Run) => {
     ctx.font = runFont(t, px, weight, r);
+    ctx.letterSpacing = spacing;
     return ctx.measureText(r.text).width;
   };
-  const add = (runs: Run[], px: number, weight: number, alpha: number, gapBefore: number) => {
+  const add = (runs: Run[], px: number, weight: number, spacing: string, alpha: number, gapBefore: number) => {
     const ends: boolean[] = [];
-    blocks.push({ lines: wrapRuns(runs, w, measure(px, weight), ends), ends, size: px, weight, alpha, gapBefore });
+    blocks.push({ lines: wrapRuns(runs, w, measure(px, weight, spacing), ends), ends, spacing, size: px, weight, alpha, gapBefore });
   };
-  add(caseRuns(parseRich(text), capitalizationOf(t)), size, t.fontWeight, 1, 0);
+  add(caseRuns(parseRich(text), capitalizationOf(t)), size, t.fontWeight, `${t.letterSpacing ?? 0}px`, 1, 0);
   if (caption) {
     const px = size * t.captionScale;
-    add([{ text: caption, b: false, i: false, u: false }], px, 400, 0.85, px * 0.5);
+    add([{ text: caption, b: false, i: false, u: false }], px, 400, `${px * 0.02}px`, 0.85, px * 0.5);
   }
   let height = 0;
   let widest = 0;
   for (const b of blocks) {
     height += b.gapBefore + b.lines.length * b.size * t.lineHeight;
-    const m = measure(b.size, b.weight);
+    const m = measure(b.size, b.weight, b.spacing);
     for (const line of b.lines)
       widest = Math.max(
         widest,
@@ -160,7 +163,6 @@ function drawText(ctx: Ctx, t: Theme, words: string, caption?: string, scrolledM
     ctx.fillRect(box.x, box.y, box.w, box.h);
   }
   ctx.save();
-  ctx.letterSpacing = `${t.letterSpacing ?? 0}px`;
   const inner = { x: box.x + pad.x, y: box.y + pad.y, w: box.w - pad.x * 2, h: box.h - pad.y * 2 };
   const scroll = !!t.scrolling && scrolledMs !== undefined;
   const direction = t.scrollDirection ?? 'left';
@@ -214,6 +216,7 @@ function drawText(ctx: Ctx, t: Theme, words: string, caption?: string, scrolledM
   for (const b of fitted.blocks) {
     y += b.gapBefore;
     ctx.font = fontOf(t, b.size, b.weight);
+    ctx.letterSpacing = b.spacing;
     ctx.globalAlpha = b.alpha;
     const lineH = b.size * t.lineHeight;
     const m = ctx.measureText('Hg');

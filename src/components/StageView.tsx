@@ -3,7 +3,7 @@ import { defaultThemes } from '../seed';
 import { DEFAULT_STAGE_LAYOUTS, STAGE_KINDS } from '../stageLayouts';
 import type { OutputFrame, StageLayout, StageObject, Theme } from '../types';
 import { formatClock, formatDuration } from '../util';
-import { ScaledCanvas, SlidePreview, SlideText } from './Canvas';
+import { LinkedTimers, ScaledCanvas, SlidePreview, SlideText } from './Canvas';
 
 /** The theme a stage object's words draw in: its own size, color and alignment, filling its box. */
 const objectTheme = (o: StageObject): Theme => ({
@@ -68,14 +68,17 @@ function StageObjectView({ o, frame, now, samples }: { o: StageObject; frame: Ou
     return (
       <div className="stage-obj stage-obj-picture" style={box}>
         {picture ? (
-          <SlidePreview
-            text={picture.text}
-            caption={picture.caption}
-            theme={picture.theme}
-            background={picture.background}
-            media={picture.media}
-            picture={picture.picture}
-          />
+          // A Linked Text countdown counts with the live timer, as on the audience screens.
+          <LinkedTimers.Provider value={frame}>
+            <SlidePreview
+              text={picture.text}
+              caption={picture.caption}
+              theme={picture.theme}
+              background={picture.background}
+              media={picture.media}
+              picture={picture.picture}
+            />
+          </LinkedTimers.Provider>
         ) : (
           samples && <div className="stage-obj-sample">{kind.sample}</div>
         )}

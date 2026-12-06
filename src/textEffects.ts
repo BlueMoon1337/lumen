@@ -140,6 +140,39 @@ export function textShadowCss(t: TextEffects & Pick<Theme, 'shadow'>): string {
   return s ? `${s.x}px ${s.y}px ${s.blur}px ${s.color}` : 'none';
 }
 
+/** Each Text tab setting as it is when nothing sets it. */
+export const EFFECT_DEFAULTS: Required<TextEffects> = {
+  underline: false,
+  strike: false,
+  capitalization: 'none',
+  letterSpacing: 0,
+  scaling: 'down',
+  lineTransform: 'none',
+  lineDelimiter: ' • ',
+  shadowColor: SHADOW_DEFAULTS.color,
+  shadowOpacity: SHADOW_DEFAULTS.opacity,
+  shadowAngle: SHADOW_DEFAULTS.angle,
+  shadowOffset: SHADOW_DEFAULTS.offset,
+  shadowBlur: SHADOW_DEFAULTS.blur,
+  linesOnly: false,
+  linesColor: '#000000',
+  linesOpacity: 0.6,
+  scrolling: false,
+  scrollDirection: 'left',
+  scrollSpeed: 5,
+  scrollRepeat: true,
+  list: false,
+  listStyle: 'bullet',
+  linked: false,
+  linkedTo: 'clock',
+};
+
+/** A theme's Text tab settings as they look, with the defaults for those it leaves unset. */
+export function effectsOf(t: Theme): Required<TextEffects> {
+  const set = Object.fromEntries(Object.entries(t).filter(([k, v]) => k in EFFECT_DEFAULTS && v !== undefined));
+  return { ...EFFECT_DEFAULTS, ...set, capitalization: capitalizationOf(t) };
+}
+
 /** Lines Only's fill behind each line; null when it's off. */
 export const linesFill = (t: TextEffects): string | null =>
   t.linesOnly ? withOpacity(t.linesColor ?? '#000000', t.linesOpacity ?? 0.6) : null;

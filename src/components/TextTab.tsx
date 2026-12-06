@@ -334,7 +334,13 @@ export function TextTab({ presentation: p, slide }: { presentation: Presentation
         </div>
         <div className="tt-row">
           <div className="seg tt-format">
-            <button className={bold ? 'on' : ''} onClick={() => set({ fontWeight: bold ? 400 : 700 })} title="Bold" aria-pressed={bold}>
+            <button
+              className={bold ? 'on' : ''}
+              // Not bold: the theme's own weight (a Light theme goes back to Light), or Regular.
+              onClick={() => set({ fontWeight: bold ? (base.fontWeight < 600 ? base.fontWeight : 400) : 700 })}
+              title="Bold"
+              aria-pressed={bold}
+            >
               <b>B</b>
             </button>
             <button

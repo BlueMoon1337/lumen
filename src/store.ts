@@ -9,6 +9,7 @@ import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScre
 import { defaultThemes, seedMessages, seedPlaylist, seedPresentations } from './seed';
 import * as ops from './slideOps';
 import type { SlideScope } from './slideOps';
+import { effectsOf } from './textEffects';
 import { applyStyles, resolveTheme } from './theme';
 import { DEFAULT_TRANSITION, fromMs } from './transitions';
 import { ALL_LAYERS, clearLive } from './layers';
@@ -1028,8 +1029,10 @@ export const useStore = create<AppState>()(
         resetSlideStyle: (pid, slideId, theme) => {
           const p = get().presentations[pid];
           if (!p) return;
-          // Over the presentation's own style, the slide puts back the theme's values for what it sets.
-          const back = Object.fromEntries(Object.keys(p.style ?? {}).map((k) => [k, structuredClone(theme[k as keyof TextStyle])]));
+          // Over the presentation's own style, the slide puts back the theme's values for what it sets
+          // (with the Text tab's defaults for the settings the theme leaves unset).
+          const looks: Partial<Record<string, unknown>> = { ...theme, ...effectsOf(theme) };
+          const back = Object.fromEntries(Object.keys(p.style ?? {}).map((k) => [k, structuredClone(looks[k])]));
           get().updateSlide(pid, slideId, { style: Object.keys(back).length ? (back as TextStyle) : undefined });
         },
         deleteGroup: (pid, groupId) => {

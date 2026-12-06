@@ -313,7 +313,7 @@ export class ScreenRenderer {
     };
   }
 
-  /** When each scrolling text box came up, by layer key, so its words go on from where they were. */
+  /** When each scrolling text box that's up came up, by layer key, so its words go on from where they were. */
   private scrollStarts = new Map<string, number>();
 
   /** Words drawn once into a picture of their own, since fitting them takes a while. */
@@ -323,7 +323,6 @@ export class ScreenRenderer {
     if (theme.scrolling) {
       // Scrolling words move every frame: drawn afresh each time.
       if (!this.scrollStarts.has(key)) this.scrollStarts.set(key, performance.now());
-      if (this.scrollStarts.size > 12) this.scrollStarts.delete(this.scrollStarts.keys().next().value!);
       const start = this.scrollStarts.get(key)!;
       return { key, draw: (ctx) => drawWords(ctx, theme, text, caption, performance.now() - start) };
     }
@@ -363,6 +362,9 @@ export class ScreenRenderer {
         : frame.background;
     const f = this.faders;
     const fade = frame.fadeMs ?? 400;
+    // Scrolling words start again from the edge each time they come up, as on the screens.
+    const up = new Set([frame.slide?.key, frame.announcement && `a:${frame.announcement.key}`]);
+    for (const k of this.scrollStarts.keys()) if (!up.has(k)) this.scrollStarts.delete(k);
 
     const cameraVideo = camera ? this.cameraVideo(camera) : null;
     f.videoInput.set(cameraVideo ? { key: camera!, draw: (c) => drawCover(c, cameraVideo) } : null, frame.mediaTransition.ms, now);
@@ -377,7 +379,14 @@ export class ScreenRenderer {
         ? (() => {
             const words = slide.picture
               ? this.picture(slide.picture)
-              : this.text(slide.key, lookTheme ?? slide.theme, slide.text, slide.caption, frame);
+              : this.text(
+                  slide.key,
+                  // The slide's Linked Text clock or countdown still ticks in the look's theme.
+                  lookTheme ? { ...lookTheme, linked: slide.theme.linked } : slide.theme,
+                  slide.text,
+                  slide.caption,
+                  frame,
+                );
             return {
               key: slide.key,
               draw: (c: Ctx) => {

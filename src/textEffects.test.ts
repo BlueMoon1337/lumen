@@ -4,6 +4,7 @@ import { textStyleOf } from './slideOps';
 import { useStore } from './store';
 import { capitalizationOf, caseRuns, linkedText, listMarker, shadowOf, shapeText, textShadowCss, ticks, withOpacity } from './textEffects';
 import { defaultThemes } from './seed';
+import { applyStyles, resolveTheme } from './theme';
 
 const run = (text: string) => ({ text, b: false, i: false, u: false });
 
@@ -50,6 +51,28 @@ describe('Text tab settings', () => {
     expect(style).toMatchObject({ capitalization: 'upper', shadowAngle: 315, shadowOffset: 4, scaling: 'down', list: false });
     // Linked Text is what the box shows, not how it looks.
     expect(style).not.toHaveProperty('linked');
+    // Settings left at their defaults are copied as they look, so pasting doesn't keep the target's.
+    expect(style).toMatchObject({
+      linesColor: '#000000',
+      linesOpacity: 0.6,
+      scrollDirection: 'left',
+      listStyle: 'bullet',
+      lineDelimiter: ' • ',
+    });
+  });
+
+  it("puts the Text tab settings back with Reset to Theme, over the presentation's", () => {
+    const s = useStore.getState();
+    const p = Object.values(s.presentations).find((x) => x.title === 'Amazing Grace')!;
+    const slide = p.groups[0].slides[0];
+    s.updatePresentation(p.id, { style: { underline: true, list: true, linked: true, shadowAngle: 45 } });
+    const base = resolveTheme(useStore.getState(), p);
+    s.resetSlideStyle(p.id, slide.id, base);
+    const q = useStore.getState().presentations[p.id];
+    const shown = applyStyles(base, q.style, q.groups[0].slides[0].style);
+    expect(shown).toMatchObject({ underline: false, list: false, linked: false, shadowAngle: 270 });
+    s.updatePresentation(p.id, { style: undefined });
+    s.updateSlide(p.id, slide.id, { style: undefined });
   });
 
   it('shows what a linked text box is linked to on the screens', () => {
@@ -67,6 +90,8 @@ describe('Text tab settings', () => {
     expect(buildFrame(useStore.getState()).slide?.text).toBe(second.text);
     s.updateSlide(p.id, first.id, { style: { linked: true, linkedTo: 'title' } });
     expect(buildFrame(useStore.getState()).slide?.text).toBe('Amazing Grace');
+    // The stage's Current Slide shows it as the audience sees it.
+    expect(buildFrame(useStore.getState()).stage.currentSlide?.text).toBe('Amazing Grace');
     s.updateSlide(p.id, first.id, { style: undefined });
     expect(buildFrame(useStore.getState()).slide?.text).toBe(first.text);
     s.clearAll();

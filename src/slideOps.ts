@@ -4,7 +4,7 @@
  */
 import type { ColorLabel, Group, Presentation, Slide, SlideTransition, TextStyle, Theme } from './types';
 import { uid } from './util';
-import { capitalizationOf, SHADOW_DEFAULTS } from './textEffects';
+import { effectsOf } from './textEffects';
 
 /** A slide, several slides, a group, or every slide of the presentation. */
 export type SlideScope = { slideId: string } | { slideIds: string[] } | { groupId: string } | 'presentation';
@@ -162,31 +162,8 @@ const TEXT_KEYS = [
  * they look, so pasting gives the same look over any theme.
  */
 export function textStyleOf(theme: Theme): TextStyle {
-  const shadow = { ...SHADOW_DEFAULTS };
-  return {
-    ...(Object.fromEntries(TEXT_KEYS.map((k) => [k, theme[k]])) as TextStyle),
-    capitalization: capitalizationOf(theme),
-    underline: !!theme.underline,
-    strike: !!theme.strike,
-    letterSpacing: theme.letterSpacing ?? 0,
-    scaling: theme.scaling ?? 'down',
-    lineTransform: theme.lineTransform ?? 'none',
-    lineDelimiter: theme.lineDelimiter,
-    shadowColor: theme.shadowColor ?? shadow.color,
-    shadowOpacity: theme.shadowOpacity ?? shadow.opacity,
-    shadowAngle: theme.shadowAngle ?? shadow.angle,
-    shadowOffset: theme.shadowOffset ?? shadow.offset,
-    shadowBlur: theme.shadowBlur ?? shadow.blur,
-    linesOnly: !!theme.linesOnly,
-    linesColor: theme.linesColor,
-    linesOpacity: theme.linesOpacity,
-    scrolling: !!theme.scrolling,
-    scrollDirection: theme.scrollDirection,
-    scrollSpeed: theme.scrollSpeed,
-    scrollRepeat: theme.scrollRepeat,
-    list: !!theme.list,
-    listStyle: theme.listStyle,
-  };
+  const { linked: _linked, linkedTo: _linkedTo, ...effects } = effectsOf(theme);
+  return { ...(Object.fromEntries(TEXT_KEYS.map((k) => [k, theme[k]])) as TextStyle), ...effects };
 }
 
 const without = (style: TextStyle | undefined, keys: string[]): TextStyle | undefined => {

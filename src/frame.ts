@@ -9,9 +9,13 @@ import { countdownFade, findMessage } from './countdowns';
 import { slideWords } from './slideshows';
 import { layoutFor } from './stageLayouts';
 import { linkedText } from './textEffects';
-import type { FrameBackground, OutputFrame, Presentation, SequenceEntry, SlidePicture } from './types';
+import type { FrameBackground, OutputFrame, Presentation, SequenceEntry, SlidePicture, Theme } from './types';
 
 const label = (p: Presentation, groupName: string) => `${p.title} · ${groupName}`;
+
+/** The words a slide's box shows: its own, or with Linked Text the clock, a countdown, the title… instead. */
+const shownText = (p: Presentation, e: SequenceEntry, theme: Theme, after: SequenceEntry | undefined) =>
+  theme.linked ? linkedText(theme.linkedTo, { title: p.title, group: e.group.name, next: after?.slide.text ?? '' }) : e.slide.text;
 
 /** Derives what the outputs should show from the operator's state. */
 export function buildFrame(s: AppState): OutputFrame {
@@ -21,7 +25,14 @@ export function buildFrame(s: AppState): OutputFrame {
   const entry = ref ? seq[ref.index] : undefined;
   const theme = slideTheme(resolveTheme(s, p), p, entry?.slide);
 
-  let next: { text: string; label: string; notes?: string; presentation: Presentation; entry: SequenceEntry } | null = null;
+  let next: {
+    text: string;
+    label: string;
+    notes?: string;
+    presentation: Presentation;
+    entry: SequenceEntry;
+    after: SequenceEntry | undefined;
+  } | null = null;
   if (p && ref && entry) {
     const following = seq[ref.index + 1];
     if (following) {
@@ -31,11 +42,13 @@ export function buildFrame(s: AppState): OutputFrame {
         notes: following.slide.notes,
         presentation: p,
         entry: following,
+        after: seq[ref.index + 2],
       };
     } else if (s.settings.advanceAcrossItems) {
       const item = adjacentPlaylistItem(s, ref.playlistItemId, 1);
       const np = item && s.presentations[item.presentationId];
-      const first = np ? getSequence(np)[0] : undefined;
+      const npSeq = np ? getSequence(np) : [];
+      const first = npSeq[0];
       if (np && first)
         next = {
           text: slideWords(first.slide),
@@ -43,6 +56,7 @@ export function buildFrame(s: AppState): OutputFrame {
           notes: first.slide.notes,
           presentation: np,
           entry: first,
+          after: npSeq[1],
         };
     }
   }
@@ -55,10 +69,7 @@ export function buildFrame(s: AppState): OutputFrame {
           // Every Bible passage goes live as the same presentation: its copy's time tells them apart,
           // so a new passage comes in with its transition even at the same verse number.
           key: p.id === BIBLE_LIVE_ID ? `${p.id}:${p.updatedAt}:${ref.index}` : `${p.id}:${ref.index}`,
-          // Linked Text: the box shows the clock, a countdown, the title… instead of its words.
-          text: theme.linked
-            ? linkedText(theme.linkedTo, { title: p.title, group: entry.group.name, next: next?.entry.slide.text ?? '' })
-            : entry.slide.text,
+          text: shownText(p, entry, theme, next?.entry),
           caption: entry.slide.caption,
           footer: showCredit ? copyrightLine(p, s.settings) : undefined,
           theme,
@@ -102,13 +113,7 @@ export function buildFrame(s: AppState): OutputFrame {
     ap && aEntry && aTheme && aRef
       ? {
           key: `${ap.id}:${aRef.index}`,
-          text: aTheme.linked
-            ? linkedText(aTheme.linkedTo, {
-                title: ap.title,
-                group: aEntry.group.name,
-                next: getSequence(ap)[aRef.index + 1]?.slide.text ?? '',
-              })
-            : aEntry.slide.text,
+          text: shownText(ap, aEntry, aTheme, getSequence(ap)[aRef.index + 1]),
           caption: aEntry.slide.caption,
           theme: aTheme,
           background: withLoop(toFrameBackground(aEntry.slide.background ?? aTheme.background)),
@@ -122,17 +127,20 @@ export function buildFrame(s: AppState): OutputFrame {
   const sSeq = sp ? getSequence(sp) : [];
   const sEntry = sRef ? sSeq[sRef.index] : undefined;
   const sNext = sRef ? sSeq[sRef.index + 1] : undefined;
-  const picture = (q: Presentation, e: SequenceEntry | undefined): SlidePicture | null =>
-    e
-      ? {
-          text: e.slide.text,
-          caption: e.slide.caption,
-          theme: slideTheme(resolveTheme(s, q), q, e.slide),
-          background: e.slide.background,
-          media: e.slide.media,
-          picture: e.slide.source?.picture,
-        }
-      : null;
+  const sAfter = sRef ? sSeq[sRef.index + 2] : undefined;
+  // As the audience sees the slide, Linked Text and all: `after` is the slide after it.
+  const picture = (q: Presentation, e: SequenceEntry | undefined, after: SequenceEntry | undefined): SlidePicture | null => {
+    if (!e) return null;
+    const theme = slideTheme(resolveTheme(s, q), q, e.slide);
+    return {
+      text: shownText(q, e, theme, after),
+      caption: e.slide.caption,
+      theme,
+      background: e.slide.background,
+      media: e.slide.media,
+      picture: e.slide.source?.picture,
+    };
+  };
   const stage =
     sp && sEntry
       ? {
@@ -143,8 +151,8 @@ export function buildFrame(s: AppState): OutputFrame {
           nextLabel: sNext ? label(sp, sNext.group.name) : null,
           notes: sEntry.slide.notes ?? null,
           nextNotes: sNext?.slide.notes ?? null,
-          currentSlide: picture(sp, sEntry),
-          nextSlide: picture(sp, sNext),
+          currentSlide: picture(sp, sEntry, sNext),
+          nextSlide: picture(sp, sNext, sAfter),
         }
       : {
           title: p?.title ?? null,
@@ -154,8 +162,8 @@ export function buildFrame(s: AppState): OutputFrame {
           nextLabel: next?.label ?? null,
           notes: entry?.slide.notes ?? null,
           nextNotes: next?.notes ?? null,
-          currentSlide: p ? picture(p, entry) : null,
-          nextSlide: next ? picture(next.presentation, next.entry) : null,
+          currentSlide: p ? picture(p, entry, next?.entry) : null,
+          nextSlide: next ? picture(next.presentation, next.entry, next.after) : null,
         };
 
   const fadeMs = s.settings.lookFadeMs ?? 1000;
