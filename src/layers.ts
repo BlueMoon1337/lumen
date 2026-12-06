@@ -54,7 +54,8 @@ export function isLayerLive(live: LiveState, layer: ClearLayer): boolean {
     case 'announcements':
       return !!live.announcement;
     case 'slide':
-      return !!live.slide;
+      // A slide on the stage screens only is on this layer too: clearing it takes it off.
+      return !!live.slide || !!live.stageSlide;
     case 'media':
       return !!live.mediaId;
     case 'videoInput':

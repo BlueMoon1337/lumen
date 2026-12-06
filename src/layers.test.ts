@@ -44,6 +44,16 @@ describe('layers', () => {
     expect(clearLive(s().live, ['audio'])).toEqual(s().live);
   });
 
+  it('count a slide on the stage screens only as the Slide layer, so its buttons can clear it', () => {
+    const song = make('[V]\na\n\nb');
+    s().showOnStage(song().id, 1);
+    expect(s().live.slide).toBeNull();
+    expect(ALL_LAYERS.filter((l) => isLayerLive(s().live, l))).toEqual(['slide']);
+    s().clearLayers(['slide']);
+    expect(s().live.stageSlide).toBeNull();
+    expect(isLayerLive(s().live, 'slide')).toBe(false);
+  });
+
   it('has clear groups the operator can replace', () => {
     expect(clearGroupsOf({}).map((g) => g.name)).toEqual(['Clear Text', 'Clear All but Audio', 'Clear Media & Audio']);
     expect(clearGroupsOf({}).find((g) => g.name === 'Clear All but Audio')?.layers).not.toContain('audio');
