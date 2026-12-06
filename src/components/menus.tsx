@@ -227,7 +227,16 @@ export function slideMenu(
     // ProPresenter's Quick Edit: type on the slide, larger, without leaving Show (text slides).
     !inEdit &&
       !slide.source && { label: 'Quick Edit', action: () => openPopupAtMenu(<QuickEdit presentationId={p.id} slideId={slide.id} />) },
-    opts.index != null && { label: 'Show Slide', action: () => s.goLive(p.id, opts.index!, opts.playlistItemId) },
+    opts.index != null && {
+      label: 'Show Slide',
+      action: () => {
+        // As clicking it does: in a continuous playlist, its presentation becomes the selected one, which the arrows go on from.
+        const now = st();
+        const item = opts.playlistItemId ?? null;
+        if (now.selectedPresentationId !== p.id || now.selectedPlaylistItemId !== item) now.select(p.id, item);
+        st().goLive(p.id, opts.index!, opts.playlistItemId);
+      },
+    },
     !inEdit && { label: 'Edit Slide', action: () => s.openEditor(slide.id) },
     '-',
     { label: `Cut${many}`, shortcut: shortcut('X'), action: () => cutSlides(p.id, ids) },
