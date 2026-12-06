@@ -71,6 +71,8 @@ export function LooksDialog({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState<Look | null>(null);
   const [help, setHelp] = useState(false);
   const s = useStore.getState();
+  // Identify is for telling the screens apart here; closing takes it off them.
+  useEffect(() => () => useStore.getState().setScreenTools({ identify: false }), []);
 
   const preset = selected === LIVE ? null : looks.find((l) => l.id === selected);
   // A preset deleted (or undone away) while selected: go back to the live look.

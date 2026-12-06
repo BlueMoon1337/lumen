@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { requestScreenAccess, setScreensEnabled, syncBrowserWindows, useDisplays } from '../outputs';
 import {
   DEFAULT_COLOR,
@@ -141,6 +141,9 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
   const [selectedId, setSelectedId] = useState<string | undefined>(setup.screens[0]?.id);
   const [outputId, setOutputId] = useState<string | undefined>();
   const [testOpen, setTestOpen] = useState(false);
+  // Identify and test patterns are for setting up: closing takes them off the screens, where the
+  // operator's preview wouldn't show they're still there.
+  useEffect(() => () => useStore.getState().setScreenTools({ identify: false, testPattern: null }), []);
 
   const screen = setup.screens.find((x) => x.id === selectedId) ?? setup.screens[0];
   const used = screen ? usedOutputs(screen) : [];
@@ -995,7 +998,7 @@ function TestPatterns({ screens }: { screens: ScreenConfig[] }) {
         </select>
       </label>
       <div className="pop-foot">
-        <span className="muted">Test patterns cover everything until turned off.</span>
+        <span className="muted">Test patterns cover everything until turned off or this window closes.</span>
         <button className="btn small" disabled={!test} onClick={() => s.setScreenTools({ testPattern: null })}>
           Off
         </button>
