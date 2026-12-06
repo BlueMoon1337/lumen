@@ -21,7 +21,7 @@ import { useStore } from '../store';
 import type { CornerPin, OutputColor, OutputTarget, ScreenConfig, ScreenKind, ScreenMode, ScreenOutput, TestPattern } from '../types';
 import { confirmThen } from './Ask';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
-import { Dialog, IconButton, Popover } from './ui';
+import { Dialog, IconButton, NumberField, Popover } from './ui';
 
 const desktop = () => !!window.lumenDesktop;
 const IS_MAC = window.lumenDesktop ? window.lumenDesktop.platform === 'darwin' : /Mac/.test(navigator.platform);
@@ -268,40 +268,24 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
                 <>
                   <label className="sc-inline">
                     Overlap
-                    <input
-                      type="number"
+                    <NumberField
                       min={0}
+                      // No more than the blend can use (half an output's smaller side), so the field says what's blended.
                       max={Math.floor(Math.min(screen.width, screen.height) / 2)}
                       value={screen.blend.overlap}
-                      onChange={(e) =>
-                        s.updateScreen(screen.id, {
-                          // No more than the blend can use (half an output's smaller side), so the field says what's blended.
-                          blend: {
-                            ...screen.blend,
-                            overlap: Math.max(
-                              0,
-                              Math.min(Math.floor(Math.min(screen.width, screen.height) / 2), Math.round(Number(e.target.value) || 0)),
-                            ),
-                          },
-                        })
-                      }
+                      onChange={(v) => s.updateScreen(screen.id, { blend: { ...screen.blend, overlap: Math.round(v) } })}
                       aria-label="Overlap in pixels"
                     />
                     px
                   </label>
                   <label className="sc-inline" title="Your projectors' gamma; 2.2 suits most">
                     Gamma
-                    <input
-                      type="number"
+                    <NumberField
                       min={1}
                       max={3}
                       step={0.1}
                       value={screen.blend.gamma}
-                      onChange={(e) =>
-                        s.updateScreen(screen.id, {
-                          blend: { ...screen.blend, gamma: Math.max(1, Math.min(3, Number(e.target.value) || 2.2)) },
-                        })
-                      }
+                      onChange={(gamma) => s.updateScreen(screen.id, { blend: { ...screen.blend, gamma } })}
                       aria-label="Gamma"
                     />
                   </label>
@@ -690,13 +674,7 @@ function HardwareTab({
           </div>
           <label className="sc-delay">
             Video Delay
-            <input
-              type="number"
-              min={0}
-              max={120}
-              value={output.delayFrames}
-              onChange={(e) => update({ delayFrames: Math.max(0, Math.min(120, Math.round(Number(e.target.value) || 0))) })}
-            />
+            <NumberField min={0} max={120} value={output.delayFrames} onChange={(v) => update({ delayFrames: Math.round(v) })} />
             frames
           </label>
         </div>
@@ -745,13 +723,11 @@ function HardwareTab({
                 {(['x', 'y', 'width', 'height'] as const).map((k) => (
                   <label key={k}>
                     {k === 'x' ? 'X' : k === 'y' ? 'Y' : k === 'width' ? 'Width' : 'Height'}
-                    <input
-                      type="number"
+                    <NumberField
                       min={k === 'width' || k === 'height' ? 1 : 0}
+                      max={100000}
                       value={t[k]}
-                      onChange={(e) =>
-                        setCustom({ [k]: Math.max(k === 'width' || k === 'height' ? 1 : 0, Math.round(Number(e.target.value) || 0)) })
-                      }
+                      onChange={(v) => setCustom({ [k]: Math.round(v) })}
                     />
                   </label>
                 ))}
@@ -924,16 +900,19 @@ function CornerPinTab({ pin, width, height, update }: { pin: CornerPin; width: n
         {CORNERS.map(([k, label]) => (
           <div key={k} className="sc-pin-corner">
             <span>{label}</span>
-            <input
-              type="number"
+            {/* As far out as a corner can be dragged. */}
+            <NumberField
+              min={Math.round(-0.5 * width)}
+              max={Math.round(1.5 * width)}
               value={Math.round(pin[k].x * width)}
-              onChange={(e) => update({ ...pin, [k]: { ...pin[k], x: (Number(e.target.value) || 0) / width } })}
+              onChange={(v) => update({ ...pin, [k]: { ...pin[k], x: v / width } })}
               aria-label={`${label} X`}
             />
-            <input
-              type="number"
+            <NumberField
+              min={Math.round(-0.5 * height)}
+              max={Math.round(1.5 * height)}
               value={Math.round(pin[k].y * height)}
-              onChange={(e) => update({ ...pin, [k]: { ...pin[k], y: (Number(e.target.value) || 0) / height } })}
+              onChange={(v) => update({ ...pin, [k]: { ...pin[k], y: v / height } })}
               aria-label={`${label} Y`}
             />
           </div>
