@@ -12,7 +12,18 @@ import { foldText, formatDuration } from '../util';
 import { NamePopup, openContextMenu, openPopupAtMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { deleteAudioPlaylist, deleteMedia, deleteMediaItems } from './deleting';
 import { RandomCountdown } from './RandomCountdown';
-import { Dialog, DRAG_AUDIO, setDragLabel, FilterField, hasOutsideFiles, Icon, IconButton, pickFiles, SectionHeader } from './ui';
+import {
+  Dialog,
+  DRAG_AUDIO,
+  setDragLabel,
+  FilterField,
+  hasOutsideFiles,
+  Icon,
+  IconButton,
+  NumberField,
+  pickFiles,
+  SectionHeader,
+} from './ui';
 
 const st = () => useStore.getState();
 
@@ -190,27 +201,18 @@ const length = (seconds: number) => (seconds > 0 ? formatDuration(Math.round(sec
 export function CountdownFade() {
   const fade = useStore(useShallow((s) => countdownFade(s.settings)));
   const s = st();
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft === null) return;
-    const v = Number(draft);
-    if (Number.isFinite(v)) s.updateSettings({ countdownFadeSeconds: Math.max(0, Math.min(600, Math.round(v))) });
-    setDraft(null);
-  };
   return (
     <>
       <SectionHeader title="Countdown Fade" />
       <div className="countdown-fade">
         <label className="countdown-fade-when">
           <span>Start fading</span>
-          <input
-            type="number"
+          {/* An empty box keeps the length it had (0 would stop the music dead). */}
+          <NumberField
             min={0}
             max={600}
-            value={draft ?? String(fade.seconds)}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
+            value={fade.seconds}
+            onChange={(v) => s.updateSettings({ countdownFadeSeconds: Math.round(v) })}
             aria-label="Seconds before the end that the music starts to fade"
           />
           <span>seconds before the end</span>
