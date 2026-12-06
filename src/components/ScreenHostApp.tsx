@@ -49,6 +49,8 @@ function useFrameFonts(frame: { fonts: FontMeta[] } | null) {
 /** Holds each frame back by `ms`, in order; for lining the picture up with delayed video. */
 function useDelayed<T>(value: T, ms: number): T {
   const [shown, setShown] = useState(value);
+  // Without a delay this follows the picture, so a delay that starts holds what's on screen, not an older frame.
+  if (ms <= 0 && shown !== value) setShown(value);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
     if (ms <= 0) return;
