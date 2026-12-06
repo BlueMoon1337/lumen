@@ -54,7 +54,7 @@ import { addSlideAndEdit, LabelTag, MediaBadge, TransitionBadge, useMediaDrop } 
 import { LibraryOptions } from './Sidebar';
 import { TextTab } from './TextTab';
 import { TransitionButton } from './TransitionPicker';
-import { Icon, IconButton, Popover, shortcut } from './ui';
+import { Icon, IconButton, NumberField, Popover, shortcut } from './ui';
 
 export function findSlide(p: Presentation, id: string | null): { group: Group; slide: Slide } | null {
   for (const group of p.groups) {
@@ -1033,41 +1033,41 @@ export function PresentationTab({ presentation: p }: { presentation: Presentatio
             ? 'Its slides show on the Announcements layer, over whatever slides are up, with their own backgrounds.'
             : 'Its slides show on the slide layer.'}
         </p>
-        <Field label="Advance">
-          <span className="pair">
-            <label className="check-row inline">
-              <input
-                type="checkbox"
-                checked={!!p.autoAdvance}
-                onChange={(e) => update({ autoAdvance: e.target.checked ? { seconds: 8, loop: true } : undefined })}
-              />
-              Every
-            </label>
-            <input
-              type="number"
-              className="num-small"
-              min={1}
-              max={600}
-              disabled={!p.autoAdvance}
-              value={p.autoAdvance?.seconds ?? 8}
-              onChange={(e) =>
-                p.autoAdvance &&
-                update({ autoAdvance: { ...p.autoAdvance, seconds: Math.max(1, Math.min(600, Number(e.target.value) || 1)) } })
-              }
-              aria-label="Seconds per slide"
-            />
-            <span className="muted">s</span>
-            <label className="check-row inline">
-              <input
-                type="checkbox"
+        {/* Not a <label> (Field): a click on its words mustn't turn auto-advance on or off. */}
+        <div className="insp-row">
+          <span className="insp-label">Advance</span>
+          <span className="insp-control">
+            <span className="pair">
+              <label className="check-row inline">
+                <input
+                  type="checkbox"
+                  checked={!!p.autoAdvance}
+                  onChange={(e) => update({ autoAdvance: e.target.checked ? { seconds: 8, loop: true } : undefined })}
+                />
+                Every
+              </label>
+              <NumberField
+                className="num-small"
+                min={1}
+                max={600}
                 disabled={!p.autoAdvance}
-                checked={!!p.autoAdvance?.loop}
-                onChange={(e) => p.autoAdvance && update({ autoAdvance: { ...p.autoAdvance, loop: e.target.checked } })}
+                value={p.autoAdvance?.seconds ?? 8}
+                onChange={(seconds) => p.autoAdvance && update({ autoAdvance: { ...p.autoAdvance, seconds } })}
+                aria-label="Seconds per slide"
               />
-              Loop
-            </label>
+              <span className="muted">s</span>
+              <label className="check-row inline">
+                <input
+                  type="checkbox"
+                  disabled={!p.autoAdvance}
+                  checked={!!p.autoAdvance?.loop}
+                  onChange={(e) => p.autoAdvance && update({ autoAdvance: { ...p.autoAdvance, loop: e.target.checked } })}
+                />
+                Loop
+              </label>
+            </span>
           </span>
-        </Field>
+        </div>
       </section>
       <section className="insp-section">
         <div className="insp-heading">Transition</div>
@@ -1247,7 +1247,7 @@ function LabelSection({ presentation: p, slide }: { presentation: Presentation; 
 }
 
 export function SlideTab({ presentation: p, slide, group }: { presentation: Presentation; slide: Slide; group: Group }) {
-  const media = useStore((s) => s.media);
+  const media = useStore(useShallow((s) => s.media.filter((m) => m.kind !== 'audio')));
   const base = useBaseTheme(p);
   const s = useStore.getState();
   const updateSlide = (patch: Partial<Slide>) => s.updateSlide(p.id, slide.id, patch);
