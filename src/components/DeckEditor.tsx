@@ -693,6 +693,20 @@ function DeckTextEditor({
     done.current = true;
     onDone(htmlToText(ref.current, text));
   };
+  // Taken away without a blur (a menu command opening another slide, or Show), what was typed is
+  // kept. Read in a layout cleanup, while the box is still on the page its look is read from.
+  const touched = useRef(false);
+  const latest = useRef(onDone);
+  latest.current = onDone;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    return () => {
+      if (!el || done.current || !touched.current) return;
+      done.current = true;
+      latest.current(htmlToText(el, text));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const justify = text.anchor === 'top' ? 'flex-start' : text.anchor === 'bottom' ? 'flex-end' : 'center';
   return (
     <div
@@ -723,6 +737,7 @@ function DeckTextEditor({
           spellCheck={useStore.getState().settings.spellcheck !== false}
           style={{ whiteSpace: text.wrap ? 'pre-wrap' : 'pre' }}
           onBlur={finish}
+          onInput={() => (touched.current = true)}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === 'Escape') {
