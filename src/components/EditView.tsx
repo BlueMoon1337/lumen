@@ -361,8 +361,8 @@ function caretRangeAt(x: number, y: number): Range | null {
 /** The slide text's own weight and slant: a word is bold or italic over them. */
 const baseOf = (theme: Theme): BaseStyle => ({ weight: theme.fontWeight, italic: theme.italic });
 
-/** Italic can't be put on words in text that's all italic already (Italic, for the whole text). */
-const markAllowed = (theme: Theme, mark: Mark) => mark !== 'i' || !theme.italic;
+/** Italic or Underline can't be put on words in text that's all italic or underlined already (the Text tab's, for the whole text). */
+const markAllowed = (theme: Theme, mark: Mark) => (mark !== 'i' || !theme.italic) && (mark !== 'u' || !theme.underline);
 
 /** ⌘B, ⌘I, ⌘U and ⌘Z for formatting, and Enter, in a slide text editor. */
 function richEditKeyDown(e: React.KeyboardEvent<HTMLElement>, theme: Theme) {
@@ -436,7 +436,11 @@ export function FormatButtons({ theme }: { theme: Theme }) {
             type="button"
             className={`format-button format-${mark} ${allowed && on[mark] ? 'active' : ''}`}
             disabled={!allowed}
-            title={allowed ? `${label} the selected words (${shortcut(key)})` : 'The text is all italic already (Text ▸ Italic)'}
+            title={
+              allowed
+                ? `${label} the selected words (${shortcut(key)})`
+                : `The text is all ${mark === 'i' ? 'italic' : 'underlined'} already (Text tab)`
+            }
             aria-label={label}
             aria-pressed={allowed && on[mark]}
             // Keeps the words selected in the editor (a click would otherwise take the focus).

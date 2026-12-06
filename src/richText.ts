@@ -124,7 +124,9 @@ function domRuns(root: Node, base: BaseStyle = PLAIN): Run[] {
     if (decoration?.includes('underline')) next.u = true;
     node.childNodes.forEach((child) => walk(child, next));
   };
-  walk(root, NONE);
+  // The editor's own style is the whole text's (the Text tab's Underline, say), not its words': from its contents.
+  if (root.nodeType === 1) root.childNodes.forEach((child) => walk(child, NONE));
+  else walk(root, NONE);
   return runs;
 }
 
