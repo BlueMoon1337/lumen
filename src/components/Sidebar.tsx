@@ -489,7 +489,12 @@ function PlaylistItems() {
                       s.updatePlaylistItem(item.id, { label: e.target.value || 'Header' });
                       setEditingHeader(null);
                     }}
-                    onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                      // Escape leaves the name as it was, as renaming a library or playlist does.
+                      if (e.key === 'Escape') setEditingHeader(null);
+                    }}
+                    aria-label="Header name"
                   />
                 ) : (
                   <span className="list-label">{item.label}</span>
