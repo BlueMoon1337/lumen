@@ -712,7 +712,8 @@ export function OutputView({
     <ScaledCanvas className="output-view">
       <ScrollingText.Provider value>
         <LinkedTimers.Provider value={frame}>
-          {look && look.mask !== 'none' ? (
+          {/* Kept for None too (the whole screen), so a mask coming or going eases instead of rebuilding the picture. */}
+          {look ? (
             <div className="look-mask" style={{ clipPath: maskClip(look.mask), transition: `clip-path ${look.fadeMs}ms ease` }}>
               {picture}
             </div>
