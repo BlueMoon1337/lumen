@@ -74,21 +74,32 @@ interface Menus {
     /** What had the focus when it opened. */
     focus: Element | null;
   } | null;
-  popup: { x: number; y: number; node: ReactNode; seq: number } | null;
+  popup: {
+    x: number;
+    y: number;
+    node: ReactNode;
+    seq: number;
+    /** What had the focus when it opened. */
+    focus: Element | null;
+  } | null;
 }
 
 const useMenus = create<Menus>(() => ({ menu: null, popup: null }));
 let seq = 0;
 let lastPoint = { x: 0, y: 0 };
 
+/** The focus goes back where it was (a slide's words being typed, a list), unless something else took it. */
+function refocus(focus: Element | null, inside: string) {
+  const now = document.activeElement;
+  if (focus instanceof HTMLElement && focus.isConnected && (!now || now === document.body || now.closest(inside)))
+    focus.focus({ preventScroll: true });
+}
+
 function closeMenu() {
   const menu = useMenus.getState().menu;
   menu?.target?.classList.remove('context-target');
   useMenus.setState({ menu: null });
-  // The focus goes back where it was (a slide's words being typed, say), unless something else took it.
-  const now = document.activeElement;
-  if (menu?.focus instanceof HTMLElement && menu.focus.isConnected && (!now || now === document.body || now.closest('.context-menu')))
-    menu.focus.focus({ preventScroll: true });
+  refocus(menu?.focus ?? null, '.context-menu');
 }
 
 type PointerLike = {
@@ -117,7 +128,8 @@ export function openContextMenu(e: PointerLike, entries: ContextEntries) {
 /** Opens a small floating panel (a transition picker, a name field…) at a point, kept on screen. */
 export function openPopup(x: number, y: number, node: ReactNode) {
   closeMenu();
-  useMenus.setState({ popup: { x, y, node, seq: ++seq } });
+  const open = useMenus.getState().popup;
+  useMenus.setState({ popup: { x, y, node, seq: ++seq, focus: open ? open.focus : document.activeElement } });
 }
 
 /** Opens a floating panel under an element, e.g. the button that asked for it. */
@@ -126,7 +138,12 @@ export function openPopupBelow(el: Element, node: ReactNode) {
   openPopup(r.left, r.bottom + 4, node);
 }
 
-export const closePopup = () => useMenus.setState({ popup: null });
+/** Closes the floating panel. The focus goes back where it was, so Delete works there again, not on the slides. */
+export function closePopup() {
+  const popup = useMenus.getState().popup;
+  useMenus.setState({ popup: null });
+  refocus(popup?.focus ?? null, '.floating-popup');
+}
 
 /** Opens a floating panel where the last right-click menu opened, for a "…" item chosen from it. */
 export const openPopupAtMenu = (node: ReactNode) => openPopup(lastPoint.x, lastPoint.y, node);
