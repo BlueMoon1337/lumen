@@ -3666,10 +3666,12 @@ body.resizing-y * {
   width: 100%;
 }
 
+/* As wide as the sidebar it opens in, which would cut off anything wider (Off included). */
 .popover.test-pop {
   top: auto;
   bottom: calc(100% + 6px);
-  width: 290px;
+  right: 0;
+  min-width: 0;
 }
 
 .test-patterns {
