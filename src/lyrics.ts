@@ -186,6 +186,9 @@ export function titleFromText(text: string): string {
     .trim();
 }
 
+/** What a group with no name is called (Ungroup makes one, as in ProPresenter). */
+export const UNNAMED_GROUP = 'No Group';
+
 /**
  * The names groups are written under in text, by group id: their own, or with a number for a name
  * an earlier group already has ("Chorus 2"), as parseLyrics names a second group of the same name.
@@ -197,11 +200,13 @@ export function textGroupNames(p: Pick<Presentation, 'groups' | 'arrangement'>):
   const used = new Set<string>();
   const name = (g: Group) => {
     if (names.has(g.id)) return;
-    let written = g.name;
+    // A group with no name (Ungroup's) by what it's called elsewhere: "[]" would read back as words.
+    const own = g.name.trim() || UNNAMED_GROUP;
+    let written = own;
     if (used.has(written.toLowerCase())) {
       let n = 2;
-      while (used.has(`${g.name} ${n}`.toLowerCase())) n++;
-      written = `${g.name} ${n}`;
+      while (used.has(`${own} ${n}`.toLowerCase())) n++;
+      written = `${own} ${n}`;
     }
     used.add(written.toLowerCase());
     names.set(g.id, written);

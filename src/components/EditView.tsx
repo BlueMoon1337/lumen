@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
-import { colorForGroup, getSequence } from '../lyrics';
+import { colorForGroup, getSequence, UNNAMED_GROUP } from '../lyrics';
 import { linkedText } from '../textEffects';
 import { canUngroup } from '../slideOps';
 import { centered, centerOn, snapToCenter, SNAP_PX, type Rect } from '../snap';
@@ -1157,7 +1157,7 @@ function GroupSection({ presentation: p, slide, group }: { presentation: Present
     { type: 'separator' },
     ...(known
       ? []
-      : [{ type: 'item' as const, value: '', label: group.name || 'No Group', swatch: group.color }, { type: 'separator' as const }]),
+      : [{ type: 'item' as const, value: '', label: group.name || UNNAMED_GROUP, swatch: group.color }, { type: 'separator' as const }]),
     ...presets.map((g) => ({ type: 'item' as const, value: g.name, label: g.name, swatch: g.color })),
     { type: 'separator' },
     { type: 'item', value: '\u0000new', label: 'New Group…' },

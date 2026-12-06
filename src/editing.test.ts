@@ -63,6 +63,16 @@ describe('slide editing', () => {
     expect(b.slides[0]).toMatchObject({ id: second.slides[0].id, text: 'b changed', background: { color: '#123456' } });
   });
 
+  it('keeps an ungrouped slide’s group (no name) through a reflow', () => {
+    const get = make('[Verse 1]\na\n\nb\n\nc');
+    const s = useStore.getState();
+    s.ungroup(get().id, get().groups[0].slides[1].id);
+    const before = get().groups.map((g) => [g.id, g.name, g.slides.map((sl) => sl.text)]);
+    expect(presentationToText(get())).toContain('[No Group]');
+    s.setPresentationText(get().id, presentationToText(get()));
+    expect(get().groups.map((g) => [g.id, g.name, g.slides.map((sl) => sl.text)])).toEqual(before);
+  });
+
   it('says when the slides chosen (or a group) have different transitions', () => {
     const get = make('[Verse 1]\na\n\nb\n\nc');
     const s = useStore.getState();
