@@ -217,6 +217,8 @@ export function LivePanel() {
   const tab = useStore((s) => s.liveTab);
   const s = useStore.getState();
   const [screen, setScreen] = useState<'audience' | 'stage'>('audience');
+  // With no stage screen set up, the Stage preview shows the first layout.
+  const firstLayout = useStore((s) => s.stageLayouts[0]);
   const anything = ALL_LAYERS.some((l) => isLayerLive(live, l));
   // Height of the preview and transport above the tabs; unset, the preview is as tall as its width allows.
   const topHeight = useStore((s) => s.settings.panes?.liveTop);
@@ -232,11 +234,11 @@ export function LivePanel() {
       <div ref={top} className="live-top">
         <div className="preview-row">
           <div className="preview">
-            {/* The first audience screen's look, or the first stage screen's layout. */}
+            {/* The first audience screen's look, or the first stage screen's layout (else the first layout). */}
             {screen === 'audience' ? (
               <OutputView frame={frame} look={firstOf(frame.looks)} still={still} />
             ) : (
-              <StageView frame={frame} layout={firstOf(frame.stageLayouts)} />
+              <StageView frame={frame} layout={firstOf(frame.stageLayouts) ?? firstLayout} />
             )}
           </div>
           {/* Clear All, as in ProPresenter: a bar down the preview's edge, red while anything is up. */}
