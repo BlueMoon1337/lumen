@@ -210,6 +210,8 @@ export function AudioPlayer() {
     const tick = window.setInterval(() => {
       const a = el(curRef.current);
       if (asked || !a || a.paused || a.loop || clearing.current || !Number.isFinite(a.duration) || a.duration <= 0) return;
+      // A short track (a jingle) plays to its end: crossfading it would take most of it away.
+      if (a.duration < crossfade.seconds * 2) return;
       if (a.duration - a.currentTime > crossfade.seconds) return;
       asked = true;
       const s = useStore.getState();
