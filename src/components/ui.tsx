@@ -165,6 +165,16 @@ export function Dialog({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  // Closed, the focus goes back where it was (the list or tab it was opened from), so Delete and
+  // ⌘A work there again rather than on the slides. Taken before anything in it is focused.
+  const [from] = useState(() => document.activeElement);
+  useEffect(
+    () => () => {
+      const now = document.activeElement;
+      if (from instanceof HTMLElement && from.isConnected && (!now || now === document.body)) from.focus({ preventScroll: true });
+    },
+    [from],
+  );
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`dialog ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-label={title}>
