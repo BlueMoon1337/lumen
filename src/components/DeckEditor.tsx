@@ -407,6 +407,8 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest('.float-toolbar, .deck-text-edit')) return;
             if (!(e.target as HTMLElement).closest('.deck-overlay, .element-frame')) {
+              // The focus first, so words being typed are kept (taking the editor away doesn't blur it).
+              areaRef.current?.focus();
               setSelected(null);
               setEditingText(false);
             }
@@ -743,7 +745,8 @@ function NumberField({ label, value, onCommit, step = 1 }: { label: string; valu
     if (draft === null) return;
     const v = Number(draft);
     setDraft(null);
-    if (Number.isFinite(v) && v !== value) onCommit(v);
+    // Left empty, it goes back to what it was (Number('') is 0).
+    if (draft.trim() !== '' && Number.isFinite(v) && v !== value) onCommit(v);
   };
   return (
     <label className="deck-num">
