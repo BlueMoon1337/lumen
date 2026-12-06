@@ -243,6 +243,10 @@ describe('helpers', () => {
     expect(centerInset({ top: 10, right: 30, bottom: 50, left: 10 }, 'x')).toEqual({ top: 10, right: 20, bottom: 50, left: 20 });
     // Never collapses below the minimum size.
     expect(adjustInset(start, 'w', 500, 0).left).toBe(87);
+    // 1 px nudges add up to whole pixels (192 px from the left, then 100 nudges right).
+    let nudged = start;
+    for (let i = 0; i < 100; i++) nudged = adjustInset(nudged, 'move', 100 / 1920, 0);
+    expect(Math.round((nudged.left / 100) * 1920)).toBe(292);
     // A box past the right edge (set with Position) nudges either way without jumping back in, but no further out.
     const over = { top: 10, right: -15, bottom: 10, left: 50 };
     expect(adjustInset(over, 'move', 0.05, 0)).toEqual({ top: 10, right: -15, bottom: 10, left: 50 });

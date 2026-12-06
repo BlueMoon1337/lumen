@@ -244,7 +244,8 @@ export const PAD = 36;
 const MIN_SIZE = 3;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const round = (v: number) => Math.round(v * 100) / 100;
+// To 0.0001% (a fraction of a pixel): 0.01% is 0.19 px across, so a 1 px nudge rounded to it moved 0.96 px.
+const round = (v: number) => Math.round(v * 10000) / 10000;
 
 /** New insets (percent of the canvas) after dragging `handle` by dx/dy percent. */
 export function adjustInset(i: Theme['inset'], handle: Handle, dx: number, dy: number): Theme['inset'] {
@@ -476,6 +477,21 @@ function TextEditor({
   const cancelled = useRef(false);
   // The words before editing, for Escape: `initial` follows the slide, and the words are saved as they go meanwhile.
   const before = useRef(initial);
+  // Taken away without a blur (a menu command opening another slide, or Show), the words typed are
+  // kept: on the slide editing started on (`onSave` as it was then), unless they're already there.
+  const finished = useRef(false);
+  const touched = useRef(false);
+  const saved = useRef(initial);
+  const keep = useRef(onSave);
+  useEffect(() => {
+    const el = ref.current;
+    return () => {
+      if (!el || finished.current || cancelled.current || !touched.current) return;
+      const text = richFromDom(el, baseOf(theme));
+      if (text !== saved.current) keep.current(text);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const spellcheck = useStore((s) => s.settings.spellcheck !== false);
   useEffect(() => {
     const el = ref.current;
@@ -508,9 +524,15 @@ function TextEditor({
           // Switching to another app keeps the editing (and the caret) for coming back, and so does a menu
           // (More's Edit ▸ Paste works on these words; the menu gives the focus back); the words are kept meanwhile.
           const toMenu = e.relatedTarget instanceof Element && !!e.relatedTarget.closest('.context-menu');
-          if (!cancelled.current && (toMenu || !document.hasFocus())) onSave(text);
-          else onDone(text);
+          if (!cancelled.current && (toMenu || !document.hasFocus())) {
+            saved.current = text;
+            onSave(text);
+          } else {
+            finished.current = true;
+            onDone(text);
+          }
         }}
+        onInput={() => (touched.current = true)}
         onPaste={pastePlain}
         onDrop={pastePlain}
         onKeyDown={(e) => {
