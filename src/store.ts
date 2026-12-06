@@ -29,6 +29,7 @@ import type {
   ColorLabel,
   FontMeta,
   Group,
+  LiveSlideRef,
   LiveState,
   MarkedTab,
   SpecialTab,
@@ -487,6 +488,15 @@ export function activePlaylist(s: LibraryData): Playlist | undefined {
 }
 
 /** The presentation item (one with slides) before/after `itemId` in whichever playlist holds it. */
+/**
+ * Whether what is live is the presentation the operator has selected: the same song twice in a
+ * playlist is two items, and selecting the other one starts it afresh.
+ */
+function isSelected(s: { selectedPresentationId: string | null; selectedPlaylistItemId: string | null }, ref: LiveSlideRef) {
+  if (ref.presentationId !== s.selectedPresentationId) return false;
+  return !s.selectedPlaylistItemId || !ref.playlistItemId || ref.playlistItemId === s.selectedPlaylistItemId;
+}
+
 export function adjacentPlaylistItem(
   s: LibraryData,
   itemId: string | null | undefined,
@@ -1751,7 +1761,7 @@ export const useStore = create<AppState>()(
           const ref = s.live[layerOf(selected ? s.presentations[selected] : undefined)];
           // Arrow keys drive the presentation on screen in the operator view,
           // starting it from the top if it is not the one that is live.
-          if (selected && ref?.presentationId !== selected) {
+          if (selected && !(ref && isSelected(s, ref))) {
             // One with no slides leaves the screen as it is.
             const chosen = s.presentations[selected];
             if (chosen && getSequence(chosen).length) s.goLive(selected, 0, s.selectedPlaylistItemId);
@@ -1774,7 +1784,7 @@ export const useStore = create<AppState>()(
           const s = get();
           const selected = s.selectedPresentationId;
           const ref = s.live[layerOf(selected ? s.presentations[selected] : undefined)];
-          if (!ref || (s.selectedPresentationId && ref.presentationId !== s.selectedPresentationId)) return;
+          if (!ref || (s.selectedPresentationId && !isSelected(s, ref))) return;
           if (ref.index > 0) {
             s.goLive(ref.presentationId, ref.index - 1, ref.playlistItemId);
             return;
@@ -1795,7 +1805,7 @@ export const useStore = create<AppState>()(
           if (!p) return;
           const seq = getSequence(p);
           const live = s.live[layerOf(p)];
-          const from = live?.presentationId === pid ? live.index : -1;
+          const from = live && isSelected(s, live) ? live.index : -1;
           const matches = (i: number) => seq[i].indexInGroup === 0 && seq[i].group.name.toLowerCase().startsWith(letter.toLowerCase());
           for (let step = 1; step <= seq.length; step++) {
             const i = (from + step) % seq.length;

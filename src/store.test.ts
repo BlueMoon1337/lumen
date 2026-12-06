@@ -41,6 +41,26 @@ describe('live control', () => {
     expect(useStore.getState().live.slide).toMatchObject({ presentationId: titled('Holy, Holy, Holy').id, index: 7 });
   });
 
+  it('treats the same song twice in a playlist as two items', () => {
+    const s = useStore.getState();
+    const grace = titled('Amazing Grace').id;
+    const first = playlistItem('Amazing Grace');
+    s.addToPlaylist(grace);
+    const again = useStore.getState().playlists[0].items.at(-1)!;
+    s.select(grace, first.id);
+    s.goLive(grace, 3, first.id);
+    // Selecting the reprise and pressing → starts it from the top, as with any other song.
+    useStore.getState().select(grace, again.id);
+    useStore.getState().next();
+    expect(useStore.getState().live.slide).toEqual({ presentationId: grace, index: 0, playlistItemId: again.id });
+    useStore.getState().next();
+    expect(useStore.getState().live.slide).toMatchObject({ index: 1, playlistItemId: again.id });
+    // Selected from the library instead, the song goes on from where it is.
+    useStore.getState().select(grace);
+    useStore.getState().next();
+    expect(useStore.getState().live.slide).toMatchObject({ index: 2, playlistItemId: again.id });
+  });
+
   it('passes over a playlist item with no slides', () => {
     const s = useStore.getState();
     const holy = playlistItem('Holy, Holy, Holy');
