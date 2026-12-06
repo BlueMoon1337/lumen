@@ -95,6 +95,9 @@ function AskBox({ ask }: { ask: Pending }) {
     if (ask.kind !== 'prompt') confirmRef.current?.focus();
     // Escape and Return answer, wherever the focus is; the window's other keys wait.
     const onKey = (e: KeyboardEvent) => {
+      // Return on one of the box's buttons presses that button (Cancel stays Cancel).
+      const button = document.activeElement;
+      if (e.key === 'Enter' && button instanceof HTMLButtonElement && button.closest('.dialog.ask')) return;
       if (e.key === 'Escape') answer(ask.kind === 'alert' ? '' : null);
       else if (e.key === 'Enter' && !e.isComposing) ok();
       else return;
