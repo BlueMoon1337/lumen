@@ -5,6 +5,7 @@
  * be undone.
  */
 import { undoBatch } from '../history';
+import { UNNAMED_GROUP } from '../lyrics';
 import { notify } from '../notices';
 import { useStore } from '../store';
 import type { MediaItem, Presentation, SpecialTab } from '../types';
@@ -81,13 +82,14 @@ export function deleteGroup(presentationId: string, groupId: string) {
   const group = p?.groups.find((g) => g.id === groupId);
   if (!p || !group) return;
   const run = () => st().deleteGroup(presentationId, groupId);
+  const name = group.name || UNNAMED_GROUP;
   if (group.slides.length <= 1) {
     run();
-    return void notify(`Deleted “${group.name}”. ${undoHint()}`, 'info', 3500);
+    return void notify(`Deleted “${name}”. ${undoHint()}`, 'info', 3500);
   }
   confirmThen(
     {
-      title: `Delete “${group.name}” and its ${count(group.slides.length, 'slide')}?`,
+      title: `Delete “${name}” and its ${count(group.slides.length, 'slide')}?`,
       message: undoHint(),
       confirmLabel: 'Delete',
       danger: true,

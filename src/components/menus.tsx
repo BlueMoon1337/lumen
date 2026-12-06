@@ -5,7 +5,7 @@ import { undoBatch } from '../history';
 import { revealLibrary, revealPresentation } from '../libraryFiles';
 import { notify } from '../notices';
 import { groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
-import { colorForGroup } from '../lyrics';
+import { colorForGroup, UNNAMED_GROUP } from '../lyrics';
 import { canUngroup, type SlideScope } from '../slideOps';
 import { isNewSlide, useStore } from '../store';
 import {
@@ -129,7 +129,7 @@ function styleEntries(p: Presentation, slide: Slide, group: Group, slideIds: str
       label: 'Paste Text Style To',
       disabled: !clip,
       submenu: [
-        { label: `Group “${group.name}”`, action: () => s.pasteTextStyle(p.id, { groupId: group.id }) },
+        { label: `Group “${group.name || UNNAMED_GROUP}”`, action: () => s.pasteTextStyle(p.id, { groupId: group.id }) },
         { label: 'All Slides', action: () => s.pasteTextStyle(p.id, 'presentation') },
       ],
     },

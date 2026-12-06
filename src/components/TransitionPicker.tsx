@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { undoBatch } from '../history';
+import { UNNAMED_GROUP } from '../lyrics';
 import type { SlideScope } from '../slideOps';
 import { useStore } from '../store';
 import {
@@ -301,7 +302,8 @@ export function TransitionPanel(ctx: PanelContext) {
   const target = targetFor(level, ctx);
   const state = useStore(useShallow((s) => transitionState(s, target)));
   const p = useStore((s) => (ctx.presentationId ? s.presentations[ctx.presentationId] : undefined));
-  const groupName = p?.groups.find((g) => g.id === ctx.groupId)?.name;
+  const group = p?.groups.find((g) => g.id === ctx.groupId);
+  const groupName = group && (group.name || UNNAMED_GROUP);
 
   return (
     <div className="tp-panel">
