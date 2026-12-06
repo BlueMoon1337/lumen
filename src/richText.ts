@@ -326,6 +326,7 @@ export function trackEditor(root: HTMLElement, base: BaseStyle) {
       editorStep(root, e.inputType === 'historyUndo' ? 'undo' : 'redo', 'browser');
       return;
     }
+    if (quiet === root) return;
     record(root, e.inputType.startsWith('insertText') ? 'typing' : e.inputType.startsWith('delete') ? e.inputType : null);
   });
   changed();
@@ -360,6 +361,20 @@ function restore(root: HTMLElement, step: Snapshot) {
 
 /** A change about to be made to an editor by Lumen itself (a line break, pasted words), as a step of its Undo. */
 export const recordStep = (root: HTMLElement) => record(root, null);
+
+/** The editor a change in several parts is being made to, as one step (oneStep). */
+let quiet: HTMLElement | null = null;
+
+/** A change Lumen makes to an editor in several parts (words dragged out of one place and into another), as one step of its Undo. */
+export function oneStep(root: HTMLElement, change: () => void) {
+  record(root, null);
+  quiet = root;
+  try {
+    change();
+  } finally {
+    quiet = null;
+  }
+}
 
 /** When B, I or U was last applied (see boldFromMenu). */
 let markedAt = -Infinity;

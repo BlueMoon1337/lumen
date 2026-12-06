@@ -22,6 +22,7 @@ import {
   applyMark,
   editorStep,
   formatAtSelection,
+  oneStep,
   recordStep,
   richFromDom,
   richToHtml,
@@ -395,21 +396,33 @@ function richEditKeyDown(e: React.KeyboardEvent<HTMLElement>, theme: Theme) {
   }
 }
 
+/** The slide text editor words are being dragged out of: dropped back into it, they move rather than copy. */
+let dragSource: HTMLElement | null = null;
+const dragWords = {
+  onDragStart: (e: React.DragEvent<HTMLElement>) => void (dragSource = e.currentTarget),
+  onDragEnd: () => void (dragSource = null),
+};
+
 /** Pasted or dropped text comes in as words only: their formatting is set here, with B, I and U. */
 function pastePlain(e: React.ClipboardEvent<HTMLElement> | React.DragEvent<HTMLElement>) {
   const data = 'clipboardData' in e ? e.clipboardData : e.dataTransfer;
   const text = data?.getData('text/plain');
   e.preventDefault();
   if (!text) return;
-  if ('dataTransfer' in e) {
-    const at = caretRangeAt(e.clientX, e.clientY);
-    if (at) {
-      window.getSelection()?.removeAllRanges();
-      window.getSelection()?.addRange(at);
+  const root = e.currentTarget;
+  const sel = window.getSelection();
+  const at = 'dataTransfer' in e ? caretRangeAt(e.clientX, e.clientY) : null;
+  // Dragged within the editor, the words leave where they were (the drop point moves along with the rest).
+  const from = 'dataTransfer' in e && dragSource === root && sel?.rangeCount ? sel.getRangeAt(0) : null;
+  if (from && at && from.isPointInRange(at.startContainer, at.startOffset)) return;
+  oneStep(root, () => {
+    if (from && !from.collapsed) document.execCommand('delete');
+    if (at && sel) {
+      sel.removeAllRanges();
+      sel.addRange(at);
     }
-  }
-  recordStep(e.currentTarget);
-  document.execCommand('insertText', false, text.replace(/\r\n?/g, '\n'));
+    document.execCommand('insertText', false, text.replace(/\r\n?/g, '\n'));
+  });
 }
 
 /** The slide text editor the selection is in. */
@@ -551,6 +564,7 @@ function TextEditor({
         onInput={() => (touched.current = true)}
         onPaste={pastePlain}
         onDrop={pastePlain}
+        {...dragWords}
         onKeyDown={(e) => {
           e.stopPropagation();
           richEditKeyDown(e, theme);
@@ -633,6 +647,7 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
               }
               onPaste={pastePlain}
               onDrop={pastePlain}
+              {...dragWords}
               onKeyDown={(e) => {
                 e.stopPropagation();
                 richEditKeyDown(e, theme);
