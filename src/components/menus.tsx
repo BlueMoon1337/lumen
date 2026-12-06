@@ -223,21 +223,19 @@ export function slideMenu(
         ...(now.selectedSlideIds.includes(id) ? {} : { selectedSlideIds: [id] }),
       });
   };
+  // As clicking the slide does: in a continuous playlist, its presentation becomes the selected one
+  // (which the arrows go on from, and Edit opens).
+  const pick = () => {
+    const now = st();
+    const item = opts.playlistItemId ?? null;
+    if (now.selectedPresentationId !== p.id || now.selectedPlaylistItemId !== item) now.select(p.id, item);
+  };
   return [
     // ProPresenter's Quick Edit: type on the slide, larger, without leaving Show (text slides).
     !inEdit &&
       !slide.source && { label: 'Quick Edit', action: () => openPopupAtMenu(<QuickEdit presentationId={p.id} slideId={slide.id} />) },
-    opts.index != null && {
-      label: 'Show Slide',
-      action: () => {
-        // As clicking it does: in a continuous playlist, its presentation becomes the selected one, which the arrows go on from.
-        const now = st();
-        const item = opts.playlistItemId ?? null;
-        if (now.selectedPresentationId !== p.id || now.selectedPlaylistItemId !== item) now.select(p.id, item);
-        st().goLive(p.id, opts.index!, opts.playlistItemId);
-      },
-    },
-    !inEdit && { label: 'Edit Slide', action: () => s.openEditor(slide.id) },
+    opts.index != null && { label: 'Show Slide', action: () => (pick(), st().goLive(p.id, opts.index!, opts.playlistItemId)) },
+    !inEdit && { label: 'Edit Slide', action: () => (pick(), st().openEditor(slide.id)) },
     '-',
     { label: `Cut${many}`, shortcut: shortcut('X'), action: () => cutSlides(p.id, ids) },
     { label: `Copy${many}`, shortcut: shortcut('C'), action: () => s.copySlides(p.id, ids) },
