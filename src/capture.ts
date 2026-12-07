@@ -232,14 +232,14 @@ export class ScreenRenderer {
   /** An image, or a playing copy of a video, once loaded; null until then. */
   private source(mediaId: string, live: boolean): Drawable | null {
     this.drawnAt.set(mediaId, performance.now());
-    if (live) {
-      // The operator window's clock of the live video plays its sound only: the capture draws its own copy.
-      const v = liveVideoElement();
-      if (v instanceof HTMLVideoElement && v.readyState >= 2) return v;
-    }
     const have = this.media.get(mediaId);
     if (have === 'loading') return null;
-    if (have !== undefined) return have;
+    if (have !== undefined) {
+      // The operator window's clock of the live video plays its sound only, so the capture draws its own copy,
+      // kept to the clock's time as the screens are: where it is, and whether it's playing.
+      if (live && have instanceof HTMLVideoElement && useStore.getState().live.mediaId === mediaId) keepTime(have, liveVideoElement());
+      return have;
+    }
     this.media.set(mediaId, 'loading');
     void loadMedia(mediaId).then(async (m) => {
       if (!m) return this.media.set(mediaId, null);
@@ -504,6 +504,14 @@ export class ScreenRenderer {
     this.drawnAt.clear();
     this.words.clear();
   }
+}
+
+/** A copy of the live video, kept to the operator window's clock of it. */
+function keepTime(copy: HTMLVideoElement, clock: HTMLMediaElement | null) {
+  if (!clock || clock.readyState < 1 || copy.readyState < 1) return;
+  if (Math.abs(copy.currentTime - clock.currentTime) > 0.3) copy.currentTime = clock.currentTime;
+  if (clock.paused && !copy.paused) copy.pause();
+  else if (!clock.paused && copy.paused) void copy.play().catch(() => {});
 }
 
 function sourceSize(src: Drawable): [number, number] {
