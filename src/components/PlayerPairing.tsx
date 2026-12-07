@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { notify } from '../notices';
 import { pairingTimeLeft, type PairedPlayer, type PairPrompt } from '../remote';
+import { useStore } from '../store';
 
 /**
  * Lumen Remote pairing (src-tauri/src/remote.rs). When Player on another computer asks to pair,
@@ -14,6 +15,11 @@ import { pairingTimeLeft, type PairedPlayer, type PairPrompt } from '../remote';
 export function PairingPrompt() {
   const [prompt, setPrompt] = useState<(PairPrompt & { until: number }) | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const allowed = useStore((s) => s.settings.playerRemote !== false);
+  const close = () => {
+    setPrompt(null);
+    void window.lumenDesktop?.remoteCancelPairing?.();
+  };
   useEffect(
     () =>
       window.lumenDesktop?.onRemotePair?.((p) => {
@@ -36,11 +42,11 @@ export function PairingPrompt() {
   useEffect(() => {
     if (prompt && !left) setPrompt(null);
   }, [prompt, left]);
+  // Player turned off in Settings: its code can't pair it any more, so it comes down and stops working.
+  useEffect(() => {
+    if (prompt && !allowed) close();
+  }, [prompt, allowed]);
   if (!prompt?.code) return null;
-  const close = () => {
-    setPrompt(null);
-    void window.lumenDesktop?.remoteCancelPairing?.();
-  };
   return (
     <div className="pairing-card" role="dialog" aria-modal="false" aria-labelledby="pairing-card-title">
       <h3 id="pairing-card-title">Pair Player</h3>
