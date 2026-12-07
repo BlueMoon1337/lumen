@@ -39,6 +39,7 @@ import {
   deleteSlides,
   removeFromTab,
   removePlaylistItem,
+  removePlaylistItems,
   TAB_NAMES,
   type SpecialTab,
 } from './deleting';
@@ -464,6 +465,31 @@ export function playlistHeaderMenu(item: Extract<PlaylistItem, { type: 'header' 
   return [
     { label: 'Rename Header', action: onRename },
     { label: 'Remove Header', shortcut: '⌫', action: () => removePlaylistItem(item.id) },
+  ];
+}
+
+/** The menu for several highlighted entries of the open playlist (presentations, headers or both). */
+export function playlistItemsMenu(ids: string[]): ContextEntries {
+  const s = st();
+  const open = s.playlists.find((pl) => pl.id === s.activePlaylistId);
+  const presentationIds = (open?.items ?? []).flatMap((it) =>
+    ids.includes(it.id) && it.type === 'presentation' ? [it.presentationId] : [],
+  );
+  // To another playlist: this one has them already.
+  const others = s.playlists.filter((pl) => pl.id !== open?.id);
+  return [
+    { label: `${ids.length} Items`, disabled: true, action: () => {} },
+    presentationIds.length > 0 &&
+      others.length > 0 && {
+        label: 'Add to Playlist',
+        submenu: () =>
+          others.map((pl) => ({
+            label: pl.name,
+            action: () => addedNotice(s.addManyToPlaylist(presentationIds, undefined, pl.id), presentationIds.length, pl.name),
+          })),
+      },
+    '-',
+    { label: 'Remove from Playlist', shortcut: '⌫', action: () => removePlaylistItems(ids) },
   ];
 }
 

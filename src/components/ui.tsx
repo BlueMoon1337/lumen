@@ -486,6 +486,8 @@ export const hasOutsideFiles = (e: { dataTransfer: DataTransfer | null }) => !in
 /** Drag payload type for library items dropped onto the playlist. */
 export const DRAG_PRESENTATION = 'application/x-lumen-presentation';
 export const DRAG_PLAYLIST_ITEM = 'application/x-lumen-playlist-item';
+/** Several highlighted playlist entries dragged together, as a JSON list of their ids (in order). */
+export const DRAG_PLAYLIST_ITEM_IDS = 'application/x-lumen-playlist-item-ids';
 /** Drag payload type for media bin items dropped on media playlists or slides. */
 export const DRAG_MEDIA = 'application/x-lumen-media';
 /** Alongside DRAG_MEDIA (the item dragged), every highlighted item dragged with it: their ids as JSON. */

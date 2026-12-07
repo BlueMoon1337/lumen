@@ -1,7 +1,7 @@
 /**
  * Highlighting several items, as in Finder: click one to choose just it, ⌘-click (Ctrl-click) to
  * add or take one out, ⇧-click to choose everything from the last one clicked. Used by the media
- * bin and the library's list of presentations.
+ * bin, the library's list of presentations and the playlist's entries.
  */
 import { create } from 'zustand';
 
@@ -49,3 +49,6 @@ export const useMediaSelection = create<Selection>(() => ({ ids: [], anchor: nul
 
 /** What's highlighted in the library's list of presentations. */
 export const useLibrarySelection = create<Selection>(() => ({ ids: [], anchor: null }));
+
+/** What's highlighted in the open playlist: its entries, presentations and headers. */
+export const usePlaylistSelection = create<Selection>(() => ({ ids: [], anchor: null }));

@@ -218,7 +218,10 @@ interface Actions {
   addPlaylistHeader(label: string): void;
   updatePlaylistItem(itemId: string, patch: Partial<{ label: string }>): void;
   movePlaylistItem(from: number, to: number): void;
+  /** Moves several entries of the open playlist, in their order, to before the entry at `to` (as it is now). */
+  movePlaylistItems(ids: string[], to: number): void;
   removePlaylistItem(itemId: string): void;
+  removePlaylistItems(ids: string[]): void;
   createPlaylist(name: string): void;
   /** Adds a complete playlist (e.g. an imported one), makes it active and returns its id. */
   addPlaylist(name: string, items: PlaylistItem[]): string;
@@ -1208,9 +1211,19 @@ export const useStore = create<AppState>()(
             items.splice(to > from ? to - 1 : to, 0, moved);
             return { ...pl, items };
           }),
-        removePlaylistItem: (itemId) => {
-          updatePlaylist((pl) => ({ ...pl, items: pl.items.filter((it) => it.id !== itemId) }));
-          if (get().selectedPlaylistItemId === itemId) set({ selectedPlaylistItemId: null });
+        movePlaylistItems: (ids, to) =>
+          updatePlaylist((pl) => {
+            const moving = pl.items.filter((it) => ids.includes(it.id));
+            if (!moving.length) return pl;
+            const rest = pl.items.filter((it) => !ids.includes(it.id));
+            const at = pl.items.slice(0, to).filter((it) => !ids.includes(it.id)).length;
+            return { ...pl, items: [...rest.slice(0, at), ...moving, ...rest.slice(at)] };
+          }),
+        removePlaylistItem: (itemId) => get().removePlaylistItems([itemId]),
+        removePlaylistItems: (ids) => {
+          updatePlaylist((pl) => ({ ...pl, items: pl.items.filter((it) => !ids.includes(it.id)) }));
+          const open = get().selectedPlaylistItemId;
+          if (open && ids.includes(open)) set({ selectedPlaylistItemId: null });
         },
         createPlaylist: (name) => {
           const pl: Playlist = { id: uid(), name, items: [] };

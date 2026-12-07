@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { foldText } from '../util';
 import { importFiles } from '../commands';
 import { libraryIcon } from '../libraryIcons';
@@ -7,13 +7,22 @@ import type { Category } from '../types';
 import { openContextMenu, type ContextEntries } from './ContextMenu';
 import { deleteLibrary, deletePlaylist, removePlaylistItem } from './deleting';
 import { importFileCommand, newLibrary, newPlaylist, newPresentationNamed } from './fileCommands';
-import { libraryMenu, playlistHeaderMenu, playlistMenu, presentationMenu, presentationsMenu, addedNotice } from './menus';
+import {
+  libraryMenu,
+  playlistHeaderMenu,
+  playlistItemsMenu,
+  playlistMenu,
+  presentationMenu,
+  presentationsMenu,
+  addedNotice,
+} from './menus';
 import { undoBatch } from '../history';
-import { actedOn, clickSelection, isExtending, useLibrarySelection } from '../selection';
+import { actedOn, clickSelection, isExtending, useLibrarySelection, usePlaylistSelection } from '../selection';
 import {
   draggedIds,
   setDragLabel,
   DRAG_PLAYLIST_ITEM,
+  DRAG_PLAYLIST_ITEM_IDS,
   DRAG_PRESENTATION,
   DRAG_PRESENTATION_IDS,
   FilterField,
@@ -162,6 +171,7 @@ function Collections() {
             kind="playlist"
             name={pl.name}
             selected={sidebar === 'playlist' && activeId === pl.id}
+            badge={activeId === pl.id && <TargetDot count={pl.items.length} />}
             drop={dropTarget === pl.id}
             renaming={renaming === pl.id}
             setRenaming={(on) => setRenaming(on ? pl.id : null)}
@@ -224,6 +234,7 @@ function CollectionRow({
   dragType,
   dragId,
   moveAt,
+  badge,
 }: {
   icon: IconName;
   kind: 'library' | 'playlist';
@@ -245,6 +256,8 @@ function CollectionRow({
   dragId: string;
   /** Another row dragged over this one lands above or below it. */
   moveAt: 'before' | 'after' | null;
+  /** Shown after the name: the active playlist's dot. */
+  badge?: ReactNode;
 }) {
   return (
     <div
@@ -287,12 +300,34 @@ function CollectionRow({
       ) : (
         <span className="list-label">{name}</span>
       )}
+      {!renaming && badge}
       {onDelete && !renaming && (
         <span className="row-actions">
           <IconButton icon="trash" title={`Delete ${kind}`} danger onClick={onDelete} />
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * The active playlist's dot: the library's + buttons add presentations to it. It pulses when one is
+ * added, so it's plain where it went.
+ */
+function TargetDot({ count }: { count: number }) {
+  const last = useRef(count);
+  const [added, setAdded] = useState(0);
+  useEffect(() => {
+    if (count > last.current) setAdded((n) => n + 1);
+    last.current = count;
+  }, [count]);
+  return (
+    <span
+      // A new element each time, so the pulse plays again.
+      key={added}
+      className={`live-dot playlist-target ${added ? 'pulse' : ''}`}
+      title="The active playlist: + in the library adds presentations here"
+    />
   );
 }
 
@@ -315,6 +350,7 @@ function LibraryItems() {
   const [filter, setFilter] = useState('');
   const [dropping, setDropping] = useState(false);
   const highlighted = useLibrarySelection((st) => st.ids);
+  const activePlaylistName = useStore((st) => st.playlists.find((pl) => pl.id === st.activePlaylistId)?.name ?? 'the playlist');
 
   const list = useMemo(() => {
     // By title only (the toolbar's Search finds words in the slides too).
@@ -385,7 +421,7 @@ function LibraryItems() {
             <span className="row-actions">
               <IconButton
                 icon="plus"
-                title="Add to playlist"
+                title={`Add to “${activePlaylistName}”`}
                 onClick={() => {
                   const ids = actedOn(useLibrarySelection.getState(), order, p.id);
                   addedNotice(
@@ -418,9 +454,9 @@ function PlaylistItems() {
   const [filter, setFilter] = useState('');
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [editingHeader, setEditingHeader] = useState<string | null>(null);
+  const highlighted = usePlaylistSelection((st) => st.ids);
 
-  if (!playlist) return null;
-  const items = playlist.items;
+  const items = playlist?.items ?? [];
   const q = foldText(filter.trim());
   const visible = (index: number) => {
     if (!q) return true;
@@ -428,7 +464,34 @@ function PlaylistItems() {
     const p = it.type === 'presentation' ? presentations[it.presentationId] : undefined;
     return foldText(it.type === 'header' ? it.label : (p?.title ?? '')).includes(q);
   };
+  // The entries as shown (the filter hides some), for ⇧-click ranges and what's dragged or deleted.
+  const order = items.filter((_, i) => visible(i)).map((it) => it.id);
+  const orderKey = order.join('|');
+  // The highlight is only ever of entries that are shown, so Delete never takes a hidden one.
+  useEffect(() => {
+    const sel = usePlaylistSelection.getState();
+    const shown = sel.ids.filter((id) => order.includes(id));
+    if (shown.length !== sel.ids.length)
+      usePlaylistSelection.setState({ ids: shown, anchor: shown.includes(sel.anchor ?? '') ? sel.anchor : null });
+  }, [orderKey]);
+  // An entry opened another way (the arrow keys, going on through the playlist) is the highlight.
+  useEffect(() => {
+    if (selectedItem && !usePlaylistSelection.getState().ids.includes(selectedItem))
+      usePlaylistSelection.setState({ ids: [selectedItem], anchor: selectedItem });
+  }, [selectedItem]);
+
+  if (!playlist) return null;
   const count = items.filter((it) => it.type === 'presentation').length;
+  // Several highlighted: those. One: the entry that's open, or a header clicked.
+  const isHighlighted = (id: string, header: boolean) =>
+    highlighted.length > 1 ? highlighted.includes(id) : selectedItem === id || (header && highlighted[0] === id);
+  const highlight = (e: ReactMouseEvent, id: string) =>
+    usePlaylistSelection.setState(clickSelection(usePlaylistSelection.getState(), order, id, e));
+  /** Right-clicked: the highlight if it's in it, else just it. */
+  const menuFor = (id: string) => {
+    if (!usePlaylistSelection.getState().ids.includes(id)) usePlaylistSelection.setState({ ids: [id], anchor: id });
+    return actedOn(usePlaylistSelection.getState(), order, id);
+  };
 
   const onDragOver = (e: DragEvent, index: number) => {
     // Files dropped here are imported into the playlist, where they're dropped.
@@ -446,8 +509,9 @@ function PlaylistItems() {
       return void importFiles(Array.from(e.dataTransfer.files), undefined, { playlistId: playlist.id, index: to });
     const ids = draggedIds(e, DRAG_PRESENTATION, DRAG_PRESENTATION_IDS);
     if (ids.length) return void addedNotice(s.addManyToPlaylist(ids, to), ids.length, playlist.name);
-    const from = items.findIndex((it) => it.id === e.dataTransfer.getData(DRAG_PLAYLIST_ITEM));
-    if (from >= 0) s.movePlaylistItem(from, to);
+    // An entry, or the highlighted ones it was dragged with, in their order.
+    const moving = draggedIds(e, DRAG_PLAYLIST_ITEM, DRAG_PLAYLIST_ITEM_IDS).filter((id) => items.some((it) => it.id === id));
+    if (moving.length) s.movePlaylistItems(moving, to);
   };
 
   return (
@@ -472,23 +536,29 @@ function PlaylistItems() {
           if (!visible(index)) return null;
           const drop = dropIndex === index ? 'drop-before' : dropIndex === index + 1 && index === items.length - 1 ? 'drop-after' : '';
           const common = {
+            'data-item-id': item.id,
             draggable: true,
-            onDragStart: (e: DragEvent) => e.dataTransfer.setData(DRAG_PLAYLIST_ITEM, item.id),
+            onDragStart: (e: DragEvent) => {
+              // A highlighted entry takes the rest of the highlight with it.
+              const ids = actedOn(usePlaylistSelection.getState(), order, item.id);
+              e.dataTransfer.setData(DRAG_PLAYLIST_ITEM, item.id);
+              e.dataTransfer.setData(DRAG_PLAYLIST_ITEM_IDS, JSON.stringify(ids));
+              if (ids.length > 1) setDragLabel(e, `${ids.length} items`);
+            },
             onDragOver: (e: DragEvent) => onDragOver(e, index),
           };
           if (item.type === 'header') {
             return (
               <li
                 key={item.id}
-                className={`item-row playlist-header ${drop}`}
+                className={`item-row playlist-header ${isHighlighted(item.id, true) ? 'selected' : ''} ${drop}`}
                 {...common}
+                onClick={(e) => highlight(e, item.id)}
                 onDoubleClick={() => setEditingHeader(item.id)}
-                onContextMenu={(e) =>
-                  openContextMenu(
-                    e,
-                    playlistHeaderMenu(item, () => setEditingHeader(item.id)),
-                  )
-                }
+                onContextMenu={(e) => {
+                  const ids = menuFor(item.id);
+                  openContextMenu(e, ids.length > 1 ? playlistItemsMenu(ids) : playlistHeaderMenu(item, () => setEditingHeader(item.id)));
+                }}
               >
                 {editingHeader === item.id ? (
                   <input
@@ -518,10 +588,16 @@ function PlaylistItems() {
           return (
             <li
               key={item.id}
-              className={`item-row ${selectedItem === item.id ? 'selected' : ''} ${drop}`}
+              className={`item-row ${isHighlighted(item.id, false) ? 'selected' : ''} ${drop}`}
               {...common}
-              onClick={() => s.select(item.presentationId, item.id)}
+              onClick={(e) => {
+                highlight(e, item.id);
+                // ⌘- and ⇧-clicks only highlight; a plain click opens it, as before.
+                if (!isExtending(e)) s.select(item.presentationId, item.id);
+              }}
               onContextMenu={(e) => {
+                const ids = menuFor(item.id);
+                if (ids.length > 1) return openContextMenu(e, playlistItemsMenu(ids));
                 s.select(item.presentationId, item.id);
                 openContextMenu(
                   e,

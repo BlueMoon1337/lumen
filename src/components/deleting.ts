@@ -155,6 +155,24 @@ export function removePlaylistItem(itemId: string) {
   notify(`Removed ${name} from ${pl.name}. ${undoHint()}`, 'info', 3500);
 }
 
+/** Takes several entries out of the open playlist (one step to undo); the presentations stay in the library. */
+export function removePlaylistItems(ids: string[]) {
+  if (ids.length === 1) return removePlaylistItem(ids[0]);
+  const s = st();
+  const pl = s.playlists.find((x) => x.items.some((it) => ids.includes(it.id)));
+  const gone = pl?.items.filter((it) => ids.includes(it.id)) ?? [];
+  if (!pl || !gone.length) return;
+  // Select the entry left after the first of them (else the one before), so Delete can go on down the list.
+  const first = pl.items.indexOf(gone[0]);
+  const next = [...pl.items.slice(first + 1), ...pl.items.slice(0, first).reverse()].find(
+    (it) => it.type === 'presentation' && !ids.includes(it.id),
+  );
+  const wasSelected = !!s.selectedPlaylistItemId && ids.includes(s.selectedPlaylistItemId);
+  s.removePlaylistItems(ids);
+  if (wasSelected && next?.type === 'presentation') st().select(next.presentationId, next.id);
+  notify(`Removed ${count(gone.length, 'item')} from ${pl.name}. ${undoHint()}`, 'info', 3500);
+}
+
 export function deleteMedia(id: string) {
   const s = st();
   const m = s.media.find((x) => x.id === id);

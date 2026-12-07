@@ -12,7 +12,7 @@ import { useEffect } from 'react';
 import { undoBatch } from '../history';
 import { notify } from '../notices';
 import { recordStep } from '../richText';
-import { useLibrarySelection, useMediaSelection } from '../selection';
+import { useLibrarySelection, useMediaSelection, usePlaylistSelection } from '../selection';
 import { useStore, type AppState } from '../store';
 import { TAB_NAMES, type Presentation, type SpecialTab } from '../types';
 import { isAsking, onAskChange } from './Ask';
@@ -24,7 +24,7 @@ import {
   deletePlaylist,
   deletePresentations,
   deleteSlides,
-  removePlaylistItem,
+  removePlaylistItems,
 } from './deleting';
 import { readClipboard } from './fileCommands';
 import { openSearch } from './toolbarState';
@@ -257,7 +257,8 @@ export function selectForMenu(slideId: string) {
 export type EditContext =
   | { kind: 'text'; el: TextElement; saved: SavedSelection }
   | { kind: 'library'; presentationId: string }
-  | { kind: 'playlist'; itemId: string }
+  /** The open playlist: the entries to act on (the highlighted ones, else the one open), and those shown, in order. */
+  | { kind: 'playlist'; ids: string[]; shown: string[] }
   | { kind: 'collections' }
   /** The media bin's grid: the items highlighted there, and those shown, in order. */
   | { kind: 'media'; ids: string[]; shown: string[] }
@@ -300,6 +301,10 @@ export function enterEditMode() {
   else s.setUI({ mode: 'edit', selectedSlideIds: [] });
 }
 
+/** Whether an entry of the open playlist is a header. */
+const isHeader = (s: ReturnType<typeof st>, id: string) =>
+  !!s.playlists.find((pl) => pl.id === s.activePlaylistId)?.items.some((it) => it.id === id && it.type === 'header');
+
 export function editContext(active: Element | null = document.activeElement): EditContext {
   const el = textField(active);
   if (el) return { kind: 'text', el, saved: saveSelection(el) };
@@ -311,7 +316,16 @@ export function editContext(active: Element | null = document.activeElement): Ed
     return s.selectedPresentationId && !s.selectedPlaylistItemId
       ? { kind: 'library', presentationId: s.selectedPresentationId }
       : { kind: 'none' };
-  if (scope === 'playlist') return s.selectedPlaylistItemId ? { kind: 'playlist', itemId: s.selectedPlaylistItemId } : { kind: 'none' };
+  if (scope === 'playlist') {
+    const shown = [...(active?.closest('[data-edit-scope]')?.querySelectorAll<HTMLElement>('[data-item-id]') ?? [])].map(
+      (el) => el.dataset.itemId!,
+    );
+    const highlighted = usePlaylistSelection.getState().ids.filter((id) => shown.includes(id));
+    // Several highlighted (⌘- or ⇧-clicked), or a header clicked: those; else the entry that's open.
+    const open = s.selectedPlaylistItemId && shown.includes(s.selectedPlaylistItemId) ? [s.selectedPlaylistItemId] : [];
+    const header = highlighted.length === 1 && !open.includes(highlighted[0]) && isHeader(s, highlighted[0]);
+    return { kind: 'playlist', ids: highlighted.length > 1 || header ? highlighted : open, shown };
+  }
   if (scope === 'collections') return { kind: 'collections' };
   // The media bin works on its own items, never on the slides behind it.
   if (scope === 'media') {
@@ -352,7 +366,8 @@ export function enabledCommands(ctx: EditContext): Set<EditCommand> {
       on.add('duplicate').add('delete');
       break;
     case 'playlist':
-      on.add('delete');
+      if (ctx.ids.length) on.add('delete');
+      if (ctx.shown.length) on.add('select-all');
       break;
     case 'collections':
       if (s.sidebar === 'library' ? s.libraries.length > 1 : s.playlists.length > 1) on.add('delete');
@@ -442,7 +457,9 @@ export function runIn(cmd: EditCommand, ctx: EditContext) {
       return;
     }
     case 'playlist':
-      return cmd === 'delete' && removePlaylistItem(ctx.itemId);
+      if (cmd === 'select-all') return usePlaylistSelection.setState({ ids: ctx.shown, anchor: ctx.shown[0] ?? null });
+      if (cmd === 'delete') removePlaylistItems(ctx.ids);
+      return;
     case 'collections':
       if (cmd === 'delete') {
         const s = st();

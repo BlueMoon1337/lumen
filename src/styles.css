@@ -190,6 +190,30 @@ kbd {
   flex: none;
 }
 
+/* The active playlist, where the library's + adds: a pulse when something is added. */
+.collection-row .playlist-target {
+  margin-right: 4px;
+}
+
+.collection-row .playlist-target.pulse {
+  animation: target-pulse 0.9s ease-out 2;
+}
+
+@keyframes target-pulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 6px var(--live-dot);
+  }
+  35% {
+    transform: scale(1.6);
+    box-shadow: 0 0 14px 4px var(--live-dot);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 6px var(--live-dot);
+  }
+}
+
 .empty {
   padding: 18px 12px;
   color: var(--text-3);
