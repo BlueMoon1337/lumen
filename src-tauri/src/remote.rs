@@ -308,6 +308,7 @@ impl Pairing {
         let name = w.name.clone();
         self.waiting = None;
         let token = random_hex(32);
+        let before = self.saved.players.clone();
         self.saved.players.retain(|p| p.id != player);
         self.saved.players.push(PairedPlayer {
             id: player.into(),
@@ -315,8 +316,23 @@ impl Pairing {
             token: hash(&token),
             paired_at: now_ms(),
         });
-        self.save().map_err(|e| refused(&e, true, false))?;
+        // Not saved, not paired: Player is told so, and Lumen doesn't count it as paired either.
+        if let Err(e) = self.save() {
+            self.saved.players = before;
+            return Err(refused(&e, true, false));
+        }
         Ok(token)
+    }
+
+    /// Forgets a Player. If that can't be saved it stays paired, as Settings ▸ Player goes on showing it.
+    fn unpair(&mut self, id: &str) -> Result<(), String> {
+        let before = self.saved.players.clone();
+        self.saved.players.retain(|p| p.id != id);
+        if let Err(e) = self.save() {
+            self.saved.players = before;
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Player closed its code box; true if it was showing.
@@ -376,8 +392,7 @@ pub fn remote_players(remote: tauri::State<'_, Remote>) -> Result<Vec<PlayerInfo
 #[tauri::command]
 pub fn remote_unpair(remote: tauri::State<'_, Remote>, id: String) -> Result<(), String> {
     let mut pairing = remote.pairing.lock().map_err(|e| e.to_string())?;
-    pairing.saved.players.retain(|p| p.id != id);
-    pairing.save()
+    pairing.unpair(&id)
 }
 
 /// The operator closed the code: it stops working.
@@ -678,6 +693,32 @@ mod tests {
         assert!(!p.cancel("player-1", ip));
         assert!(p.cancel("player-2", ip));
         assert!(p.waiting.is_none());
+    }
+
+    #[test]
+    fn changes_nothing_it_cant_save() {
+        let dir = std::env::temp_dir().join(format!("lumen-unpair-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // A file where the settings folder should be: nothing can be saved.
+        let blocker = dir.join("not-a-folder");
+        std::fs::write(&blocker, b"").unwrap();
+        let mut p = Pairing {
+            path: Some(blocker.join("remote-pairing.json")),
+            ..Default::default()
+        };
+        p.saved.players.push(PairedPlayer {
+            id: "player-1".into(),
+            name: "A".into(),
+            token: hash("secret"),
+            paired_at: 1,
+        });
+        assert!(p.unpair("player-1").is_err());
+        assert!(p.authorized("secret"), "still paired, as Settings ▸ Player still shows it");
+        let (ip, now) = (IpAddr::from(HOME), Instant::now());
+        let code = p.request("player-2", "B", ip, now).unwrap().code.unwrap();
+        assert!(p.confirm("player-2", &code, ip, now).is_err());
+        assert!(!p.knows("player-2"), "Player was told it isn't paired");
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]
