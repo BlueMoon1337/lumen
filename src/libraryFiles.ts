@@ -89,8 +89,12 @@ async function runSync() {
       const moved = was && (was.folder !== to.folder || was.name !== to.name);
       if (!was || moved || was.at !== p.updatedAt) {
         try {
+          // Only the letter case changed: on a Mac's or Windows' disk that's the same file, so the old one goes first
+          // (removed after, it would take the new one with it).
+          const samePath = moved && `${was.folder}/${was.name}`.toLowerCase() === `${to.folder}/${to.name}`.toLowerCase();
+          if (samePath) await desktop.removeLumenFile(was.folder, was.name).catch(() => {});
           await desktop.writeFinderFile(to.folder, to.name, encodeJson(presentationFile(s, p.id)));
-          if (moved) await desktop.removeLumenFile(was.folder, was.name).catch(() => {});
+          if (moved && !samePath) await desktop.removeLumenFile(was.folder, was.name).catch(() => {});
           written[p.id] = { ...to, at: p.updatedAt };
         } catch {
           // Tried again at the next change.

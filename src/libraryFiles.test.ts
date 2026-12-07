@@ -70,4 +70,21 @@ describe('keeping the Libraries folder in step', () => {
     await syncLibraryFiles();
     expect(files.size).toBe(0);
   });
+
+  it('keep the file when only the letter case of the name changes, on a disk that ignores case', async () => {
+    // As on a Mac or Windows: names differing only in case are the same file.
+    const key = (folder: string, name: string) => `${folder}/${name}`.toLowerCase();
+    vi.stubGlobal('window', {
+      lumenDesktop: {
+        lumenFolder: async () => '/Users/me/Documents/Lumen',
+        writeFinderFile: async (folder: string, name: string) => void files.set(key(folder, name), name),
+        removeLumenFile: async (folder: string, name: string) => void files.delete(key(folder, name)),
+      },
+    });
+    useStore.setState({ presentations: { a: pres('a', 'oceans') } });
+    await syncLibraryFiles();
+    useStore.setState((s) => ({ presentations: { a: { ...s.presentations.a, title: 'Oceans', updatedAt: 2 } } }));
+    await syncLibraryFiles();
+    expect([...files.values()]).toEqual(['Oceans.lumen']);
+  });
 });
