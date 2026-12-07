@@ -7,7 +7,7 @@
 import { zipSync } from 'fflate';
 import { create } from 'zustand';
 import { IMPORT_ACCEPT, importFiles, newPresentation } from '../commands';
-import { isSlideshow } from '../slideshows';
+import { ownFiles } from '../slideshows';
 import {
   EXTENSIONS,
   encodeJson,
@@ -197,13 +197,13 @@ function presentationOrSay(id?: string) {
 }
 
 /**
- * Export ▸ Presentation…: a .lumen file of its slides and theme (no media files). A PowerPoint or
- * Keynote presentation's slides are pictures, so it's always a bundle.
+ * Export ▸ Presentation…: a .lumen file of its slides and theme (no media files). Slides that are
+ * pictures (PowerPoint, Keynote, ProPresenter slides kept as boxes) need them, so those go as a bundle.
  */
 export async function exportPresentation(id?: string) {
   const p = presentationOrSay(id);
   if (!p) return;
-  if (isSlideshow(p)) return exportBundle(p.id);
+  if (ownFiles(p).length) return exportBundle(p.id);
   const file = presentationFile(st(), p.id);
   await saveBytes(
     `${safeFileName(p.title)}.${EXTENSIONS.presentation}`,
