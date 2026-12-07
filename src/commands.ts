@@ -25,6 +25,8 @@ export interface LumenImportResult {
   playlistId: string | null;
   playlistName: string | null;
   themes: number;
+  /** Themes the library already had, the same, so shared rather than added. */
+  sharedThemes: number;
   media: number;
   /** Media and slide files that couldn't be stored, so were left out. */
   failed: string[];
@@ -66,6 +68,7 @@ export async function importLumenFile(file: File, category: Category): Promise<L
     playlistId,
     playlistName: playlistId ? (useStore.getState().playlists.find((pl) => pl.id === playlistId)?.name ?? null) : null,
     themes: plan.themes.length,
+    sharedThemes: data.themes.filter((t) => plan.themeIds.get(t.id) === t.id && !plan.themes.some((x) => x.id === t.id)).length,
     media: media.length,
     failed,
   };
@@ -301,6 +304,7 @@ async function importAll(files: File[], category: Category, into?: ImportInto) {
   const missing: string[] = [];
   let presentations = 0;
   let themes = 0;
+  let sharedThemes = 0;
   let media = 0;
   let reused = 0;
   let lastId: string | null = null;
@@ -360,6 +364,7 @@ async function importAll(files: File[], category: Category, into?: ImportInto) {
             openPlaylist = r.playlistId;
           }
           themes += r.themes;
+          sharedThemes += r.sharedThemes;
           media += r.media;
           failed.push(...r.failed.map((why) => `${file.name} ▸ ${why}`));
           break;
@@ -422,6 +427,11 @@ async function importAll(files: File[], category: Category, into?: ImportInto) {
     media && `${plural(media, 'media file')} (in the media bin)`,
   ].filter(Boolean);
   if (!done.length && reused) notify(`${plural(reused, 'song')} already in your library, so nothing was duplicated.`, 'success');
+  else if (!done.length && sharedThemes)
+    notify(
+      `${sharedThemes === 1 ? 'That theme is' : `Those ${sharedThemes} themes are`} already in Lumen, so nothing was duplicated.`,
+      'success',
+    );
   if (done.length) {
     const kept = reused
       ? ` ${plural(reused, 'song')} already in your library ${reused === 1 ? 'was' : 'were'} kept instead of duplicated.`

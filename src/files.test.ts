@@ -12,6 +12,7 @@ import {
   zipFile,
 } from './fileFormats';
 import { importFiles } from './commands';
+import { useNotices } from './notices';
 import { clearHistory, installHistory, undo } from './history';
 import { getSequence, parseLyrics, slidesEvery, titleFromText } from './lyrics';
 import { extensionsOf } from './components/ui';
@@ -348,5 +349,15 @@ describe('text files', () => {
       'Amazing grace\n\nHow sweet',
       'Welcome',
     ]);
+  });
+});
+
+describe('importing themes already in Lumen', () => {
+  it('says so, rather than nothing', async () => {
+    const before = s().themes.length;
+    const file = new File([encodeJson(themesFile(s(), [s().themes[0]]))], 'Themes.lumenthemes');
+    await importFiles([file]);
+    expect(s().themes).toHaveLength(before);
+    expect(useNotices.getState().notices.at(-1)?.text).toBe('That theme is already in Lumen, so nothing was duplicated.');
   });
 });
