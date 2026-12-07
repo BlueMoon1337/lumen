@@ -771,7 +771,11 @@ async function beginCapture(): Promise<boolean> {
     recorder.onstop = () => {
       void writing
         .then(() => sink.close())
-        .catch(() => {})
+        .catch((err) => {
+          if (failed) return;
+          failed = true;
+          notify(`The capture couldn’t be finished: ${err instanceof Error ? err.message : String(err)}`, 'error');
+        })
         .then(resolve);
     };
   });

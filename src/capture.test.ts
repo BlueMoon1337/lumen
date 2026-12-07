@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Fader, ScreenRenderer, startCapture, useCapture, Visibility } from './capture';
+import { Fader, ScreenRenderer, startCapture, stopCapture, useCapture, Visibility } from './capture';
 import { buildFrame } from './frame';
 import { setLiveVideoElement } from './liveVideo';
 import { useNotices } from './notices';
@@ -58,6 +58,33 @@ describe('Screens ▸ Start Capture', () => {
     expect(useNotices.getState().notices.map((n) => [n.kind, n.text])).toEqual([
       ['error', 'The capture stopped: The disk is full.'],
       ['info', 'What was recorded before it stopped is in /Users/me/Movies/Lumen Capture.mp4'],
+    ]);
+  });
+});
+
+describe('finishing a capture', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('says so when the file can’t be finished, rather than that it was saved', async () => {
+    vi.stubGlobal('MediaRecorder', FakeRecorder);
+    vi.stubGlobal('document', { createElement: canvas, body: { append() {} } });
+    vi.stubGlobal('window', {
+      setInterval,
+      clearInterval,
+      lumenDesktop: {
+        captureOpen: async () => '/Volumes/Backup/Lumen Capture.mp4',
+        captureWrite: async () => {},
+        captureClose: async () => {
+          throw new Error('The drive was disconnected.');
+        },
+      },
+    });
+    useNotices.setState({ notices: [] });
+    expect(await startCapture()).toBe(true);
+    await stopCapture();
+    expect(useNotices.getState().notices.map((n) => [n.kind, n.text])).toEqual([
+      ['error', 'The capture couldn’t be finished: The drive was disconnected.'],
+      ['info', 'What was recorded before it stopped is in /Volumes/Backup/Lumen Capture.mp4'],
     ]);
   });
 });
