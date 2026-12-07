@@ -56,7 +56,7 @@ export function colorForGroup(name: string): string {
   return '#64748b';
 }
 
-const HEADER = /^\[(.+)\]\s*$/;
+export const HEADER = /^\[(.+)\]\s*$/;
 
 /** A slide with no words (a blank, or one showing only its media), so it isn't lost in the text. */
 export const BLANK_SLIDE = '(blank)';

@@ -1,10 +1,10 @@
 import { putBibleText, type BibleMeta } from './bible';
-import { readLumenFile, planImport } from './fileFormats';
+import { readLumenFile, planImport, safeFileName } from './fileFormats';
 import { COPPERPLATE, faceName, readFontInfo, splitFontCollection } from './fonts';
 import { parseProPlaylist } from './import/proplaylist';
 import { parseProPresenter7, type ImportedPresentation } from './import/propresenter';
 import { parseRvBible } from './import/rvbible';
-import { colorForGroup, getSequence } from './lyrics';
+import { colorForGroup, getSequence, HEADER } from './lyrics';
 import { undoBatch } from './history';
 import { finderName } from './finder';
 import { putMediaBlob, storeMediaFile } from './media';
@@ -312,10 +312,18 @@ async function importAll(files: File[], category: Category) {
           lastId = r.id;
           break;
         }
-        case 'txt':
-          lastId = s.createPresentation({ title: baseName(file), category }, await readTextFile(file));
+        case 'txt': {
+          const text = (await readTextFile(file)).replace(/\r\n?/g, '\n');
+          // Export ▸ Text… puts the title first, on a line of its own, and names the file after it: a title, not a slide.
+          const head = /^([^\n]+)\n[ \t]*\n/.exec(text);
+          const titled = head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === baseName(file);
+          lastId = s.createPresentation(
+            { title: titled ? head[1].trim() : baseName(file), category },
+            titled ? text.slice(head[0].length) : text,
+          );
           presentations++;
           break;
+        }
         case 'proplaylist': {
           const r = await importPlaylistFile(file, category);
           playlists.push(...r.names);

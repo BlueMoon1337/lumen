@@ -316,4 +316,14 @@ describe('text files', () => {
       s().deletePresentation(newest());
     }
   });
+
+  it('exported with Export ▸ Text… import back as they were, the title as the title', async () => {
+    const id = s().createPresentation({ title: 'Grace' }, '[Verse 1]\nAmazing grace\n\n[Chorus]\nHow sweet');
+    const before = getSequence(s().presentations[id]).map((e) => e.slide.text);
+    const file = new File([presentationText(s().presentations[id])], `${safeFileName('Grace')}.txt`);
+    s().deletePresentation(id);
+    await importFiles([file]);
+    expect(lines(newest())).toEqual(before);
+    expect(s().presentations[newest()].groups.map((g) => g.name)).toEqual(['Verse 1', 'Chorus']);
+  });
 });
