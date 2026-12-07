@@ -361,3 +361,11 @@ describe('importing themes already in Lumen', () => {
     expect(useNotices.getState().notices.at(-1)?.text).toBe('That theme is already in Lumen, so nothing was duplicated.');
   });
 });
+
+describe('importing a theme by a name already used', () => {
+  it('gives it a name of its own', () => {
+    const name = s().themes[0].name;
+    const file = themesFile(s(), [theme('from-another-mac', { name })]);
+    expect(planImport(s(), file, new Map(), 'song').themes.map((t) => t.name)).toEqual([`${name} 2`]);
+  });
+});

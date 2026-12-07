@@ -172,17 +172,12 @@ export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8
     const mine = s.themes.find((x) => x.id === t.id);
     if (mine && JSON.stringify(mine) === JSON.stringify(t)) themeIds.set(t.id, t.id);
     else {
-      // A changed copy of one the library has gets a name of its own ("Worship 2"), to tell them apart.
-      const theme = mine
-        ? {
-            ...t,
-            id: uid(),
-            name: freeName(
-              t.name,
-              [...s.themes, ...themes].map((x) => x.name),
-            ),
-          }
-        : t;
+      // A changed copy of one the library has, or another theme by a name it uses, gets a name of its own ("Worship 2").
+      const name = freeName(
+        t.name,
+        [...s.themes, ...themes].map((x) => x.name),
+      );
+      const theme = mine ? { ...t, id: uid(), name } : { ...t, name };
       themes.push(theme);
       themeIds.set(t.id, theme.id);
     }
