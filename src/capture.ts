@@ -656,6 +656,8 @@ let session: {
   timer: number;
   sound: ReturnType<typeof soundTrack>;
   done: Promise<void>;
+  /** The file couldn't be written to, so the recording stopped short. */
+  failed: () => boolean;
 } | null = null;
 
 let starting: Promise<boolean> | null = null;
@@ -696,7 +698,7 @@ async function beginCapture(): Promise<boolean> {
     try {
       file = await bridge.captureOpen(settings.saveTo, name);
     } catch (e) {
-      notify(`Couldn't start the capture: ${e instanceof Error ? e.message : String(e)}`);
+      notify(`Couldn't start the capture: ${e instanceof Error ? e.message : String(e)}`, 'error');
       return false;
     }
     sink = { write: (d) => bridge.captureWrite(d), close: () => bridge.captureClose() };
@@ -727,7 +729,7 @@ async function beginCapture(): Promise<boolean> {
     renderer.canvas.remove();
     renderer.dispose();
     await sink.close().catch(() => {});
-    notify(`Couldn't start the capture: ${e instanceof Error ? e.message : String(e)}`);
+    notify(`Couldn't start the capture: ${e instanceof Error ? e.message : String(e)}`, 'error');
     return false;
   }
   // Chunks are written in order as they come, each after the one before.
@@ -740,7 +742,7 @@ async function beginCapture(): Promise<boolean> {
       .catch((err) => {
         if (failed) return;
         failed = true;
-        notify(`The capture stopped: ${err instanceof Error ? err.message : String(err)}`);
+        notify(`The capture stopped: ${err instanceof Error ? err.message : String(err)}`, 'error');
         void stopCapture();
       });
   };
@@ -754,7 +756,7 @@ async function beginCapture(): Promise<boolean> {
   });
   const timer = window.setInterval(() => renderer.draw(frame()), 1000 / fps);
   recorder.start(1000);
-  session = { recorder, renderer, timer, sound, done };
+  session = { recorder, renderer, timer, sound, done, failed: () => failed };
   useCapture.setState({ recording: true, stopping: false, startedAt: Date.now(), file });
   return true;
 }
@@ -773,7 +775,9 @@ export async function stopCapture(): Promise<void> {
   current.renderer.dispose();
   const { file } = useCapture.getState();
   useCapture.setState({ recording: false, stopping: false, startedAt: null });
-  if (file) notify(window.lumenDesktop ? `Capture saved to ${file}` : `Capture saved as “${file}”.`);
+  // After a write that failed, the file has only what was recorded until then.
+  if (file && current.failed()) notify(`What was recorded before it stopped is in ${file}`);
+  else if (file) notify(window.lumenDesktop ? `Capture saved to ${file}` : `Capture saved as “${file}”.`);
 }
 
 /** Start or Stop Capture. Pressed again while a recording is being finished, it waits for that. */
