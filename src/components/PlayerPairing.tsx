@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { notify } from '../notices';
-import type { PairedPlayer, PairPrompt } from '../remote';
+import { pairingTimeLeft, type PairedPlayer, type PairPrompt } from '../remote';
 
 /**
  * Lumen Remote pairing (src-tauri/src/remote.rs). When Player on another computer asks to pair,
@@ -49,8 +49,7 @@ export function PairingPrompt() {
         {prompt.code.slice(0, 3)} {prompt.code.slice(3)}
       </div>
       <p className="muted small-print">
-        The code works for {left >= 60 ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : `${left} seconds`} more. If you
-        didn’t expect this, close it: nothing changes.
+        The code works for {pairingTimeLeft(left)} more. If you didn’t expect this, close it: nothing changes.
       </p>
       <div className="dialog-actions">
         <button className="btn" onClick={close}>

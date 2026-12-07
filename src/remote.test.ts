@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { playForRemote, remoteStatus, startPlayerRemote } from './remote';
+import { pairingTimeLeft, playForRemote, remoteStatus, startPlayerRemote } from './remote';
 import { useStore } from './store';
 import type { MediaItem } from './types';
 import type { DesktopBridge } from './outputs';
@@ -88,5 +88,11 @@ describe('Lumen Remote (Player)', () => {
       if (hadWindow) delete g.window!.lumenDesktop;
       else delete g.window;
     }
+  });
+});
+
+describe('the Pair Player card', () => {
+  it('says how long the code still works, one second as one', () => {
+    expect([90, 60, 45, 2, 1].map(pairingTimeLeft)).toEqual(['1:30', '1:00', '45 seconds', '2 seconds', '1 second']);
   });
 });

@@ -62,6 +62,12 @@ export interface PairPrompt {
   paired: boolean;
 }
 
+/** How long a pairing code still works, as the card says it: "1:30", "45 seconds", "1 second". */
+export function pairingTimeLeft(left: number): string {
+  if (left >= 60) return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  return `${left} second${left === 1 ? '' : 's'}`;
+}
+
 /** A Player paired with this Lumen (Settings ▸ Player). */
 export interface PairedPlayer {
   id: string;
