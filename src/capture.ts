@@ -215,6 +215,7 @@ export class ScreenRenderer {
   private drawnAt = new Map<string, number>();
   private words = new Map<string, HTMLCanvasElement>();
   private camera: { deviceId: string; video: HTMLVideoElement; stream: MediaStream | null } | null = null;
+  private disposed = false;
 
   constructor(
     readonly width: number,
@@ -242,6 +243,8 @@ export class ScreenRenderer {
     }
     this.media.set(mediaId, 'loading');
     void loadMedia(mediaId).then(async (m) => {
+      // Loaded after the capture stopped: nothing to play.
+      if (this.disposed) return;
       if (!m) return this.media.set(mediaId, null);
       if (m.isVideo) {
         const v = document.createElement('video');
@@ -484,26 +487,29 @@ export class ScreenRenderer {
       if (now - at < UNUSED_MS) continue;
       const m = this.media.get(id);
       if (m === 'loading') continue;
-      if (m instanceof HTMLVideoElement) {
-        m.pause();
-        m.removeAttribute('src');
-        m.load();
-      } else if (m instanceof ImageBitmap) m.close();
+      if (m) release(m);
       this.media.delete(id);
       this.drawnAt.delete(id);
     }
   }
 
   dispose() {
+    this.disposed = true;
     this.stopCamera();
-    for (const m of this.media.values()) {
-      if (m instanceof HTMLVideoElement) m.removeAttribute('src');
-      else if (m instanceof ImageBitmap) m.close();
-    }
+    for (const m of this.media.values()) if (m && m !== 'loading') release(m);
     this.media.clear();
     this.drawnAt.clear();
     this.words.clear();
   }
+}
+
+/** Lets go of a copy: a video is stopped first (taking its src away alone doesn't), a picture closed. */
+function release(m: Drawable) {
+  if (m instanceof HTMLVideoElement) {
+    m.pause();
+    m.removeAttribute('src');
+    m.load();
+  } else if (m instanceof ImageBitmap) m.close();
 }
 
 /** A copy of the live video, kept to the operator window's clock of it. */

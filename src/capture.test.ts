@@ -100,6 +100,8 @@ class FakeVideo {
   pause() {
     this.paused = true;
   }
+  removeAttribute() {}
+  load() {}
 }
 
 describe('the live video in a capture', () => {
@@ -129,5 +131,18 @@ describe('the live video in a capture', () => {
     Object.assign(clock, { currentTime: 0, paused: true });
     renderer.draw(frame);
     expect([copy.currentTime, copy.paused]).toEqual([0, true]);
+  });
+
+  it('stops when the capture does', async () => {
+    vi.stubGlobal('HTMLVideoElement', FakeVideo);
+    vi.stubGlobal('document', { createElement: (tag: string) => (tag === 'video' ? new FakeVideo() : canvas()) });
+    const frame: OutputFrame = { ...buildFrame(useStore.getState()), background: { key: 'clip', kind: 'media', mediaId: 'clip' } };
+    const renderer = new ScreenRenderer(1280, 720, () => undefined);
+    renderer.draw(frame);
+    await new Promise((r) => setTimeout(r, 0));
+    const copy = (renderer as unknown as { media: Map<string, FakeVideo> }).media.get('clip')!;
+    expect(copy.paused).toBe(false);
+    renderer.dispose();
+    expect(copy.paused).toBe(true);
   });
 });
