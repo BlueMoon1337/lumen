@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STANDARD_BOOKS, parseReference, referenceIn, type Passage } from './bible';
+import { STANDARD_BOOKS, bibleLanguage, biblesByLanguage, parseReference, referenceIn, type Passage } from './bible';
 import {
   BIBLE_DRAFT_ID,
   BIBLE_LIVE_ID,
@@ -317,5 +317,24 @@ describe('a saved Bible passage in Show mode', () => {
     expect(verseTag(song, 'Verse 1', song.groups[0].slides[0])).toBeNull();
     // A label of its own on a Bible slide.
     expect(verseTag(song, 'Juan 3:16', { label: { name: 'Pastor reads', color: '' } })).toBeNull();
+  });
+});
+
+describe('Bibles by language', () => {
+  const book = (name: string) => [{ code: 'JHN', name, short: name, abbr: '', verses: [1] }];
+  it('groups English first, then Spanish, from the file’s language or its book names', () => {
+    const bibles = [
+      { id: 'rvr', name: 'Biblia Reina Valera 1960', language: 'spa', books: book('San Juan') },
+      { id: 'niv', name: 'New International Version', books: book('John') },
+      { id: 'nvi', name: 'Nueva Versión Internacional - Español', books: book('Juan') },
+      { id: 'kjv', name: 'King James Version', language: 'eng', books: book('John') },
+      { id: 'lsg', name: 'Louis Segond', language: 'fra', books: book('Jean') },
+    ];
+    expect(biblesByLanguage(bibles).map(([language, list]) => [language, list.map((b) => b.id)])).toEqual([
+      ['English', ['niv', 'kjv']],
+      ['Spanish', ['rvr', 'nvi']],
+      ['French', ['lsg']],
+    ]);
+    expect(bibleLanguage({ books: book('Jean') })).toBe('Other Languages');
   });
 });

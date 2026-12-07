@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  biblesByLanguage,
   bookLabel,
   formatRange,
   loadBibleText,
   lookupOnline,
   lookupRange,
   ONLINE_BIBLES,
+  ONLINE_LANGUAGE,
   parseReference,
   referenceIn,
   STANDARD_BOOKS,
@@ -324,15 +326,21 @@ export function BibleView() {
     if (book) apply(verse === '0' ? `${bookLabel(book)} ${chapter}` : `${bookLabel(book)} ${chapter}:${verse}`);
   };
 
+  // The Bibles on this computer by language; the online ones under Other Bibles.
   const translationMenu: MenuEntry[] = [
-    ...(bibles.length
-      ? [
-          { type: 'header', label: 'On this computer' } as MenuEntry,
-          ...bibles.map((m): MenuEntry => ({ type: 'item', value: m.id, label: m.name, detail: m.abbreviation })),
-        ]
-      : []),
-    { type: 'header', label: 'Online (public domain)' },
-    ...ONLINE_BIBLES.map((o): MenuEntry => ({ type: 'item', value: o.id, label: o.name, detail: o.abbreviation })),
+    ...biblesByLanguage(bibles).flatMap(([language, list]): MenuEntry[] => [
+      { type: 'header', label: language },
+      ...list.map((m): MenuEntry => ({ type: 'item', value: m.id, label: m.name, detail: m.abbreviation })),
+    ]),
+    ...(bibles.length ? [{ type: 'separator' } as MenuEntry] : []),
+    {
+      type: 'submenu',
+      label: 'Other Bibles',
+      entries: [
+        { type: 'header', label: `${ONLINE_LANGUAGE} · online, public domain` },
+        ...ONLINE_BIBLES.map((o): MenuEntry => ({ type: 'item', value: o.id, label: o.name, detail: o.abbreviation })),
+      ],
+    },
     { type: 'separator' },
     { type: 'item', value: '__import', label: 'Import Bible (.rvbible)…' },
   ];

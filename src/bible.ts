@@ -233,6 +233,45 @@ export const ONLINE_BIBLES = [
   { id: 'darby', name: 'Darby Translation', abbreviation: 'DARBY' },
 ];
 
+/** The language the online Bibles are in. */
+export const ONLINE_LANGUAGE = 'English';
+
+const LANGUAGE_NAMES: Record<string, string> = { en: 'English', eng: 'English', es: 'Spanish', spa: 'Spanish' };
+
+/**
+ * The language a Bible is in, by name ("English", "Spanish"), to group it under: from its file's
+ * language code, else from how it names John's Gospel (Spanish Bibles call it "Juan"), else
+ * "Other Languages".
+ */
+export function bibleLanguage(b: Pick<BibleMeta, 'language' | 'books'>): string {
+  const code = b.language?.trim().toLowerCase();
+  if (code) {
+    if (LANGUAGE_NAMES[code]) return LANGUAGE_NAMES[code];
+    try {
+      const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(code);
+      if (name && name.toLowerCase() !== code) return name;
+    } catch {
+      // Not a code the browser knows: go by the book names.
+    }
+  }
+  const john = b.books.find((x) => x.code === 'JHN');
+  const names = john ? [john.name, john.short].join(' ').toLowerCase() : '';
+  if (/\bjuan\b/.test(names)) return 'Spanish';
+  if (/\bjohn\b/.test(names)) return 'English';
+  return 'Other Languages';
+}
+
+/** Bibles grouped by language: English, then Spanish, then the rest by name, "Other Languages" last. */
+export function biblesByLanguage<T extends Pick<BibleMeta, 'language' | 'books'>>(bibles: T[]): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const b of bibles) {
+    const language = bibleLanguage(b);
+    groups.set(language, [...(groups.get(language) ?? []), b]);
+  }
+  const rank = (l: string) => (l === 'English' ? 0 : l === 'Spanish' ? 1 : l === 'Other Languages' ? 3 : 2);
+  return [...groups].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
 /** The 66 books with English names and standard verse counts, for translations that don't bring their own. */
 export const STANDARD_BOOKS: BibleBookMeta[] = VERSE_COUNTS.split('|').map((counts, i) => {
   const code = BOOK_CODES[i];
