@@ -10,6 +10,7 @@ import {
   DEFAULT_PIN,
   defaultScreenSetup,
   hostRoute,
+  launchAudience,
   newOutput,
   newScreen,
   normalizeScreens,
@@ -249,5 +250,36 @@ describe('screen setup in the store', () => {
     expect(useStore.getState().screens.stageEnabled).toBe(true);
     s.removeScreen(id);
     expect(useStore.getState().screens.screens.some((x) => x.id === id)).toBe(false);
+  });
+});
+
+describe('launching Lumen', () => {
+  const off = (): ScreenSetup => ({ ...defaultScreenSetup(), audienceEnabled: false });
+
+  it('puts the audience screen on a TV or projector that is connected', () => {
+    expect(launchAudience(off(), [laptop, tv])).toEqual({ enabled: true });
+    expect(planOutputs({ ...off(), audienceEnabled: true }, [laptop, tv])[0].display?.label).toBe('E65-E0');
+  });
+
+  it('moves it there from a display that isn’t connected or is the built-in one', () => {
+    const away = off();
+    away.screens[0].outputs[0] = newOutput({ id: 3, label: 'Church Projector', width: 1920, height: 1080 });
+    const move = launchAudience(away, [laptop, tv]).move;
+    expect(move).toMatchObject({ screenId: away.screens[0].id, outputId: away.screens[0].outputs[0].id, display: { label: 'E65-E0' } });
+
+    const own = off();
+    own.screens[0].outputs[0] = newOutput({ id: 1, label: 'Built-in Retina Display', width: 1512, height: 982 });
+    expect(launchAudience(own, [laptop, tv]).move?.display.label).toBe('E65-E0');
+  });
+
+  it('leaves it off with only the built-in display, so nothing opens over Lumen', () => {
+    expect(launchAudience({ ...off(), audienceEnabled: true }, [laptop])).toEqual({ enabled: false });
+    // Nor the screen Lumen's own window is on.
+    expect(
+      launchAudience(off(), [
+        { ...laptop, current: false },
+        { ...tv, current: true },
+      ]),
+    ).toEqual({ enabled: false });
   });
 });

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { notify } from './notices';
-import { activeOutputs, hostRoute, planHosts, type DetectedDisplay, type OutputHost } from './screens';
+import { activeOutputs, hostRoute, launchAudience, planHosts, type DetectedDisplay, type OutputHost } from './screens';
 import { useStore } from './store';
 import type { PairedPlayer, PairPrompt, RemoteRequest, RemoteStatus } from './remote';
 import type { AppIconId, ScreenKind } from './types';
@@ -408,6 +408,14 @@ export function setScreensEnabled(kind: ScreenKind, enabled: boolean) {
   if (!desktop()) syncBrowserWindows();
 }
 
+/** At launch: the audience screen comes on on a TV or projector if one is connected, and stays off if not. */
+function connectAtLaunch(displays: DetectedDisplay[]) {
+  const s = useStore.getState();
+  const { enabled, move } = launchAudience(s.screens, displays);
+  if (move) s.updateOutput(move.screenId, move.outputId, { display: move.display });
+  if (s.screens.audienceEnabled !== enabled) s.setScreensEnabled('audience', enabled);
+}
+
 /** Starts display detection and output management for the operator window. Returns a cleanup. */
 export function startScreenManager(): () => void {
   const cleanups: (() => void)[] = [];
@@ -415,7 +423,19 @@ export function startScreenManager(): () => void {
 
   if (bridge) {
     useDisplays.setState({ access: 'desktop' });
-    void bridge.getDisplays().then((d) => useDisplays.setState({ displays: d }));
+    // Nothing opens until the displays are known and launch has chosen one, so no output flashes up on the wrong screen.
+    let ready = false;
+    void bridge
+      .getDisplays()
+      .then((d) => {
+        useDisplays.setState({ displays: d });
+        connectAtLaunch(d);
+      })
+      .catch(() => {})
+      .finally(() => {
+        ready = true;
+        sync();
+      });
     cleanups.push(bridge.onDisplaysChanged(setDisplays));
     // A windowed output closed by hand is gone for good (one that hasn't opened yet isn't).
     const seen = new Set<string>();
@@ -431,6 +451,7 @@ export function startScreenManager(): () => void {
     // Outputs follow the setup and the connected displays, so screens come up as soon as an HDMI cable goes in.
     let lastPlan = '';
     const sync = () => {
+      if (!ready) return;
       const requests = desktopRequests();
       const plan = JSON.stringify(requests);
       if (plan !== lastPlan) {

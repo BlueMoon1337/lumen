@@ -298,6 +298,27 @@ export function planOutputs(setup: ScreenSetup, displays: DetectedDisplay[]): Pl
   return entries.sort((a, b) => setup.screens.indexOf(a.screen) - setup.screens.indexOf(b.screen) || a.index - b.index);
 }
 
+/**
+ * What launching Lumen does with the audience screen: with a TV or projector connected (a display
+ * that isn't the computer's own, nor the one Lumen's window is on), it comes on there, moved onto
+ * it if its output is on another display or one that isn't connected. With only the computer's own
+ * display, it stays off, so nothing opens over Lumen.
+ */
+export function launchAudience(
+  setup: ScreenSetup,
+  displays: DetectedDisplay[],
+): { enabled: boolean; move?: { screenId: string; outputId: string; display: DisplayRef } } {
+  const operator = (d: DetectedDisplay) => (displays.some((x) => x.current) ? d.current : d.primary);
+  const external = displays.filter((d) => !d.internal && !/built-?in/i.test(d.label) && !operator(d));
+  if (!external.length) return { enabled: false };
+  const audience = planOutputs(setup, displays).filter((p) => p.kind === 'audience' && p.status !== 'placeholder');
+  if (audience.some((p) => p.status === 'display' && p.display && external.includes(p.display))) return { enabled: true };
+  const first = audience[0];
+  return first
+    ? { enabled: true, move: { screenId: first.screen.id, outputId: first.output.id, display: toDisplayRef(external[0]) } }
+    : { enabled: true };
+}
+
 /** The outputs that should be showing right now. */
 export function activeOutputs(setup: ScreenSetup, displays: DetectedDisplay[]): PlannedOutput[] {
   return planOutputs(setup, displays).filter(
