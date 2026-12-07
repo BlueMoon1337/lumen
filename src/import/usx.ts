@@ -1,5 +1,6 @@
-/** Paragraph styles that hold headings, titles and introductions rather than verse text. */
-const SKIP_PARA = /^(h|toc\d*|toca\d*|mt\d*|mte\d*|ms\d*|mr|s\d*|sr|r|d|sp|cl|cd|rem|ide|imt\d*|is\d*|ip.*|iot|io\d*|ie|iex|lit|restore)$/;
+/** Paragraph styles that hold headings, titles and introductions rather than verse text (qa: Psalm 119's "ALEPH"…). */
+const SKIP_PARA =
+  /^(h|toc\d*|toca\d*|mt\d*|mte\d*|ms\d*|mr|s\d*|sr|r|d|sp|qa|cl|cp|cd|rem|ide|imt\d*|is\d*|ip.*|iot|io\d*|ie|iex|lit|restore)$/;
 const SKIP_ELEMENTS = new Set(['note', 'figure', 'sidebar', 'book', 'ref-note']);
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };

@@ -281,6 +281,15 @@ describe('USX', () => {
     expect(book.code).toBe('PSA');
     expect(book.chapters).toEqual([['Line one line two', 'Two & three', 'Three'], ['Next chapter']]);
   });
+
+  it('leaves acrostic headings out of the verses before them', () => {
+    const book = parseUsx(
+      `<usx version="2.0"><book code="PSA" style="id"/><chapter number="119" style="c"/>
+       <para style="qa">ALEPH.</para><para style="q1"><verse number="1" style="v"/>Blessed are the undefiled</para>
+       <para style="qa">BETH.</para><para style="q1"><verse number="2" style="v"/>Wherewithal shall</para></usx>`,
+    );
+    expect(book.chapters[118]).toEqual(['Blessed are the undefiled', 'Wherewithal shall']);
+  });
 });
 
 describe('rvbible', () => {
