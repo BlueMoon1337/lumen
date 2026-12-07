@@ -138,15 +138,20 @@ interface Shown {
  * A layer's content, changing over `ms`: cross-dissolving from what it showed before, or (`over`)
  * coming in over it, as the screens' transitions do.
  */
-class Fader {
+export class Fader {
   cur: Shown | null = null;
   prev: Shown | null = null;
   t0 = 0;
   ms = 0;
+  private started = false;
 
   constructor(private over = false) {}
 
   set(next: Shown | null, ms: number, now: number) {
+    // What's up when the capture starts is simply there, as on the screen: only what changes after comes in.
+    const first = !this.started;
+    this.started = true;
+    if (first) ms = 0;
     if ((next?.key ?? null) === (this.cur?.key ?? null)) {
       this.cur = next;
       return;
@@ -175,14 +180,16 @@ class Fader {
 }
 
 /** A look's switch for a layer, eased on and off over the look's fade. */
-class Visibility {
+export class Visibility {
   value = 1;
   last = 0;
   step(target: boolean, ms: number, now: number) {
-    const dt = this.last ? now - this.last : 0;
+    const first = !this.last;
+    const dt = now - this.last;
     this.last = now;
     const goal = target ? 1 : 0;
-    if (ms <= 0) this.value = goal;
+    // A layer the look hides when the capture starts is hidden from the first frame.
+    if (ms <= 0 || first) this.value = goal;
     else this.value += Math.sign(goal - this.value) * Math.min(Math.abs(goal - this.value), dt / ms);
     return this.value;
   }

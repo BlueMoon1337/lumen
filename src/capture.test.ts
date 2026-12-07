@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { startCapture, useCapture } from './capture';
+import { Fader, startCapture, useCapture, Visibility } from './capture';
 import { useNotices } from './notices';
 
 /** A stand-in for the browser's recorder: data is handed out by the test. */
@@ -50,5 +50,29 @@ describe('Screens ▸ Start Capture', () => {
       ['error', 'The capture stopped: The disk is full.'],
       ['info', 'What was recorded before it stopped is in /Users/me/Movies/Lumen Capture.mp4'],
     ]);
+  });
+});
+
+describe('a capture’s first frames', () => {
+  const ctx = { globalAlpha: 1 } as unknown as CanvasRenderingContext2D;
+  const shows = (key: string, drawn: string[]) => ({
+    key,
+    draw: (c: CanvasRenderingContext2D) => void drawn.push(`${key} ${c.globalAlpha}`),
+  });
+
+  it('show what’s up as it is, and only fade what changes after', () => {
+    const drawn: string[] = [];
+    const layer = new Fader();
+    layer.set(shows('song', drawn), 500, 1000);
+    layer.draw(ctx, 1000, 1);
+    layer.set(shows('verse', drawn), 500, 2000);
+    layer.draw(ctx, 2250, 1);
+    expect(drawn).toEqual(['song 1', 'song 0.5', 'verse 0.5']);
+  });
+
+  it('leave out a layer the look hides from the start, and ease it back when it’s shown', () => {
+    const v = new Visibility();
+    expect(v.step(false, 500, 1000)).toBe(0);
+    expect(v.step(true, 500, 1250)).toBe(0.5);
   });
 });
