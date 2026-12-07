@@ -415,6 +415,32 @@ describe('importing a song already in the library', () => {
   });
 });
 
+describe('files dropped on a playlist', () => {
+  it('go in the playlist where they were dropped, and it stays open', async () => {
+    const kept = concat([str(3, 'Dropped Kept'), group('G1', 'Verse 1', [0, 0, 1], ['C1']), cue('C1', ['Kept words'])]);
+    await importFiles([new File([kept], 'Dropped Kept.pro')], 'song');
+    const s = useStore.getState();
+    s.createPlaylist('Drop Service');
+    const pl = useStore.getState().playlists.find((p) => p.name === 'Drop Service')!;
+    s.addPlaylistHeader('Welcome');
+    s.setUI({ sidebar: 'playlist' });
+    await importFiles([new File([kept], 'Dropped Kept.pro'), new File(['Dropped New\n\nNew words'], 'Dropped New.txt')], 'song', {
+      playlistId: pl.id,
+      index: 0,
+    });
+    const st = useStore.getState();
+    const byTitle = (t: string) => Object.values(st.presentations).filter((p) => p.title === t);
+    expect(byTitle('Dropped Kept')).toHaveLength(1);
+    const items = st.playlists.find((p) => p.id === pl.id)!.items;
+    expect(items.map((it) => (it.type === 'header' ? it.label : st.presentations[it.presentationId].title))).toEqual([
+      'Dropped Kept',
+      'Dropped New',
+      'Welcome',
+    ]);
+    expect(st).toMatchObject({ sidebar: 'playlist', activePlaylistId: pl.id, selectedPlaylistItemId: items[0].id });
+  });
+});
+
 describe('ProPresenter playlists', () => {
   const song = concat([
     str(3, 'Alabanza Uno'),

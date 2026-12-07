@@ -431,8 +431,8 @@ function PlaylistItems() {
   const count = items.filter((it) => it.type === 'presentation').length;
 
   const onDragOver = (e: DragEvent, index: number) => {
-    if (hasDrag(e, 'Files')) return e.preventDefault();
-    if (!hasDrag(e, DRAG_PRESENTATION) && !hasDrag(e, DRAG_PLAYLIST_ITEM)) return;
+    // Files dropped here are imported into the playlist, where they're dropped.
+    if (!hasDrag(e, DRAG_PRESENTATION) && !hasDrag(e, DRAG_PLAYLIST_ITEM) && !hasDrag(e, 'Files')) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -440,9 +440,10 @@ function PlaylistItems() {
   };
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
-    if (e.dataTransfer.files.length) return void importFiles(Array.from(e.dataTransfer.files));
     const to = dropIndex ?? items.length;
     setDropIndex(null);
+    if (e.dataTransfer.files.length)
+      return void importFiles(Array.from(e.dataTransfer.files), undefined, { playlistId: playlist.id, index: to });
     const ids = draggedIds(e, DRAG_PRESENTATION, DRAG_PRESENTATION_IDS);
     if (ids.length) return void addedNotice(s.addManyToPlaylist(ids, to), ids.length, playlist.name);
     const from = items.findIndex((it) => it.id === e.dataTransfer.getData(DRAG_PLAYLIST_ITEM));
@@ -455,7 +456,7 @@ function PlaylistItems() {
       onDragOver={(e) => {
         // Below the entries (or on the header) adds at the end; the entries say before or after themselves.
         onDragOver(e, items.length - 1);
-        if (hasDrag(e, DRAG_PRESENTATION) || hasDrag(e, DRAG_PLAYLIST_ITEM)) setDropIndex(items.length);
+        if (hasDrag(e, DRAG_PRESENTATION) || hasDrag(e, DRAG_PLAYLIST_ITEM) || hasDrag(e, 'Files')) setDropIndex(items.length);
       }}
       onDragLeave={() => setDropIndex(null)}
       onDrop={onDrop}

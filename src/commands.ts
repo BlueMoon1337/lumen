@@ -277,12 +277,18 @@ export async function importBibleFile(file: File): Promise<BibleMeta> {
  * plain-text lyrics (.txt) and ProPresenter Bibles (.rvbible), then reports
  * what happened.
  */
-/** Imports songs, playlists, lyrics and Bibles; the whole import is one step to undo. */
-export function importFiles(files: File[], category: Category = useStore.getState().libraryCategory) {
-  return undoBatch(files.length === 1 ? `Import ${files[0].name}` : `Import ${files.length} Files`, () => importAll(files, category));
+/** A playlist files were dropped on, and where: the presentations they bring go in it there. */
+export interface ImportInto {
+  playlistId: string;
+  index: number;
 }
 
-async function importAll(files: File[], category: Category) {
+/** Imports songs, playlists, lyrics and Bibles; the whole import is one step to undo. */
+export function importFiles(files: File[], category: Category = useStore.getState().libraryCategory, into?: ImportInto) {
+  return undoBatch(files.length === 1 ? `Import ${files[0].name}` : `Import ${files.length} Files`, () => importAll(files, category, into));
+}
+
+async function importAll(files: File[], category: Category, into?: ImportInto) {
   if (!files.length) return;
   const working =
     files.length > 3 || files.some((f) => ['rvbible', 'proplaylist', 'lumenbundle', 'lumenplaylist', 'pptx', 'key'].includes(extension(f)))
@@ -298,6 +304,8 @@ async function importAll(files: File[], category: Category) {
   let media = 0;
   let reused = 0;
   let lastId: string | null = null;
+  /** The presentations the files brought (new, or already in the library), outside playlist files. */
+  const brought: string[] = [];
   let lastCategory = category;
   let openPlaylist: string | null = null;
 
@@ -310,6 +318,7 @@ async function importAll(files: File[], category: Category) {
           if (r.reused) reused++;
           else presentations++;
           lastId = r.id;
+          brought.push(r.id);
           break;
         }
         case 'txt': {
@@ -321,6 +330,7 @@ async function importAll(files: File[], category: Category) {
             { title: titled ? head[1].trim() : baseName(file), category },
             titled ? text.slice(head[0].length) : text,
           );
+          brought.push(lastId);
           presentations++;
           break;
         }
@@ -344,6 +354,7 @@ async function importAll(files: File[], category: Category) {
           const r = await importLumenFile(file, category);
           presentations += r.presentationIds.length;
           lastId = r.presentationIds.at(-1) ?? lastId;
+          if (!r.playlistId) brought.push(...r.presentationIds);
           if (r.playlistId) {
             playlists.push(r.playlistName ?? 'Playlist');
             openPlaylist = r.playlistId;
@@ -360,6 +371,7 @@ async function importAll(files: File[], category: Category) {
             working && renotify(working, `Importing ${file.name}: slide ${done} of ${total}…`);
           const data = extension(file) === 'pptx' ? await readPowerPoint(file, progress) : await readKeynote(file, progress);
           lastId = await createSlideshow(data);
+          brought.push(lastId);
           lastCategory = slideshowLibrary();
           presentations++;
           break;
@@ -384,6 +396,17 @@ async function importAll(files: File[], category: Category) {
     st.setActivePlaylist(openPlaylist);
     st.setUI({ sidebar: 'playlist', mode: 'show' });
     if (first?.type === 'presentation') st.select(first.presentationId, first.id);
+  } else if (into && brought.length) {
+    // Dropped on a playlist: they go in it, where they were dropped, and it stays open.
+    const st = useStore.getState();
+    st.addManyToPlaylist(brought, into.index, into.playlistId);
+    st.setActivePlaylist(into.playlistId);
+    st.setUI({ sidebar: 'playlist', mode: 'show' });
+    const item = useStore
+      .getState()
+      .playlists.find((p) => p.id === into.playlistId)
+      ?.items.find((it) => it.type === 'presentation' && it.presentationId === brought[0]);
+    if (item) st.select(brought[0], item.id);
   } else if (lastId) {
     s.select(lastId);
     // The library it's in: a song already kept elsewhere is shown where it is.
