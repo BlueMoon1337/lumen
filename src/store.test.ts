@@ -291,9 +291,13 @@ describe('restoring a backup', () => {
     const screens = s().screens;
     const { presentations, themes, playlists, media, messages, activePlaylistId, settings } = s();
     const old = structuredClone({ presentations, themes, playlists, media, messages, activePlaylistId, settings });
+    // A favorite screen picked since: the backup doesn't know about it.
+    const favoriteDisplays = [{ label: 'Sanctuary TV', width: 1920, height: 1080 }];
+    s().updateSettings({ favoriteDisplays });
     s().importLibrary(old as LibraryData);
     expect(s().bibles).toEqual([bible]);
     expect(s().fonts).toEqual([font]);
     expect(s().screens).toBe(screens);
+    expect(s().settings.favoriteDisplays).toEqual(favoriteDisplays);
   });
 });

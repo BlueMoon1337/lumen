@@ -385,7 +385,8 @@ export function favoritePluggedIn(
     const on = audienceOutputs(setup, after).find((p) => p.status === 'display' && p.display && asGood.includes(p.display));
     return { display: on!.display! };
   }
-  return move ? { display: arrived, move } : { display: arrived };
+  // No audience output that can go on a display (only placeholders): nothing to show there.
+  return move ? { display: arrived, move } : null;
 }
 
 /** The outputs that should be showing right now. */

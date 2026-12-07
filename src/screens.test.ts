@@ -353,6 +353,12 @@ describe('favorite screens', () => {
     expect(favoritePluggedIn(offOnTv, [laptop, tv], [laptop, tv, projector], [fav(tv), fav(projector)])).toEqual({ display: tv });
   });
 
+  it('changes nothing when the audience screen has only placeholders', () => {
+    const placeholders = off();
+    placeholders.screens[0].outputs[0] = { ...placeholders.screens[0].outputs[0], placeholder: { width: 1920, height: 1080 } };
+    expect(favoritePluggedIn(placeholders, [laptop], [laptop, projector], [fav(projector)])).toBeNull();
+  });
+
   it('doesn’t count Lumen’s window moving off a favorite as plugging it in', () => {
     const before = [
       { ...laptop, current: false },

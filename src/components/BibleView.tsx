@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  bibleLanguage,
   biblesByLanguage,
   bookLabel,
   formatRange,
@@ -415,7 +416,7 @@ export function BibleView() {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && apply(input)}
             onBlur={() => !primary.local && apply(input)}
-            placeholder={primary.local?.language === 'spa' ? 'Juan 3:16' : 'John 3:16'}
+            placeholder={primary.local && bibleLanguage(primary.local) === 'Spanish' ? 'Juan 3:16' : 'John 3:16'}
             aria-label="Passage"
             autoFocus
           />

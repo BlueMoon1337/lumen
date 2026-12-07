@@ -244,7 +244,8 @@ const LANGUAGE_NAMES: Record<string, string> = { en: 'English', eng: 'English', 
  * "Other Languages".
  */
 export function bibleLanguage(b: Pick<BibleMeta, 'language' | 'books'>): string {
-  const code = b.language?.trim().toLowerCase();
+  // The language, not the region: "en-US" and "es-419" are English and Spanish, as "en" and "es" are.
+  const code = b.language?.trim().toLowerCase().split(/[-_]/)[0];
   if (code) {
     if (LANGUAGE_NAMES[code]) return LANGUAGE_NAMES[code];
     try {

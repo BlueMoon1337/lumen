@@ -438,9 +438,14 @@ export function startScreenManager(): () => void {
     useDisplays.setState({ access: 'desktop' });
     // Nothing opens until the displays are known and launch has chosen one, so no output flashes up on the wrong screen.
     let ready = false;
+    // A change reported while the first look was under way is newer than what it found.
+    let changed: DetectedDisplay[] | null = null;
     void bridge
       .getDisplays()
-      .then((d) => {
+      .catch(() => null)
+      .then((found) => {
+        const d = changed ?? found;
+        if (!d) return;
         useDisplays.setState({ displays: d });
         connectAtLaunch(d);
       })
@@ -452,6 +457,7 @@ export function startScreenManager(): () => void {
     cleanups.push(
       bridge.onDisplaysChanged((next) => {
         const before = useDisplays.getState().displays;
+        if (!ready) changed = next;
         setDisplays(next);
         // Before launch has looked at the displays, it decides.
         if (ready) connectFavorite(before, next);

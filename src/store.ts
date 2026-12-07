@@ -1993,8 +1993,13 @@ export const useStore = create<AppState>()(
           const libraries = librariesFor(data.libraries, data.presentations);
           set((s) => ({
             ...upgradeTransitions(data),
-            // Settings added since the backup was made take their defaults, as at launch (merge).
-            settings: { ...defaultSettings, ...data.settings },
+            // Settings added since the backup was made take their defaults, as at launch (merge);
+            // favorite screens are this computer's, like its displays, unless the backup has some.
+            settings: {
+              ...defaultSettings,
+              ...data.settings,
+              favoriteDisplays: data.settings?.favoriteDisplays ?? s.settings.favoriteDisplays,
+            },
             // Bible text, font files and displays stay on this computer: a backup without them keeps these.
             bibles: data.bibles ?? s.bibles,
             mediaPlaylists: data.mediaPlaylists ?? [],

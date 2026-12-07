@@ -54,9 +54,23 @@ export function verseTag(p: Pick<Presentation, 'groups'> | undefined, groupName:
   const name = slide.label?.name;
   // Bible mode names a verse's slides and their group alike.
   if (!p || !name || name !== groupName || !VERSE_LABEL.test(name)) return null;
-  const chapter = (label: string) => label.slice(0, label.lastIndexOf(':'));
-  const oneChapter = p.groups.every((g) => !VERSE_LABEL.test(g.name) || chapter(g.name) === chapter(name));
-  return verseNumbers(name, oneChapter);
+  return verseNumbers(name, soleChapter(p.groups) === chapterOf(name));
+}
+
+const chapterOf = (label: string) => label.slice(0, label.lastIndexOf(':'));
+const chapters = new WeakMap<Group[], string | null>();
+/**
+ * The chapter all of a presentation's verse groups are in ("Juan 3"), or null if they're in more
+ * than one. Worked out once per change of its groups: every thumbnail asks, at every change in the app.
+ */
+function soleChapter(groups: Group[]): string | null {
+  let found = chapters.get(groups);
+  if (found === undefined) {
+    const all = new Set(groups.filter((g) => VERSE_LABEL.test(g.name)).map((g) => chapterOf(g.name)));
+    found = all.size === 1 ? [...all][0] : null;
+    chapters.set(groups, found);
+  }
+  return found;
 }
 
 const SAMPLE = 'Then he arose and went to Zarephath; y cuando llegó a la puerta de la ciudad, he aquí una mujer viuda';
