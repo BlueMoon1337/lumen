@@ -9,7 +9,9 @@ import {
   DEFAULT_COLOR,
   DEFAULT_PIN,
   defaultScreenSetup,
+  favoritePluggedIn,
   hostRoute,
+  isFavorite,
   launchAudience,
   newOutput,
   newScreen,
@@ -17,11 +19,12 @@ import {
   planHosts,
   planOutputs,
   screenLayout,
+  setFavorite,
   targetRect,
   type DetectedDisplay,
 } from './screens';
 import { useStore } from './store';
-import type { ScreenSetup } from './types';
+import type { DisplayRef, ScreenSetup } from './types';
 
 const laptop: DetectedDisplay = {
   id: 1,
@@ -281,5 +284,93 @@ describe('launching Lumen', () => {
         { ...tv, current: true },
       ]),
     ).toEqual({ enabled: false });
+  });
+});
+describe('favorite screens', () => {
+  const off = (): ScreenSetup => ({ ...defaultScreenSetup(), audienceEnabled: false });
+  const fav = (d: DetectedDisplay): DisplayRef => ({ label: d.label, width: d.width, height: d.height });
+  /** Where the audience screen shows once a launch or plug-in plan is applied. */
+  const shownOn = (sc: ScreenSetup, displays: DetectedDisplay[], plan: { move?: { outputId: string; display: DisplayRef } } | null) => {
+    const out = structuredClone(sc);
+    const o = out.screens[0].outputs.find((x) => x.id === plan?.move?.outputId);
+    if (o && plan?.move) o.display = plan.move.display;
+    return planOutputs(out, displays)[0].display?.label;
+  };
+
+  it('at launch, puts the audience screen on a favorite ahead of another TV', () => {
+    const displays = [laptop, tv, projector];
+    const sc = off();
+    const plan = launchAudience(sc, displays, [fav(projector)]);
+    expect(plan.enabled).toBe(true);
+    expect(shownOn(sc, displays, plan)).toBe('EPSON PJ');
+    // Without favorites, the first TV, as before.
+    expect(shownOn(sc, displays, launchAudience(sc, displays))).toBe('E65-E0');
+  });
+
+  it('goes on the top favorite that’s connected, in the order they were favorited', () => {
+    const displays = [laptop, tv, projector];
+    const sc = off();
+    expect(shownOn(sc, displays, launchAudience(sc, displays, [fav(projector), fav(tv)]))).toBe('EPSON PJ');
+    // From a favorite ranked lower, too.
+    const onProjector = off();
+    onProjector.screens[0].outputs[0] = newOutput({ id: 9, label: 'EPSON PJ', width: 1280, height: 800 });
+    expect(shownOn(onProjector, displays, launchAudience(onProjector, displays, [fav(tv), fav(projector)]))).toBe('E65-E0');
+    expect(launchAudience(onProjector, displays, [fav(projector), fav(tv)])).toEqual({ enabled: true });
+  });
+
+  it('falls back to any TV when no favorite is connected, and skips the one Lumen is on', () => {
+    const church: DisplayRef = { label: 'Church Projector', width: 1920, height: 1080 };
+    const sc = off();
+    expect(shownOn(sc, [laptop, tv], launchAudience(sc, [laptop, tv], [church]))).toBe('E65-E0');
+    const lumenOnTv = [{ ...laptop, current: false }, { ...tv, current: true }, projector];
+    expect(shownOn(sc, lumenOnTv, launchAudience(sc, lumenOnTv, [fav(tv)]))).toBe('EPSON PJ');
+  });
+
+  it('turns the audience screen on when a favorite is plugged in', () => {
+    const sc = off();
+    const plan = favoritePluggedIn(sc, [laptop], [laptop, projector], [fav(projector)]);
+    expect(plan?.display.label).toBe('EPSON PJ');
+    expect(shownOn(sc, [laptop, projector], plan)).toBe('EPSON PJ');
+  });
+
+  it('moves the audience screen onto a favorite plugged in from another TV', () => {
+    const onTv = { ...off(), audienceEnabled: true };
+    onTv.screens[0].outputs[0] = newOutput({ id: 7, label: 'E65-E0', width: 1920, height: 1080 });
+    const plan = favoritePluggedIn(onTv, [laptop, tv], [laptop, tv, projector], [fav(projector)]);
+    expect(plan?.move).toMatchObject({ outputId: onTv.screens[0].outputs[0].id, display: { label: 'EPSON PJ' } });
+  });
+
+  it('changes nothing for a screen that isn’t a favorite, or when the audience is on a favorite ranked higher', () => {
+    expect(favoritePluggedIn(off(), [laptop], [laptop, tv], [fav(projector)])).toBeNull();
+    expect(favoritePluggedIn(off(), [laptop], [laptop, tv])).toBeNull();
+    const onTv = { ...off(), audienceEnabled: true };
+    onTv.screens[0].outputs[0] = newOutput({ id: 7, label: 'E65-E0', width: 1920, height: 1080 });
+    expect(favoritePluggedIn(onTv, [laptop, tv], [laptop, tv, projector], [fav(tv), fav(projector)])).toBeNull();
+    // A favorite ranked higher than the one it's on takes it.
+    expect(favoritePluggedIn(onTv, [laptop, tv], [laptop, tv, projector], [fav(projector), fav(tv)])?.move?.display.label).toBe('EPSON PJ');
+    // Switched off there: it comes back on, where it was.
+    const offOnTv = { ...onTv, audienceEnabled: false };
+    expect(favoritePluggedIn(offOnTv, [laptop, tv], [laptop, tv, projector], [fav(tv), fav(projector)])).toEqual({ display: tv });
+  });
+
+  it('doesn’t count Lumen’s window moving off a favorite as plugging it in', () => {
+    const before = [
+      { ...laptop, current: false },
+      { ...tv, current: true },
+    ];
+    const after = [laptop, tv];
+    expect(favoritePluggedIn(off(), before, after, [fav(tv)])).toBeNull();
+  });
+
+  it('adds, orders and removes favorites, recognizing one at another resolution', () => {
+    let favs = setFavorite([], tv, true);
+    favs = setFavorite(favs, projector, true);
+    expect(favs).toEqual([fav(tv), fav(projector)]);
+    // Favorited again: it goes last, once.
+    expect(setFavorite(favs, tv, true)).toEqual([fav(projector), fav(tv)]);
+    const at4k = { ...tv, width: 3840, height: 2160 };
+    expect(isFavorite(at4k, favs)).toBe(true);
+    expect(isFavorite(laptop, favs)).toBe(false);
+    expect(setFavorite(favs, at4k, false)).toEqual([fav(projector)]);
   });
 });

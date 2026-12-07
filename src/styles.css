@@ -3656,6 +3656,34 @@ body.resizing-y * {
   border-top: 1px solid var(--divider);
 }
 
+.sc-favorites {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sc-favorites-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.sc-favorite {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 2px 6px;
+}
+
+.sc-favorite .sc-screen-text {
+  flex: 1;
+}
+
+.sc-favorite-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .sc-identify {
   display: flex;
   align-items: center;

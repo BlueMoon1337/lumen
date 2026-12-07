@@ -361,6 +361,11 @@ export interface Settings {
   /** The capture preset in use; "No Preset" when unset. */
   capturePresetId?: string;
   capturePresets?: CapturePreset[];
+  /**
+   * Favorite screens (Screen Configuration): at launch the audience screen goes on the first of
+   * them that's connected, ahead of any other TV or projector, and on one plugged in later.
+   */
+  favoriteDisplays?: DisplayRef[];
   /** Check Spelling While Typing (Edit ▸ Spelling and Grammar); on when unset. */
   spellcheck?: boolean;
   appIcon?: AppIconId;

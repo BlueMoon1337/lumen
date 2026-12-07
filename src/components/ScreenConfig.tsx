@@ -6,9 +6,11 @@ import {
   describeTarget,
   findDisplay,
   hostKey,
+  isFavorite,
   isGrouped,
   planOutputs,
   screenLayout,
+  setFavorite,
   signalSize,
   TARGET_GRIDS,
   targetRect,
@@ -18,7 +20,17 @@ import {
   type PlannedOutput,
 } from '../screens';
 import { useStore } from '../store';
-import type { CornerPin, OutputColor, OutputTarget, ScreenConfig, ScreenKind, ScreenMode, ScreenOutput, TestPattern } from '../types';
+import type {
+  CornerPin,
+  DisplayRef,
+  OutputColor,
+  OutputTarget,
+  ScreenConfig,
+  ScreenKind,
+  ScreenMode,
+  ScreenOutput,
+  TestPattern,
+} from '../types';
 import { confirmThen } from './Ask';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { Dialog, IconButton, NumberField, Popover } from './ui';
@@ -131,6 +143,56 @@ function DisplayMap({ displays, highlight }: { displays: DetectedDisplay[]; high
   );
 }
 
+const saveFavorites = (favoriteDisplays: DisplayRef[]) => useStore.getState().updateSettings({ favoriteDisplays });
+
+/**
+ * The favorite screens, in the order Lumen tries them: at launch the audience screen goes on the
+ * first one that's connected, and on one when it's plugged in.
+ */
+function FavoriteScreens({ displays }: { displays: DetectedDisplay[] }) {
+  const favorites = useStore((s) => s.settings.favoriteDisplays) ?? [];
+  return (
+    <section className="sc-favorites" aria-label="Favorite screens">
+      <span className="sc-favorites-title">Favorite Screens</span>
+      {favorites.length ? (
+        favorites.map((f, i) => {
+          const on = findDisplay(f, displays);
+          return (
+            <div key={refKey(f)} className="sc-favorite">
+              <span className={`sc-dot ${on ? 'ok' : 'idle'}`} title={on ? 'Connected' : 'Not connected'} />
+              <span className="sc-screen-text">
+                <span className="sc-screen-name">{f.label}</span>
+                <span className="sc-screen-size">
+                  {f.width} x {f.height}
+                  {on ? '' : ' · not connected'}
+                </span>
+              </span>
+              {i > 0 && (
+                <IconButton
+                  icon="chevronUp"
+                  title={`Try ${f.label} first`}
+                  onClick={() => saveFavorites([...favorites.slice(0, i - 1), f, favorites[i - 1], ...favorites.slice(i + 1)])}
+                />
+              )}
+              <IconButton
+                icon="close"
+                title={`Remove ${f.label} from favorites`}
+                onClick={() => saveFavorites(setFavorite(favorites, f, false))}
+              />
+            </div>
+          );
+        })
+      ) : (
+        <span className="muted small-print">
+          None yet. Pick an audience output and tick Favorite Screen: Lumen puts the audience screen on it at launch, and when it’s plugged
+          in.
+        </span>
+      )}
+      {favorites.length > 1 && <span className="muted small-print">With more than one connected, the top one gets it.</span>}
+    </section>
+  );
+}
+
 export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
   const setup = useStore((s) => s.screens);
   const tools = useStore((s) => s.screenTools);
@@ -229,6 +291,7 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
           {group('audience', 'Audience')}
           {group('stage', 'Stage')}
           <div className="sc-side-foot">
+            {desktop() && <FavoriteScreens displays={displays} />}
             <label className="sc-identify">
               Identify Screens
               <Switch checked={tools.identify} onChange={(identify) => s.setScreenTools({ identify })} label="Identify screens" />
@@ -506,6 +569,11 @@ function HardwareTab({
 }) {
   const connected = output.display ? findDisplay(output.display, displays) : undefined;
   const shownOn = planned?.display;
+  const favorites = useStore((s) => s.settings.favoriteDisplays);
+  // The screen the audience output is on (or is set to and isn't connected): it can be a favorite.
+  // Not the computer's own display, which isn't a TV or projector to look for.
+  const favoriteRef: DisplayRef | undefined =
+    screen.kind !== 'audience' || output.placeholder ? undefined : shownOn ? (shownOn.internal ? undefined : shownOn) : output.display;
   const signal = signalSize({ screen, output, display: shownOn });
   // Other outputs on the same display, e.g. the other half of a 2 x 1 signal.
   const sharing =
@@ -531,7 +599,7 @@ function HardwareTab({
       type: 'item',
       value: `display:${refKey(d)}`,
       label: d.label,
-      detail: `(${d.width} x ${d.height})${d.current ? ' · Lumen is on this screen' : ''}`,
+      detail: `(${d.width} x ${d.height})${d.current ? ' · Lumen is on this screen' : ''}${isFavorite(d, favorites) ? ' · ★ Favorite' : ''}`,
       thumbnail: <DisplayMap displays={displays} highlight={d} />,
     })),
     { type: 'header', label: 'NDI' },
@@ -676,6 +744,22 @@ function HardwareTab({
               <span className={`sc-status ${status.tone}`}>{status.text}</span>
             </Info>
           </div>
+          {favoriteRef && desktop() && (
+            <label
+              className="sc-favorite-check"
+              title="Lumen puts the audience screen on it at launch, and when it’s plugged in, ahead of other TVs and projectors"
+            >
+              <input
+                type="checkbox"
+                checked={isFavorite(favoriteRef, favorites)}
+                onChange={(e) => saveFavorites(setFavorite(favorites, favoriteRef, e.target.checked))}
+              />
+              <span>
+                Favorite Screen
+                <span className="muted small-print"> · Lumen puts the audience screen on it at launch, and when it’s plugged in</span>
+              </span>
+            </label>
+          )}
           <label className="sc-delay">
             Video Delay
             <NumberField min={0} max={120} value={output.delayFrames} onChange={(v) => update({ delayFrames: Math.round(v) })} />

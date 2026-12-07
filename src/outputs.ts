@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { notify } from './notices';
-import { activeOutputs, hostRoute, launchAudience, planHosts, type DetectedDisplay, type OutputHost } from './screens';
+import { activeOutputs, favoritePluggedIn, hostRoute, launchAudience, planHosts, type DetectedDisplay, type OutputHost } from './screens';
 import { useStore } from './store';
 import type { PairedPlayer, PairPrompt, RemoteRequest, RemoteStatus } from './remote';
 import type { AppIconId, ScreenKind } from './types';
@@ -408,12 +408,25 @@ export function setScreensEnabled(kind: ScreenKind, enabled: boolean) {
   if (!desktop()) syncBrowserWindows();
 }
 
-/** At launch: the audience screen comes on on a TV or projector if one is connected, and stays off if not. */
+/**
+ * At launch: the audience screen comes on on a favorite screen if one is connected, else on a TV or
+ * projector, and stays off if there's neither.
+ */
 function connectAtLaunch(displays: DetectedDisplay[]) {
   const s = useStore.getState();
-  const { enabled, move } = launchAudience(s.screens, displays);
+  const { enabled, move } = launchAudience(s.screens, displays, s.settings.favoriteDisplays);
   if (move) s.updateOutput(move.screenId, move.outputId, { display: move.display });
   if (s.screens.audienceEnabled !== enabled) s.setScreensEnabled('audience', enabled);
+}
+
+/** A favorite screen plugged in while Lumen is open: the audience screen comes on there. */
+export function connectFavorite(before: DetectedDisplay[], after: DetectedDisplay[]) {
+  const s = useStore.getState();
+  const plan = favoritePluggedIn(s.screens, before, after, s.settings.favoriteDisplays);
+  if (!plan) return;
+  if (plan.move) s.updateOutput(plan.move.screenId, plan.move.outputId, { display: plan.move.display });
+  if (!s.screens.audienceEnabled) s.setScreensEnabled('audience', true);
+  notify(`Audience is on ${plan.display.label}, a favorite screen.`, 'success');
 }
 
 /** Starts display detection and output management for the operator window. Returns a cleanup. */
@@ -436,7 +449,14 @@ export function startScreenManager(): () => void {
         ready = true;
         sync();
       });
-    cleanups.push(bridge.onDisplaysChanged(setDisplays));
+    cleanups.push(
+      bridge.onDisplaysChanged((next) => {
+        const before = useDisplays.getState().displays;
+        setDisplays(next);
+        // Before launch has looked at the displays, it decides.
+        if (ready) connectFavorite(before, next);
+      }),
+    );
     // A windowed output closed by hand is gone for good (one that hasn't opened yet isn't).
     const seen = new Set<string>();
     cleanups.push(

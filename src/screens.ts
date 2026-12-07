@@ -220,7 +220,7 @@ export interface DetectedDisplay {
 export const toDisplayRef = (d: DetectedDisplay): DisplayRef => ({ id: d.id, label: d.label, width: d.width, height: d.height });
 
 /** Finds a remembered display among the connected ones: same id and name, else same name and size, else same name. */
-export function findDisplay(ref: DisplayRef, displays: DetectedDisplay[]): DetectedDisplay | undefined {
+export function findDisplay<T extends DisplayRef>(ref: DisplayRef, displays: T[]): T | undefined {
   return (
     displays.find((d) => ref.id != null && d.id === ref.id && d.label === ref.label) ??
     displays.find((d) => d.label === ref.label && d.width === ref.width && d.height === ref.height) ??
@@ -298,25 +298,94 @@ export function planOutputs(setup: ScreenSetup, displays: DetectedDisplay[]): Pl
   return entries.sort((a, b) => setup.screens.indexOf(a.screen) - setup.screens.indexOf(b.screen) || a.index - b.index);
 }
 
+/** Whether a display is one of the favorite screens (Screen Configuration ▸ Favorite Screen). */
+export const isFavorite = (d: DisplayRef, favorites: DisplayRef[] = []) => favorites.some((f) => findDisplay(f, [d]) === d);
+
+/** The favorites with `display` added (last, so the ones favorited before come first) or taken out. */
+export function setFavorite(favorites: DisplayRef[] = [], display: DisplayRef, on: boolean): DisplayRef[] {
+  const others = favorites.filter((f) => findDisplay(f, [display]) !== display);
+  return on ? [...others, { label: display.label, width: display.width, height: display.height }] : others;
+}
+
+/** The favorite screens connected now, in the order they were favorited, leaving out the one Lumen's window is on. */
+export function connectedFavorites(favorites: DisplayRef[] = [], displays: DetectedDisplay[]): DetectedDisplay[] {
+  const operator = operatorTest(displays);
+  const found: DetectedDisplay[] = [];
+  for (const f of favorites) {
+    const d = findDisplay(f, displays);
+    if (d && !operator(d) && !found.includes(d)) found.push(d);
+  }
+  return found;
+}
+
+/** The display Lumen's own window is on (else the main display). */
+const operatorTest = (displays: DetectedDisplay[]) => (d: DetectedDisplay) => (displays.some((x) => x.current) ? d.current : d.primary);
+
+type AudienceMove = { screenId: string; outputId: string; display: DisplayRef };
+
+/** The audience screen's outputs that can go on a display. */
+const audienceOutputs = (setup: ScreenSetup, displays: DetectedDisplay[]) =>
+  planOutputs(setup, displays).filter((p) => p.kind === 'audience' && p.status !== 'placeholder');
+
+/** Its first output moved onto `display`, if it isn't on one of `wanted` already. */
+function moveOnto(
+  setup: ScreenSetup,
+  displays: DetectedDisplay[],
+  wanted: DetectedDisplay[],
+  display: DetectedDisplay,
+): AudienceMove | null | undefined {
+  const audience = audienceOutputs(setup, displays);
+  if (audience.some((p) => p.status === 'display' && p.display && wanted.includes(p.display))) return null;
+  const first = audience[0];
+  return first && { screenId: first.screen.id, outputId: first.output.id, display: toDisplayRef(display) };
+}
+
 /**
- * What launching Lumen does with the audience screen: with a TV or projector connected (a display
- * that isn't the computer's own, nor the one Lumen's window is on), it comes on there, moved onto
- * it if its output is on another display or one that isn't connected. With only the computer's own
- * display, it stays off, so nothing opens over Lumen.
+ * What launching Lumen does with the audience screen. A favorite screen that's connected comes
+ * first, in the order they were favorited; with none, any TV or projector (a display that isn't
+ * the computer's own, nor the one Lumen's window is on). The audience screen comes on there, moved
+ * onto it if its output is elsewhere. With only the computer's own display, it stays off, so
+ * nothing opens over Lumen.
  */
 export function launchAudience(
   setup: ScreenSetup,
   displays: DetectedDisplay[],
-): { enabled: boolean; move?: { screenId: string; outputId: string; display: DisplayRef } } {
-  const operator = (d: DetectedDisplay) => (displays.some((x) => x.current) ? d.current : d.primary);
+  favorites: DisplayRef[] = [],
+): { enabled: boolean; move?: AudienceMove } {
+  const operator = operatorTest(displays);
   const external = displays.filter((d) => !d.internal && !/built-?in/i.test(d.label) && !operator(d));
-  if (!external.length) return { enabled: false };
-  const audience = planOutputs(setup, displays).filter((p) => p.kind === 'audience' && p.status !== 'placeholder');
-  if (audience.some((p) => p.status === 'display' && p.display && external.includes(p.display))) return { enabled: true };
-  const first = audience[0];
-  return first
-    ? { enabled: true, move: { screenId: first.screen.id, outputId: first.output.id, display: toDisplayRef(external[0]) } }
-    : { enabled: true };
+  const favorite = connectedFavorites(favorites, displays);
+  // The top favorite that's connected; with none, any TV or projector will do.
+  const wanted = favorite.length ? favorite.slice(0, 1) : external;
+  if (!wanted.length) return { enabled: false };
+  const move = moveOnto(setup, displays, wanted, wanted[0]);
+  return move ? { enabled: true, move } : { enabled: true };
+}
+
+/**
+ * A favorite screen plugged in while Lumen is open: the audience screen comes on there, unless
+ * it's on a favorite ranked higher already. Null when nothing changes.
+ */
+export function favoritePluggedIn(
+  setup: ScreenSetup,
+  before: DetectedDisplay[],
+  after: DetectedDisplay[],
+  favorites: DisplayRef[] = [],
+): { display: DetectedDisplay; move?: AudienceMove } | null {
+  const now = connectedFavorites(favorites, after);
+  // Plugged in, not just left by Lumen's window (moving it changes which display is the operator's).
+  const arrived = now.find((d) => !findDisplay(toDisplayRef(d), before));
+  if (!arrived) return null;
+  // The arrival and the favorites ranked above it.
+  const asGood = now.slice(0, now.indexOf(arrived) + 1);
+  const move = moveOnto(setup, after, asGood, arrived);
+  if (move === null) {
+    // On one of them already: only switched off needs turning on.
+    if (setup.audienceEnabled) return null;
+    const on = audienceOutputs(setup, after).find((p) => p.status === 'display' && p.display && asGood.includes(p.display));
+    return { display: on!.display! };
+  }
+  return move ? { display: arrived, move } : { display: arrived };
 }
 
 /** The outputs that should be showing right now. */
