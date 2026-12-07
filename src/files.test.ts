@@ -326,4 +326,27 @@ describe('text files', () => {
     expect(lines(newest())).toEqual(before);
     expect(s().presentations[newest()].groups.map((g) => g.name)).toEqual(['Verse 1', 'Chorus']);
   });
+
+  it('exported with Export ▸ Text… keep the words of slides that are pictures', async () => {
+    const picture = (id: string, text: string, number: number) => ({ id, text: '', source: { picture: `pic-${id}`, text, number } });
+    const id = s().createPresentation({
+      title: 'Deck Words',
+      groups: [
+        {
+          id: 'deck',
+          name: 'Slides',
+          color: '#5f6368',
+          slides: [picture('a', 'Amazing grace\n\nHow sweet', 1), picture('b', 'Welcome', 2)],
+        },
+      ],
+      arrangement: ['deck'],
+    });
+    const file = new File([presentationText(s().presentations[id])], 'Deck Words.txt');
+    s().deletePresentation(id);
+    await importFiles([file]);
+    expect(lines(Object.values(s().presentations).find((p) => p.title === 'Deck Words')!.id)).toEqual([
+      'Amazing grace\n\nHow sweet',
+      'Welcome',
+    ]);
+  });
 });

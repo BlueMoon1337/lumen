@@ -14,7 +14,7 @@ import { presentationToText } from './lyrics';
 import { plainText } from './richText';
 import type { AppState } from './store';
 import { ownFiles, withoutMissingFiles } from './slideshows';
-import type { Category, MediaItem, Playlist, PlaylistItem, Presentation, Theme } from './types';
+import type { Category, MediaItem, Playlist, PlaylistItem, Presentation, Slide, Theme } from './types';
 import { uid } from './util';
 
 export interface LumenFile {
@@ -105,7 +105,12 @@ export function zipFile(file: LumenFile, blobs: Map<string, Uint8Array>): Uint8A
 
 /** Export ▸ Text…: the slides' words, with [Group] headers, as Reflow shows them. */
 /** The presentation as plain text (File ▸ Export ▸ Text): words only, without the <b>, <i> and <u> Reflow shows. */
-export const presentationText = (p: Presentation) => `${p.title}\n\n${plainText(presentationToText(p))}\n`;
+export function presentationText(p: Presentation): string {
+  // A slide that's a picture (PowerPoint, Keynote, ProPresenter boxes) keeps its words beside it.
+  const words = (sl: Slide): Slide => (sl.source && !sl.text.trim() ? { ...sl, text: sl.source.text } : sl);
+  const withWords = { ...p, groups: p.groups.map((g) => ({ ...g, slides: g.slides.map(words) })) };
+  return `${p.title}\n\n${plainText(presentationToText(withWords))}\n`;
+}
 
 /** Reads a Lumen file, zipped or not. Throws a message for the operator if it isn't one. */
 export function readLumenFile(bytes: Uint8Array): { file: LumenFile; blobs: Map<string, Uint8Array> } {
