@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { exportPresentation } from './components/fileCommands';
+import { exportPresentation, importLibraryCommand } from './components/fileCommands';
 import { readLumenFile } from './fileFormats';
 import { useStore } from './store';
 
@@ -40,5 +40,18 @@ describe('Export ▸ Presentation… of slides that are pictures', () => {
     await exportPresentation(id);
     expect(saved.map((f) => f.name)).toEqual(['Boxed Song.lumenbundle']);
     expect(readLumenFile(saved[0].data).blobs.has('boxed-picture')).toBe(true);
+  });
+});
+
+describe('Import ▸ Library…', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('leaves no empty library behind when nothing in the folder came in', async () => {
+    vi.stubGlobal('window', {
+      lumenDesktop: { openFiles: async () => ({ folder: 'Hymns', files: [new File(['not a song'], 'Broken.pro')] }) },
+    });
+    const before = useStore.getState().libraries.map((l) => l.name);
+    await importLibraryCommand();
+    expect(useStore.getState().libraries.map((l) => l.name)).toEqual(before);
   });
 });

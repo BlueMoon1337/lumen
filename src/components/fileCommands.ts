@@ -137,6 +137,8 @@ export async function importLibraryCommand() {
   await undoBatch(`Import Library ${name}`, async () => {
     const id = st().createLibrary(name);
     await importFiles(files, id);
+    // Nothing came in (unreadable, or every song already in another library): no empty library is left behind.
+    if (!Object.values(st().presentations).some((p) => p.category === id)) return st().deleteLibrary(id);
     st().setUI({ sidebar: 'library', libraryCategory: id, mode: 'show' });
   });
 }
