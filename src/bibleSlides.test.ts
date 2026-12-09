@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STANDARD_BOOKS, bibleLanguage, biblesByLanguage, parseReference, referenceIn, type Passage } from './bible';
+import { STANDARD_BOOKS, bibleLanguage, biblesByLanguage, formatRange, parseReference, referenceIn, type Passage } from './bible';
 import {
   BIBLE_DRAFT_ID,
   BIBLE_LIVE_ID,
@@ -123,8 +123,22 @@ describe('standard versification', () => {
   });
 
   it('says how many chapters a book has, one or several', () => {
-    expect(parseReference('Jude 2', STANDARD_BOOKS)).toEqual({ error: 'Jude has 1 chapter.' });
+    expect(parseReference('Jude 1:2-3:1', STANDARD_BOOKS)).toEqual({ error: 'Jude has 1 chapter.' });
     expect(parseReference('Ruth 9', STANDARD_BOOKS)).toEqual({ error: 'Ruth has 4 chapters.' });
+  });
+
+  it('reads a one-chapter book’s numbers as verses, as it’s cited', () => {
+    const range = (ref: string) => {
+      const r = parseReference(ref, STANDARD_BOOKS);
+      return 'error' in r ? r.error : formatRange(r);
+    };
+    expect(range('Jude 24-25')).toBe('Jude 1:24-25');
+    expect(range('Philemon 6')).toBe('Philemon 1:6');
+    expect(range('3 John 1:4')).toBe('3 John 1:4');
+    // "Jude 1" is the whole book, as with any chapter.
+    expect(range('Jude 1')).toBe('Jude 1');
+    expect(range('Jude 1-4')).toBe('Jude 1:1-4');
+    expect(range('Jude 30')).toBe('Jude 1 has 25 verses.');
   });
 });
 

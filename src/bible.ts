@@ -147,9 +147,12 @@ export const MAX_VERSES = 300;
 export function parseReference(input: string, books: BibleBookMeta[]): PassageRange | { error: string } {
   const m = input.trim().match(REF);
   if (!m) return { error: 'Type a reference like "Juan 3:16-18" or "Salmos 23".' };
-  const [, bookPart, c, v, x, y] = m;
+  const [, bookPart, number, afterColon, x, y] = m;
   const book = findBook(bookPart, books);
   if (!book) return { error: `No book matches “${bookPart.trim()}”.` };
+  // A book of one chapter is cited by verse: "Jude 24-25" is Jude 1:24-25 ("Jude 1" alone is the whole book).
+  const byVerse = book.verses.length === 1 && !afterColon && !y && !(number === '1' && !x);
+  const [c, v] = byVerse ? ['1', number] : [number, afterColon];
   const chapter = Number(c);
   const last = (ch: number) => book.verses[ch - 1] ?? 0;
   if (!last(chapter)) return { error: `${bookLabel(book)} has ${count(book.verses.length, 'chapter')}.` };
