@@ -310,6 +310,9 @@ describe('a saved Bible passage in Show mode', () => {
     expect(two.groups.map((g) => verseTag(two, g.name, g.slides[0]))).toEqual(['25:30-31', '25:34-26:2']);
     const one = slides(['Jeremías 3:15']);
     expect(verseTag(one, one.groups[0].name, one.groups[0].slides[0])).toBe('15');
+    // A single run into the next chapter keeps both chapters, as Bible mode shows it.
+    const across = slides(['1 Juan 1:10-2:1']);
+    expect(verseTag(across, across.groups[0].name, across.groups[0].slides[0])).toBe('1:10-2:1');
   });
   it('colors each verse’s number as Bible mode does: the Split Verse Colors in turn', () => {
     const colors = ['#111111', '#222222', '#333333'];

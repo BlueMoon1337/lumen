@@ -54,7 +54,8 @@ export function verseTag(p: Pick<Presentation, 'groups'> | undefined, groupName:
   const name = slide.label?.name;
   // Bible mode names a verse's slides and their group alike.
   if (!p || !name || name !== groupName || !VERSE_LABEL.test(name)) return null;
-  return verseNumbers(name, passageOf(p.groups).chapter === chapterOf(name));
+  const { chapter } = passageOf(p.groups);
+  return verseNumbers(name, chapter !== null && chapter === chapterOf(name));
 }
 
 /**
@@ -74,7 +75,11 @@ export function verseTagColor(
   return passage.several && i !== undefined ? colors[i % colors.length] : undefined;
 }
 
-const chapterOf = (label: string) => label.slice(0, label.lastIndexOf(':'));
+/** "Juan 3" from "Juan 3:16" or "Juan 3:16-18"; null for a run into the next chapter ("1 Juan 1:10-2:1"). */
+const chapterOf = (label: string) => {
+  const chapter = label.slice(0, label.lastIndexOf(':'));
+  return chapter.includes(':') ? null : chapter;
+};
 interface SavedPassage {
   /** The chapter all its verse groups are in ("Juan 3"), or null if they're in more than one. */
   chapter: string | null;
