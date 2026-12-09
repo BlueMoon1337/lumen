@@ -171,7 +171,7 @@ function Collections() {
             kind="playlist"
             name={pl.name}
             selected={sidebar === 'playlist' && activeId === pl.id}
-            badge={activeId === pl.id && <TargetDot count={pl.items.length} />}
+            badge={activeId === pl.id && <TargetDot count={pl.items.filter((it) => it.type === 'presentation').length} />}
             drop={dropTarget === pl.id}
             renaming={renaming === pl.id}
             setRenaming={(on) => setRenaming(on ? pl.id : null)}
@@ -566,7 +566,7 @@ function PlaylistItems() {
                     autoFocus
                     defaultValue={item.label}
                     onBlur={(e) => {
-                      s.updatePlaylistItem(item.id, { label: e.target.value || 'Header' });
+                      s.updatePlaylistItem(item.id, { label: e.target.value.trim() || 'Header' });
                       setEditingHeader(null);
                     }}
                     onKeyDown={(e) => {
