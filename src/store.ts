@@ -516,6 +516,20 @@ function isSelected(s: { selectedPresentationId: string | null; selectedPlaylist
   return !s.selectedPlaylistItemId || !ref.playlistItemId || ref.playlistItemId === s.selectedPlaylistItemId;
 }
 
+/**
+ * The selected presentation, if Show has it on view: with View ▸ Continuous Playlist showing a
+ * playlist, one picked in the library before and not in that playlist isn't, so it isn't the
+ * one the arrow keys start or the + adds to.
+ */
+export function shownSelection(
+  s: Pick<AppState, 'selectedPresentationId' | 'settings' | 'sidebar' | 'playlists' | 'activePlaylistId'>,
+): string | null {
+  const id = s.selectedPresentationId;
+  if (!id || s.settings.continuousPlaylist === false || s.sidebar !== 'playlist') return id;
+  const playlist = s.playlists.find((pl) => pl.id === s.activePlaylistId);
+  return !playlist || playlist.items.some((it) => it.type === 'presentation' && it.presentationId === id) ? id : null;
+}
+
 export function adjacentPlaylistItem(
   s: LibraryData,
   itemId: string | null | undefined,
@@ -1843,7 +1857,7 @@ export const useStore = create<AppState>()(
         },
         next: () => {
           const s = get();
-          const selected = s.selectedPresentationId;
+          const selected = shownSelection(s);
           // An announcements presentation steps the Announcements layer.
           const ref = s.live[layerOf(selected ? s.presentations[selected] : undefined)];
           // Arrow keys drive the presentation on screen in the operator view,
@@ -1869,9 +1883,9 @@ export const useStore = create<AppState>()(
         },
         prev: () => {
           const s = get();
-          const selected = s.selectedPresentationId;
+          const selected = shownSelection(s);
           const ref = s.live[layerOf(selected ? s.presentations[selected] : undefined)];
-          if (!ref || (s.selectedPresentationId && !isSelected(s, ref))) return;
+          if (!ref || (selected && !isSelected(s, ref))) return;
           if (ref.index > 0) {
             s.goLive(ref.presentationId, ref.index - 1, ref.playlistItemId);
             return;

@@ -26,6 +26,27 @@ describe('live control', () => {
     expect(useStore.getState().live.slide).toMatchObject({ presentationId: titled('Amazing Grace').id, index: 0 });
   });
 
+  it('leaves a presentation out of view alone: one picked in the library, with the continuous playlist showing', () => {
+    const s = useStore.getState();
+    const outside = s.createPresentation({ title: 'Not In The Set' }, 'One\n\nTwo');
+    s.updateSettings({ continuousPlaylist: true });
+    useStore.setState({ sidebar: 'library', activePlaylistId: s.playlists[0].id });
+    s.select(outside);
+    useStore.setState({ sidebar: 'playlist' });
+    try {
+      s.next();
+      expect(useStore.getState().live.slide).toBeNull();
+      // On view (the playlist shown one at a time), it starts as before.
+      s.updateSettings({ continuousPlaylist: false });
+      s.next();
+      expect(useStore.getState().live.slide).toMatchObject({ presentationId: outside, index: 0 });
+    } finally {
+      useStore.setState({ sidebar: 'library' });
+      s.updateSettings({ continuousPlaylist: undefined });
+      s.deletePresentation(outside);
+    }
+  });
+
   it('continues into the next playlist item after the last slide', () => {
     const s = useStore.getState();
     const holy = playlistItem('Holy, Holy, Holy');

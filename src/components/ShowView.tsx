@@ -4,7 +4,7 @@ import { splitVerseColors, verseTag, verseTagColor } from '../bibleSlides';
 import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
-import { layerOf, useStore } from '../store';
+import { layerOf, shownSelection, useStore } from '../store';
 import { count } from '../util';
 import { inkFor, resolveTheme, slideTheme } from '../theme';
 import type { ColorLabel, Playlist, Presentation, SequenceEntry, Slide, Theme } from '../types';
@@ -259,9 +259,9 @@ export function ShowView() {
       : undefined,
   );
   const s = useStore.getState();
-  // What the footer's + and transition are for: in a continuous playlist, the selected presentation
-  // only if it's one of the playlist's (one picked in the library before isn't on show here).
-  const target = !playlist || (p && playlist.items.some((it) => it.type === 'presentation' && it.presentationId === p.id)) ? p : undefined;
+  // What the footer's + and transition are for: the selected presentation, if it's on view here.
+  const shown = useStore(shownSelection);
+  const target = p && shown === p.id ? p : undefined;
 
   return (
     <div className="show-view">

@@ -68,7 +68,11 @@ describe('layers', () => {
 });
 
 describe('announcements', () => {
-  beforeEach(() => s().clearAll());
+  // Picked in the library, as these presentations aren't in a playlist.
+  beforeEach(() => {
+    s().clearAll();
+    s().setUI({ sidebar: 'library' });
+  });
 
   it('go to their own layer, over the slides, with their own background', () => {
     const song = make('[V]\na\n\nb');
