@@ -43,7 +43,11 @@ export function plannedFiles(
     let name = `${base}.lumen`;
     for (let n = 2; taken.has(`${folder}/${name}`.toLowerCase()); n++) name = `${base} ${n}.lumen`;
     const was = written[p.id];
-    if (was && was.folder === folder && was.name.startsWith(base) && !taken.has(`${folder}/${was.name}`.toLowerCase())) name = was.name;
+    // Its own name is the title, or the title numbered ("Oceans 2"), not one the title only starts ("Amazing Grace" renamed "Amazing").
+    const own =
+      was?.folder === folder &&
+      (was.name === `${base}.lumen` || (was.name.startsWith(base) && /^ \d+\.lumen$/.test(was.name.slice(base.length))));
+    if (was && own && !taken.has(`${folder}/${was.name}`.toLowerCase())) name = was.name;
     taken.add(`${folder}/${name}`.toLowerCase());
     out[p.id] = { folder, name };
   }

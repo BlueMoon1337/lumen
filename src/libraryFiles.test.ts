@@ -27,6 +27,14 @@ describe('presentation files in Libraries', () => {
     expect(plan.old.name).toBe('Oceans.lumen');
     expect(plan.new.name).toBe('Oceans 2.lumen');
   });
+
+  it('follow a new title that starts like the old one', () => {
+    const written = { a: { folder: 'Libraries/Songs' as const, name: 'Amazing Grace.lumen', at: 1 } };
+    expect(plannedFiles([pres('a', 'Amazing')], () => 'Songs', written).a.name).toBe('Amazing.lumen');
+    // A numbered name is still its own: "Oceans 2" stays "Oceans 2" while "Oceans" is taken.
+    const numbered = { b: { folder: 'Libraries/Songs' as const, name: 'Oceans 2.lumen', at: 1 } };
+    expect(plannedFiles([pres('a', 'Oceans'), pres('b', 'Oceans')], () => 'Songs', numbered).b.name).toBe('Oceans 2.lumen');
+  });
 });
 
 describe('keeping the Libraries folder in step', () => {
