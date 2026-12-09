@@ -237,6 +237,8 @@ export const ONLINE_BIBLES = [
 export const ONLINE_LANGUAGE = 'English';
 
 const LANGUAGE_NAMES: Record<string, string> = { en: 'English', eng: 'English', es: 'Spanish', spa: 'Spanish' };
+/** Codes for no one language: undetermined, several, none, not coded. */
+const NO_LANGUAGE = new Set(['und', 'mul', 'zxx', 'mis']);
 
 /**
  * The language a Bible is in, by name ("English", "Spanish"), to group it under: from its file's
@@ -246,7 +248,7 @@ const LANGUAGE_NAMES: Record<string, string> = { en: 'English', eng: 'English', 
 export function bibleLanguage(b: Pick<BibleMeta, 'language' | 'books'>): string {
   // The language, not the region: "en-US" and "es-419" are English and Spanish, as "en" and "es" are.
   const code = b.language?.trim().toLowerCase().split(/[-_]/)[0];
-  if (code) {
+  if (code && !NO_LANGUAGE.has(code)) {
     if (LANGUAGE_NAMES[code]) return LANGUAGE_NAMES[code];
     try {
       const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(code);

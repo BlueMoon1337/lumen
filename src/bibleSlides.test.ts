@@ -369,4 +369,10 @@ describe('Bibles by language', () => {
     expect(bibleLanguage({ language: 'es_MX', books: book('Juan') })).toBe('Spanish');
     expect(bibleLanguage({ language: 'pt-BR', books: book('João') })).toBe('Portuguese');
   });
+
+  it('goes by the book names when the code names no one language', () => {
+    expect(bibleLanguage({ language: 'und', books: book('Juan') })).toBe('Spanish');
+    expect(bibleLanguage({ language: 'mul', books: book('John') })).toBe('English');
+    expect(bibleLanguage({ language: 'zxx', books: book('Jean') })).toBe('Other Languages');
+  });
 });
