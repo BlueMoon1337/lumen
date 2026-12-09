@@ -1,6 +1,6 @@
 import { moveSlides } from '../slideOps';
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type Ref } from 'react';
-import { verseTag } from '../bibleSlides';
+import { splitVerseColors, verseTag, verseTagColor } from '../bibleSlides';
 import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
@@ -31,6 +31,21 @@ export function LabelTag({
       {text ?? label.name}
     </span>
   );
+}
+
+/** A Bible slide's verse number, bold, in its verse's color: in Bible mode, and in Show mode once it's saved. */
+export function VerseNumber({ number, color }: { number: string; color: string }) {
+  return (
+    <span className="slide-label-tag bible-verse-number" style={{ background: color, color: inkFor(color) }} title={`Verse ${number}`}>
+      <span>{number}</span>
+    </span>
+  );
+}
+
+/** A slide's label tag, or a saved Bible passage's verse number in its color, as Bible mode shows it. */
+function SlideTag({ label, verse, color }: { label: ColorLabel; verse: string | null; color: string | undefined }) {
+  if (verse !== null && color) return <VerseNumber number={verse} color={color} />;
+  return <LabelTag label={label} text={verse ?? undefined} />;
 }
 
 /** Marks a slide with its own transition; click it to change the transition. */
@@ -536,8 +551,9 @@ const SlideThumb = memo(function SlideThumb({
   ref?: Ref<HTMLDivElement>;
 }) {
   const { group, slide } = entry;
-  // A saved Bible passage's slides show their verse numbers, as in Bible mode.
+  // A saved Bible passage's slides show their verse numbers, in their colors, as in Bible mode.
   const verse = useStore((s) => verseTag(s.presentations[presentationId], group.name, slide));
+  const verseColor = useStore((s) => verseTagColor(s.presentations[presentationId], group, slide, splitVerseColors(s.settings)));
   const { over, moveAt: dropAt, ...drop } = useMediaDrop(presentationId, slide.id);
   const moveAt = dropAt ?? gapLine ?? null;
   const selected = useStore((s) => s.selectedSlideIds.includes(slide.id));
@@ -573,7 +589,7 @@ const SlideThumb = memo(function SlideThumb({
       <div className="slide-thumb-label" style={{ background: group.color, color: inkFor(group.color) }}>
         <span className="slide-number">{index + 1}</span>
         <span className="slide-group">{entry.indexInGroup === 0 ? group.name : ''}</span>
-        {slide.label && <LabelTag label={slide.label} text={verse ?? undefined} />}
+        {slide.label && <SlideTag label={slide.label} verse={verse} color={verseColor} />}
       </div>
     </div>
   );
@@ -637,6 +653,7 @@ function SlideRow({
 }) {
   const { group, slide, indexInGroup } = entry;
   const verse = useStore((s) => verseTag(s.presentations[presentationId], group.name, slide));
+  const verseColor = useStore((s) => verseTagColor(s.presentations[presentationId], group, slide, splitVerseColors(s.settings)));
   const { over, moveAt: dropAt, ...drop } = useMediaDrop(presentationId, slide.id, 'y');
   const moveAt = dropAt ?? gapLine ?? null;
   const selected = useStore((s) => s.selectedSlideIds.includes(slide.id));
@@ -669,7 +686,7 @@ function SlideRow({
       <span className="slide-row-text">
         {slideWords(slide) || <span className="muted">(blank)</span>}
         <span className="slide-row-tags">
-          {slide.label && <LabelTag label={slide.label} text={verse ?? undefined} />}
+          {slide.label && <SlideTag label={slide.label} verse={verse} color={verseColor} />}
           <MediaBadge presentationId={presentationId} slide={slide} />
           <TransitionBadge presentationId={presentationId} slide={slide} />
         </span>

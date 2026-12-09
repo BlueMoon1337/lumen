@@ -35,7 +35,6 @@ import { getSequence } from '../lyrics';
 import { notify } from '../notices';
 import { useFontsVersion } from '../fonts';
 import { useStore } from '../store';
-import { inkFor } from '../theme';
 import { versesLibrary } from '../libraryIcons';
 import { defaultThemes } from '../seed';
 import type { BibleReferences, BibleSettings, BibleSlot, BibleTranslation, Category, Theme } from '../types';
@@ -44,6 +43,7 @@ import { openContextMenu, type ContextEntries } from './ContextMenu';
 import { deleteBible } from './deleting';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { LibraryOptions } from './Sidebar';
+import { VerseNumber } from './ShowView';
 import { Dialog, IconButton, pickFiles, Popover } from './ui';
 
 /** A translation Bible mode can read: imported (on this computer) or online. */
@@ -555,7 +555,10 @@ export function BibleView() {
                   {content?.passage ? (
                     <>
                       <span className="slide-group">{content.passage}</span>
-                      <BibleVerseNumber number={verseNumbers(group.name, content.oneChapter)} color={verseColor.get(group.id)} />
+                      <VerseNumber
+                        number={verseNumbers(group.name, content.oneChapter)}
+                        color={verseColor.get(group.id) ?? SPLIT_COLORS[0]}
+                      />
                     </>
                   ) : (
                     <span className="bible-slide-verse">{group.name}</span>
@@ -610,15 +613,6 @@ export function BibleView() {
         />
       )}
     </div>
-  );
-}
-
-/** A slide's verse number on its thumbnail, in its verse's color. */
-function BibleVerseNumber({ number, color = SPLIT_COLORS[0] }: { number: string; color?: string }) {
-  return (
-    <span className="slide-label-tag bible-verse-number" style={{ background: color, color: inkFor(color) }}>
-      <span>{number}</span>
-    </span>
   );
 }
 

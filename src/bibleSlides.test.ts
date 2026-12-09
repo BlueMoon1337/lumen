@@ -11,6 +11,7 @@ import {
   slideCapacity,
   splitText,
   verseTag,
+  verseTagColor,
 } from './bibleSlides';
 import { getSequence } from './lyrics';
 import { useStore } from './store';
@@ -309,6 +310,27 @@ describe('a saved Bible passage in Show mode', () => {
     expect(two.groups.map((g) => verseTag(two, g.name, g.slides[0]))).toEqual(['25:30-31', '25:34-26:2']);
     const one = slides(['Jeremías 3:15']);
     expect(verseTag(one, one.groups[0].name, one.groups[0].slides[0])).toBe('15');
+  });
+  it('colors each verse’s number as Bible mode does: the Split Verse Colors in turn', () => {
+    const colors = ['#111111', '#222222', '#333333'];
+    const p = slides(['Proverbios 1:1', 'Proverbios 1:2', 'Proverbios 1:3', 'Proverbios 1:4']);
+    expect(p.groups.map((g) => verseTagColor(p, g, g.slides[0], colors))).toEqual(['#111111', '#222222', '#333333', '#111111']);
+    // A verse over two slides: both in its color.
+    const split = bibleGroups([
+      { label: 'Juan 3:16', text: 'a' },
+      { label: 'Juan 3:17', text: 'b' },
+      { label: 'Juan 3:17', text: 'c' },
+    ]);
+    expect(split.groups[1].slides.map((sl) => verseTagColor(split, split.groups[1], sl, colors))).toEqual(['#222222', '#222222']);
+    // A run of verses on one slide is more than one verse too.
+    const run = slides(['Juan 3:16-18']);
+    expect(verseTagColor(run, run.groups[0], run.groups[0].slides[0], colors)).toBe('#111111');
+  });
+  it('colors no number when the passage is one verse, nor a slide that isn’t a verse’s', () => {
+    const one = slides(['Jeremías 3:15']);
+    expect(verseTagColor(one, one.groups[0], one.groups[0].slides[0], ['#111111'])).toBeUndefined();
+    const p = slides(['Juan 3:16', 'Juan 3:17']);
+    expect(verseTagColor(p, p.groups[0], { label: { name: 'Pastor reads', color: '' } }, ['#111111'])).toBeUndefined();
   });
   it('leaves other labels as they are', () => {
     const song = {

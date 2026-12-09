@@ -54,21 +54,48 @@ export function verseTag(p: Pick<Presentation, 'groups'> | undefined, groupName:
   const name = slide.label?.name;
   // Bible mode names a verse's slides and their group alike.
   if (!p || !name || name !== groupName || !VERSE_LABEL.test(name)) return null;
-  return verseNumbers(name, soleChapter(p.groups) === chapterOf(name));
+  return verseNumbers(name, passageOf(p.groups).chapter === chapterOf(name));
+}
+
+/**
+ * The color of a saved passage's verse number, as Bible mode colors it: the Split Verse Colors in
+ * turn, verse by verse, the same on every slide of a verse. Undefined when the passage is a single
+ * verse (Bible mode colors none then), or for a slide that isn't a verse's.
+ */
+export function verseTagColor(
+  p: Pick<Presentation, 'groups'> | undefined,
+  group: Pick<Group, 'id' | 'name'>,
+  slide: Pick<Slide, 'label'>,
+  colors: string[],
+): string | undefined {
+  if (!p || !colors.length || verseTag(p, group.name, slide) === null) return undefined;
+  const passage = passageOf(p.groups);
+  const i = passage.verses.get(group.id);
+  return passage.several && i !== undefined ? colors[i % colors.length] : undefined;
 }
 
 const chapterOf = (label: string) => label.slice(0, label.lastIndexOf(':'));
-const chapters = new WeakMap<Group[], string | null>();
-/**
- * The chapter all of a presentation's verse groups are in ("Juan 3"), or null if they're in more
- * than one. Worked out once per change of its groups: every thumbnail asks, at every change in the app.
- */
-function soleChapter(groups: Group[]): string | null {
-  let found = chapters.get(groups);
-  if (found === undefined) {
-    const all = new Set(groups.filter((g) => VERSE_LABEL.test(g.name)).map((g) => chapterOf(g.name)));
-    found = all.size === 1 ? [...all][0] : null;
-    chapters.set(groups, found);
+interface SavedPassage {
+  /** The chapter all its verse groups are in ("Juan 3"), or null if they're in more than one. */
+  chapter: string | null;
+  /** Each verse group's place among them, by group id. */
+  verses: Map<string, number>;
+  /** More than one verse: several groups, or one that's a run ("Juan 3:16-18"). */
+  several: boolean;
+}
+const passages = new WeakMap<Group[], SavedPassage>();
+/** Worked out once per change of a presentation's groups: every thumbnail asks, at every change in the app. */
+function passageOf(groups: Group[]): SavedPassage {
+  let found = passages.get(groups);
+  if (!found) {
+    const verses = groups.filter((g) => VERSE_LABEL.test(g.name));
+    const all = new Set(verses.map((g) => chapterOf(g.name)));
+    found = {
+      chapter: all.size === 1 ? [...all][0] : null,
+      verses: new Map(verses.map((g, i) => [g.id, i])),
+      several: verses.length > 1 || (verses.length === 1 && verses[0].name.slice(verses[0].name.lastIndexOf(' ')).includes('-')),
+    };
+    passages.set(groups, found);
   }
   return found;
 }
