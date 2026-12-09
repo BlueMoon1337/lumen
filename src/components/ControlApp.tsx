@@ -154,10 +154,19 @@ function useShortcuts(enabled: boolean) {
 function moveInList(by: 1 | -1): boolean {
   const list = document.activeElement?.closest<HTMLElement>('.item-list[data-edit-scope]');
   if (!list) return false;
-  const rows = [...list.querySelectorAll<HTMLElement>('.item-row:not(.playlist-header)')];
+  const all = [...list.querySelectorAll<HTMLElement>('.item-row')];
+  const isHeader = (r: HTMLElement) => r.classList.contains('playlist-header');
+  const rows = all.filter((r) => !isHeader(r));
   if (!rows.length) return true;
-  const at = rows.findIndex((r) => r.classList.contains('selected'));
-  const next = rows[at < 0 ? (by > 0 ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + by))];
+  const chosen = all.find((r) => r.classList.contains('selected'));
+  let next: HTMLElement | undefined;
+  if (!chosen) next = by > 0 ? rows[0] : rows[rows.length - 1];
+  // A playlist header highlighted: the entry below it (or above it).
+  else if (isHeader(chosen)) {
+    const at = all.indexOf(chosen);
+    next = (by > 0 ? all.slice(at + 1) : all.slice(0, at).reverse()).find((r) => !isHeader(r));
+  } else next = rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(chosen) + by))];
+  const at = rows.findIndex((r) => r === chosen);
   if (next && next !== rows[at]) {
     next.click();
     next.scrollIntoView({ block: 'nearest' });

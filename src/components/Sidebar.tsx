@@ -482,9 +482,10 @@ function PlaylistItems() {
 
   if (!playlist) return null;
   const count = items.filter((it) => it.type === 'presentation').length;
-  // Several highlighted: those. One: the entry that's open, or a header clicked.
-  const isHighlighted = (id: string, header: boolean) =>
-    highlighted.length > 1 ? highlighted.includes(id) : selectedItem === id || (header && highlighted[0] === id);
+  // Several highlighted: those. One: a header clicked (alone: Delete takes it, not the entry open), else the entry that's open.
+  const headerAlone = highlighted.length === 1 && items.some((it) => it.id === highlighted[0] && it.type === 'header');
+  const isHighlighted = (id: string) =>
+    highlighted.length > 1 ? highlighted.includes(id) : headerAlone ? highlighted[0] === id : selectedItem === id;
   const highlight = (e: ReactMouseEvent, id: string) =>
     usePlaylistSelection.setState(clickSelection(usePlaylistSelection.getState(), order, id, e));
   /** Right-clicked: the highlight if it's in it, else just it. */
@@ -551,7 +552,7 @@ function PlaylistItems() {
             return (
               <li
                 key={item.id}
-                className={`item-row playlist-header ${isHighlighted(item.id, true) ? 'selected' : ''} ${drop}`}
+                className={`item-row playlist-header ${isHighlighted(item.id) ? 'selected' : ''} ${drop}`}
                 {...common}
                 onClick={(e) => highlight(e, item.id)}
                 onDoubleClick={() => setEditingHeader(item.id)}
@@ -588,7 +589,7 @@ function PlaylistItems() {
           return (
             <li
               key={item.id}
-              className={`item-row ${isHighlighted(item.id, false) ? 'selected' : ''} ${drop}`}
+              className={`item-row ${isHighlighted(item.id) ? 'selected' : ''} ${drop}`}
               {...common}
               onClick={(e) => {
                 highlight(e, item.id);
