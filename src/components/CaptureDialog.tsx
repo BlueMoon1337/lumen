@@ -16,7 +16,7 @@ import {
 import { useStore } from '../store';
 import type { CaptureEncoding, CapturePreset, CaptureSettings } from '../types';
 import { uid } from '../util';
-import { promptDialog } from './Ask';
+import { confirmDialog, promptDialog } from './Ask';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { Dialog, NumberField, Popover } from './ui';
 
@@ -178,7 +178,8 @@ export function CaptureDialog({ onClose }: { onClose: () => void }) {
         defaultValue: preset?.name,
       });
       if (!name?.trim()) return;
-      const existing = presets.find((p) => p.name === name.trim());
+      // The same name, whatever its letter case, updates that preset rather than adding a second "Sunday".
+      const existing = presets.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
       const id = existing?.id ?? uid();
       const next = { id, name: name.trim(), settings };
       s.updateSettings({
@@ -186,7 +187,20 @@ export function CaptureDialog({ onClose }: { onClose: () => void }) {
         capturePresetId: id,
       });
     } else if (v === DELETE_PRESET) {
-      s.updateSettings({ capturePresets: presets.filter((p) => p.id !== presetId), capturePresetId: undefined });
+      // Undo doesn't cover capture presets, so this asks first, as Remove does for a Bible.
+      if (!preset) return;
+      const yes = await confirmDialog({
+        title: `Delete the “${preset.name}” preset?`,
+        message: 'The capture settings stay as they are. This can’t be undone.',
+        confirmLabel: 'Delete',
+        danger: true,
+      });
+      if (!yes) return;
+      const now = useStore.getState().settings;
+      s.updateSettings({
+        capturePresets: (now.capturePresets ?? []).filter((p) => p.id !== preset.id),
+        capturePresetId: now.capturePresetId === preset.id ? undefined : now.capturePresetId,
+      });
     } else {
       const p = presets.find((x) => x.id === v);
       s.updateSettings({ capturePresetId: p?.id, ...(p ? { capture: structuredClone(p.settings) } : {}) });
