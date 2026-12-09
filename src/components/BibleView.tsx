@@ -18,6 +18,7 @@ import {
   type Passage,
   type PassageRange,
 } from '../bible';
+import { count } from '../util';
 import {
   BIBLE_DRAFT_ID,
   BIBLE_LIVE_ID,
@@ -294,7 +295,7 @@ export function BibleView() {
     if (!file) return;
     try {
       const meta = await importBibleFile(file);
-      notify(`Imported ${meta.abbreviation} (${meta.books.length} books).`, 'success');
+      notify(`Imported ${meta.abbreviation} (${count(meta.books.length, 'book')}).`, 'success');
       if (row != null) pickTranslation(row, meta.id, meta.books);
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), 'error');

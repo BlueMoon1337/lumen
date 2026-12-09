@@ -508,8 +508,9 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
       <section className="settings-section">
         <h4>Screens</h4>
         <p className="muted small-print">
-          {screens.filter((x) => x.kind === 'audience').length} audience and {screens.filter((x) => x.kind === 'stage').length} stage screen
-          {screens.length === 1 ? '' : 's'} set up · {displayCount} connected display{displayCount === 1 ? '' : 's'} detected.
+          {count(screens.filter((x) => x.kind === 'audience').length, 'audience screen')} and{' '}
+          {count(screens.filter((x) => x.kind === 'stage').length, 'stage screen')} set up · {count(displayCount, 'connected display')}{' '}
+          detected.
         </p>
         <div className="button-row">
           <button className="btn" onClick={onScreens}>
@@ -524,7 +525,7 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
             <span className="list-label">
               <b>{b.abbreviation}</b> {b.name}
             </span>
-            <span className="muted">{b.books.length} books</span>
+            <span className="muted">{count(b.books.length, 'book')}</span>
             <button className="btn small danger" onClick={() => deleteBible(b.id)}>
               Remove
             </button>
