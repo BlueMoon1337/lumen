@@ -323,6 +323,10 @@ const operatorTest = (displays: DetectedDisplay[]) => (d: DetectedDisplay) => (d
 
 type AudienceMove = { screenId: string; outputId: string; display: DisplayRef };
 
+/** The displays the stage screen's outputs are set to (not Automatic): the audience screen leaves them to it. */
+const stageDisplays = (setup: ScreenSetup, displays: DetectedDisplay[]) =>
+  new Set(planOutputs(setup, displays).flatMap((p) => (p.kind === 'stage' && p.output.display && p.display ? [p.display] : [])));
+
 /** The audience screen's outputs that can go on a display. */
 const audienceOutputs = (setup: ScreenSetup, displays: DetectedDisplay[]) =>
   planOutputs(setup, displays).filter((p) => p.kind === 'audience' && p.status !== 'placeholder');
@@ -343,9 +347,9 @@ function moveOnto(
 /**
  * What launching Lumen does with the audience screen. A favorite screen that's connected comes
  * first, in the order they were favorited; with none, any TV or projector (a display that isn't
- * the computer's own, nor the one Lumen's window is on). The audience screen comes on there, moved
- * onto it if its output is elsewhere. With only the computer's own display, it stays off, so
- * nothing opens over Lumen.
+ * the computer's own, nor the one Lumen's window is on, nor one the stage screen is set to). The
+ * audience screen comes on there, moved onto it if its output is elsewhere. With only the
+ * computer's own display, it stays off, so nothing opens over Lumen.
  */
 export function launchAudience(
   setup: ScreenSetup,
@@ -353,8 +357,9 @@ export function launchAudience(
   favorites: DisplayRef[] = [],
 ): { enabled: boolean; move?: AudienceMove } {
   const operator = operatorTest(displays);
-  const external = displays.filter((d) => !d.internal && !/built-?in/i.test(d.label) && !operator(d));
-  const favorite = connectedFavorites(favorites, displays);
+  const stage = stageDisplays(setup, displays);
+  const external = displays.filter((d) => !d.internal && !/built-?in/i.test(d.label) && !operator(d) && !stage.has(d));
+  const favorite = connectedFavorites(favorites, displays).filter((d) => !stage.has(d));
   // The top favorite that's connected; with none, any TV or projector will do.
   const wanted = favorite.length ? favorite.slice(0, 1) : external;
   if (!wanted.length) return { enabled: false };
@@ -372,7 +377,8 @@ export function favoritePluggedIn(
   after: DetectedDisplay[],
   favorites: DisplayRef[] = [],
 ): { display: DetectedDisplay; move?: AudienceMove } | null {
-  const now = connectedFavorites(favorites, after);
+  const stage = stageDisplays(setup, after);
+  const now = connectedFavorites(favorites, after).filter((d) => !stage.has(d));
   // Plugged in, not just left by Lumen's window (moving it changes which display is the operator's).
   const arrived = now.find((d) => !findDisplay(toDisplayRef(d), before));
   if (!arrived) return null;

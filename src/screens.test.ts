@@ -275,6 +275,19 @@ describe('launching Lumen', () => {
     expect(launchAudience(own, [laptop, tv]).move?.display.label).toBe('E65-E0');
   });
 
+  it('leaves the stage screen’s display to it', () => {
+    // The projector is unplugged; the TV connected is the stage screen's.
+    const sc = off();
+    sc.screens[0].outputs[0] = newOutput(projector);
+    sc.screens[1].outputs[0] = newOutput(tv);
+    expect(launchAudience(sc, [laptop, tv])).toEqual({ enabled: false });
+    // Nor a favorite that's the stage screen's now.
+    expect(launchAudience(sc, [laptop, tv], [{ label: tv.label, width: tv.width, height: tv.height }])).toEqual({ enabled: false });
+    expect(favoritePluggedIn(sc, [laptop], [laptop, tv], [{ label: tv.label, width: tv.width, height: tv.height }])).toBeNull();
+    // Another display connected is still the audience screen's.
+    expect(launchAudience(sc, [laptop, tv, { ...projector, id: 12, label: 'Sanctuary TV' }]).move?.display.label).toBe('Sanctuary TV');
+  });
+
   it('leaves it off with only the built-in display, so nothing opens over Lumen', () => {
     expect(launchAudience({ ...off(), audienceEnabled: true }, [laptop])).toEqual({ enabled: false });
     // Nor the screen Lumen's own window is on.
