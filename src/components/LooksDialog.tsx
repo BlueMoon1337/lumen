@@ -7,7 +7,7 @@ import type { Look, LookScreen } from '../types';
 import { confirmDialog, promptDialog } from './Ask';
 import { undoHint } from './deleting';
 import { NamePopup, openContextMenu, openPopupAtMenu, type ContextEntries } from './ContextMenu';
-import { Dialog, Icon, IconButton, Popover } from './ui';
+import { Dialog, Icon, IconButton, Popover, NameInput } from './ui';
 
 const LIVE = 'live';
 
@@ -154,10 +154,11 @@ export function LooksDialog({ onClose }: { onClose: () => void }) {
         <section className="looks-main">
           <header className="looks-head">
             {preset ? (
-              <input
+              <NameInput
                 className="looks-name"
                 value={shown.name}
-                onChange={(e) => setDraft({ ...shown, name: e.target.value })}
+                onChange={(name) => setDraft({ ...shown, name })}
+                fallback="Look"
                 aria-label="Look name"
               />
             ) : (

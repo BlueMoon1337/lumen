@@ -20,7 +20,7 @@ import { deleteBible, deleteFont, undoHint } from './deleting';
 import { appExportFormats, exportApp, failed, saveBytes } from './fileCommands';
 import { openContextMenu } from './ContextMenu';
 import { PairedPlayers } from './PlayerPairing';
-import { Dialog, IconButton, pickFiles } from './ui';
+import { Dialog, IconButton, pickFiles, NameInput } from './ui';
 
 const HIGHLIGHTS = [
   { id: 'pink', name: 'Pink', color: '#e6458b' },
@@ -770,7 +770,7 @@ function PresetList({
       {items.map((it, i) => (
         <div key={i} className="preset-row">
           <ColorButton value={it.color} onChange={(color) => update(i, { color })} label={`${it.name} color`} />
-          <input value={it.name} onChange={(e) => update(i, { name: e.target.value })} aria-label={`${noun} name`} />
+          <NameInput value={it.name} onChange={(name) => update(i, { name })} fallback={noun} aria-label={`${noun} name`} />
           <span className="swatches mini">
             {LABEL_SWATCHES.slice(0, 8).map((c) => (
               <button

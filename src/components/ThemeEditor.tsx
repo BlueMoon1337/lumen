@@ -4,7 +4,7 @@ import type { Theme, ThemeTextBox } from '../types';
 import { SlidePreview } from './Canvas';
 import { deleteTheme } from './deleting';
 import { FontSelect } from './FontSelect';
-import { Dialog, NumberField } from './ui';
+import { Dialog, NumberField, NameInput } from './ui';
 import { capitalizationOf } from '../textEffects';
 
 const SAMPLE = 'Amazing grace, how sweet the sound\nThat saved a wretch like me';
@@ -59,7 +59,7 @@ export function ThemeEditorDialog() {
           </div>
           <label className="field">
             Name
-            <input value={t.name} onChange={(e) => set({ name: e.target.value })} />
+            <NameInput value={t.name} onChange={(name) => set({ name })} fallback="Theme" />
           </label>
           <div className="button-row">
             <button className="btn" disabled={isDefault} onClick={() => s.updateSettings({ defaultThemeId: t.id })}>
@@ -148,7 +148,7 @@ export function ThemeEditorDialog() {
             {box && (
               <>
                 <Row label="Name">
-                  <input value={box.name} onChange={(e) => setBox({ name: e.target.value })} />
+                  <NameInput value={box.name} onChange={(name) => setBox({ name })} fallback="Text Box" />
                 </Row>
                 <Row label="Font">
                   <FontSelect value={box.fontFamily ?? t.fontFamily} onChange={(fontFamily) => setBox({ fontFamily })} />

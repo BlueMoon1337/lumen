@@ -57,7 +57,7 @@ import { addSlideAndEdit, LabelTag, MediaBadge, TransitionBadge, useMediaDrop } 
 import { LibraryOptions } from './Sidebar';
 import { TextTab } from './TextTab';
 import { TransitionButton } from './TransitionPicker';
-import { Icon, IconButton, NumberField, Popover, shortcut } from './ui';
+import { Icon, IconButton, NumberField, Popover, shortcut, NameInput } from './ui';
 
 export function findSlide(p: Presentation, id: string | null): { group: Group; slide: Slide } | null {
   for (const group of p.groups) {
@@ -1029,16 +1029,14 @@ export function PresentationTab({ presentation: p }: { presentation: Presentatio
   const themes = useStore((s) => s.themes);
   const s = useStore.getState();
   const update = (patch: Partial<Presentation>) => s.updatePresentation(p.id, patch);
-  // The title as it was before typing, for a title left blank (a presentation always has one, as Rename… keeps).
-  const titleWas = useRef(p.title);
   const text = (key: 'title' | 'artist' | 'author' | 'album' | 'publisher' | 'year' | 'ccli' | 'copyright', label: string) => (
     <Field label={label}>
-      <input
-        value={p[key] ?? ''}
-        onChange={(e) => update({ [key]: e.target.value })}
-        onFocus={key === 'title' ? (e) => (titleWas.current = e.target.value) : undefined}
-        onBlur={key === 'title' ? (e) => !e.target.value.trim() && update({ title: titleWas.current.trim() || 'Untitled' }) : undefined}
-      />
+      {/* A title left blank goes back to what it was. */}
+      {key === 'title' ? (
+        <NameInput value={p.title} onChange={(title) => update({ title })} />
+      ) : (
+        <input value={p[key] ?? ''} onChange={(e) => update({ [key]: e.target.value })} />
+      )}
     </Field>
   );
   return (

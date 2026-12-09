@@ -7,7 +7,7 @@ import { confirmThen } from './Ask';
 import { undoHint } from './deleting';
 import { openContextMenu } from './ContextMenu';
 import { MenuSelect } from './MenuSelect';
-import { Dialog, Icon, IconButton, type IconName } from './ui';
+import { Dialog, Icon, IconButton, type IconName, NameInput } from './ui';
 
 const editGroups = () => useStore.getState().setUI({ dialog: 'clearGroups' });
 
@@ -131,7 +131,13 @@ export function ClearGroupsDialog({ onClose }: { onClose: () => void }) {
                 onChange={(icon) => update(g.id, { icon })}
               />
               <input type="color" value={g.color} onChange={(e) => update(g.id, { color: e.target.value })} aria-label="Color" />
-              <input className="cg-name" value={g.name} onChange={(e) => update(g.id, { name: e.target.value })} aria-label="Name" />
+              <NameInput
+                className="cg-name"
+                value={g.name}
+                onChange={(name) => update(g.id, { name })}
+                fallback="Clear Group"
+                aria-label="Name"
+              />
               <IconButton icon="trash" title="Delete this clear group" danger onClick={() => save(groups.filter((x) => x.id !== g.id))} />
             </div>
             <div className="cg-layers">

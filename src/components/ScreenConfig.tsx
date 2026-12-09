@@ -33,7 +33,7 @@ import type {
 } from '../types';
 import { confirmThen } from './Ask';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
-import { Dialog, IconButton, NumberField, Popover } from './ui';
+import { Dialog, IconButton, NumberField, Popover, NameInput } from './ui';
 
 const desktop = () => !!window.lumenDesktop;
 const IS_MAC = window.lumenDesktop ? window.lumenDesktop.platform === 'darwin' : /Mac/.test(navigator.platform);
@@ -428,10 +428,11 @@ function ScreenHeader({ screen, canRemove, onRemoved }: { screen: ScreenConfig; 
   return (
     <header className="sc-head">
       <div className="sc-head-text">
-        <input
+        <NameInput
           className="sc-name"
           value={screen.name}
-          onChange={(e) => s.updateScreen(screen.id, { name: e.target.value })}
+          onChange={(name) => s.updateScreen(screen.id, { name })}
+          fallback="Screen"
           aria-label="Screen name"
         />
         <span className="muted">

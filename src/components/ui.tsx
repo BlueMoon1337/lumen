@@ -189,6 +189,33 @@ export function Dialog({
 }
 
 /**
+ * A name typed in place (a presentation's title, a screen's, a theme's…). Left blank, it goes back
+ * to what it was before typing, as Rename… won't take a blank name: a thing needs one to be picked by.
+ */
+export function NameInput({
+  value,
+  onChange,
+  fallback = 'Untitled',
+  ...props
+}: {
+  value: string;
+  onChange: (name: string) => void;
+  /** For a name that was blank already. */
+  fallback?: string;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onFocus' | 'onBlur'>) {
+  const was = useRef(value);
+  return (
+    <input
+      {...props}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onFocus={(e) => (was.current = e.target.value)}
+      onBlur={(e) => !e.target.value.trim() && onChange(was.current.trim() || fallback)}
+    />
+  );
+}
+
+/**
  * A number field a new value can be typed into. What's typed stays as typed; it goes in as soon as
  * it's a number in range (so the arrows and a finished value apply at once), and on leaving the
  * field at the nearest allowed value. Clearing the field and leaving it puts the value back.

@@ -18,7 +18,7 @@ import { Field, HANDLES, RULER, Rulers, Switch, type Handle } from './EditView';
 import { FontSelect } from './FontSelect';
 import { StageView } from './StageView';
 import { AlignButtons } from './Toolbar';
-import { Icon, IconButton, NumberField } from './ui';
+import { Icon, IconButton, NumberField, NameInput } from './ui';
 
 const TOOLBAR_SPACE = 64;
 const PAD = 36;
@@ -321,7 +321,7 @@ function LayoutSection({ layout: l }: { layout: StageLayout }) {
     <section className="insp-section">
       <div className="insp-heading">Layout</div>
       <Field label="Name">
-        <input value={l.name} onChange={(e) => s.updateStageLayout(l.id, { name: e.target.value })} aria-label="Layout name" />
+        <NameInput value={l.name} onChange={(name) => s.updateStageLayout(l.id, { name })} fallback="Layout" aria-label="Layout name" />
       </Field>
       <Field label="Background">
         <span className="pair">
@@ -403,7 +403,7 @@ function ObjectSection({ layout, o }: { layout: StageLayout; o: StageObject }) {
         </span>
       </div>
       <Field label="Name">
-        <input value={o.name} onChange={(e) => set({ name: e.target.value })} aria-label="Object name" />
+        <NameInput value={o.name} onChange={(name) => set({ name })} fallback={kind.label} aria-label="Object name" />
       </Field>
       <div className="stage-nums">
         {boxField('x', 'X')}
