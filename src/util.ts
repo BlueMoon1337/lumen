@@ -38,6 +38,9 @@ export function nextOccurrence(hhmm: string, now = Date.now()): number {
 }
 
 /** Text for matching a search: lowercase and without accents, so "cancion" finds "Canción". */
+/** Names in the order a person would list them: "Psalm 23" before "Psalm 100", letter case aside. */
+export const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
 /** "1 slide", "3 slides". */
 export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 

@@ -8,7 +8,7 @@ import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { AUDIO_LIBRARY, mimeFromName, upcomingAudio, useStore } from '../store';
 import type { MediaItem, MediaPlaylist } from '../types';
-import { foldText, formatDuration } from '../util';
+import { byName, foldText, formatDuration } from '../util';
 import { NamePopup, openContextMenu, openPopupAtMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { deleteAudioPlaylist, deleteMedia, deleteMediaItems } from './deleting';
 import { RandomCountdown } from './RandomCountdown';
@@ -193,7 +193,7 @@ function useDuration(id: string): number {
 }
 
 /** Tracks by name, as people read them: "Song 2" before "Song 10", accents and case aside. */
-const byName = (a: MediaItem, b: MediaItem) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+const byMediaName = (a: MediaItem, b: MediaItem) => byName(a.name, b.name);
 
 const length = (seconds: number) => (seconds > 0 ? formatDuration(Math.round(seconds) * 1000) : '');
 
@@ -633,7 +633,7 @@ const useAudioTabView = create<AudioTabView>()(
  */
 export function AudioTab() {
   // In alphabetical order.
-  const audio = useStore(useShallow((s) => s.media.filter((m) => m.kind === 'audio').sort(byName)));
+  const audio = useStore(useShallow((s) => s.media.filter((m) => m.kind === 'audio').sort(byMediaName)));
   const playlists = useStore((s) => s.audioPlaylists);
   const crossfade = useStore(useShallow((s) => songCrossfade(s.settings)));
   const s = st();
@@ -811,7 +811,7 @@ export function AudioLibraryDialog({ onClose }: { onClose: () => void }) {
   const shown = useMemo(() => {
     const q = foldText(query.trim());
     const found = q ? audio.filter((m) => foldText(m.name).includes(q)) : audio;
-    if (sort === 'name') return [...found].sort(byName);
+    if (sort === 'name') return [...found].sort(byMediaName);
     if (sort === 'length') return [...found].sort((a, b) => (lengths[a.id] ?? 0) - (lengths[b.id] ?? 0));
     return found;
   }, [audio, query, sort, lengths]);

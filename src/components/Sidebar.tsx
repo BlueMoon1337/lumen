@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { foldText } from '../util';
+import { byName, foldText } from '../util';
 import { importFiles } from '../commands';
 import { libraryIcon } from '../libraryIcons';
 import { useStore } from '../store';
@@ -358,7 +358,7 @@ function LibraryItems() {
     return Object.values(presentations)
       .filter((p) => p.category === category && !p.hidden)
       .filter((p) => !q || foldText(p.title).includes(q))
-      .sort((a, b) => a.title.localeCompare(b.title));
+      .sort((a, b) => byName(a.title, b.title));
   }, [presentations, category, filter]);
   const order = useMemo(() => list.map((p) => p.id), [list]);
   // The highlight is only ever of rows that are shown, so Delete never takes a hidden one.

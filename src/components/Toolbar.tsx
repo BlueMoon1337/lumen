@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { foldText } from '../util';
+import { byName, foldText } from '../util';
 import { runHistoryCommand, useHistory } from '../history';
 import { editorHistoryState } from '../richText';
 import { reopenOutputs, setScreensEnabled, useDisplays } from '../outputs';
@@ -258,7 +258,7 @@ function SearchPopover({ onDone }: { onDone: () => void }) {
         if (line) out.push({ id: p.id, title: p.title, line });
       }
     }
-    return out.sort((a, b) => Number(!!a.line) - Number(!!b.line) || a.title.localeCompare(b.title)).slice(0, 40);
+    return out.sort((a, b) => Number(!!a.line) - Number(!!b.line) || byName(a.title, b.title)).slice(0, 40);
   }, [presentations, query]);
 
   const open = (id: string) => {
