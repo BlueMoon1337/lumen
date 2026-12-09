@@ -10,6 +10,7 @@ import { cssFamilyFor, faceName, FONT_ACCEPT, isFontInstalled } from '../fonts';
 import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
 import { useDisplays } from '../outputs';
 import { exportLibrary, isLibraryData, useStore } from '../store';
+import { count } from '../util';
 import type { ColorLabel } from '../types';
 import { ColorButton } from './ColorPicker';
 import { IconPicker } from './IconChooser';
@@ -540,8 +541,8 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
       <section className="settings-section">
         <h4>Groups & Labels</h4>
         <p className="muted small-print">
-          {groupPresets(settings).length} groups and {labelPresets(settings).length} slide labels to choose from when you right-click a
-          slide.
+          {count(groupPresets(settings).length, 'group')} and {count(labelPresets(settings).length, 'slide label')} to choose from when you
+          right-click a slide.
         </p>
         <div className="button-row">
           <button className="btn" onClick={() => s.setUI({ dialog: 'labels' })}>

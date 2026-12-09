@@ -5,6 +5,7 @@ import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
 import { layerOf, useStore } from '../store';
+import { count } from '../util';
 import { inkFor, resolveTheme, slideTheme } from '../theme';
 import type { ColorLabel, Playlist, Presentation, SequenceEntry, Slide, Theme } from '../types';
 import { isSlideshow, slideWords } from '../slideshows';
@@ -335,7 +336,7 @@ function PresentationBar({ presentation: p, playlistItemId }: { presentation: Pr
       {p.autoAdvance && (
         <span
           className="pres-chip"
-          title={`Moves to the next slide every ${p.autoAdvance.seconds} seconds${p.autoAdvance.loop ? ', and starts again after the last' : ''}`}
+          title={`Moves to the next slide every ${count(p.autoAdvance.seconds, 'second')}${p.autoAdvance.loop ? ', and starts again after the last' : ''}`}
         >
           <Icon name={p.autoAdvance.loop ? 'repeat' : 'clock'} size={13} /> {p.autoAdvance.seconds}s
         </span>

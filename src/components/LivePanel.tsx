@@ -5,7 +5,7 @@ import { COUNTDOWN_MESSAGE, BUILT_IN_MESSAGES, countdownFade } from '../countdow
 import { useLiveFrame } from '../liveFrame';
 import { nextAudio, useStore, type LiveTab } from '../store';
 import { ALL_LAYERS, isLayerLive, LAYERS } from '../layers';
-import { formatDuration, parseDuration } from '../util';
+import { count, formatDuration, parseDuration } from '../util';
 import { AudioTab } from './AudioTab';
 import { RandomCountdown } from './RandomCountdown';
 import { FADE_OUT_SECONDS, fadeOutMusic, seekAudio, useAudioFade, useAudioStatus } from './AudioPlayer';
@@ -394,7 +394,7 @@ function TimersTab() {
         </div>
         <label className="check-row timer-fade">
           <input type="checkbox" checked={fade.timer} onChange={(e) => s.updateSettings({ countdownFadeTimer: e.target.checked })} />
-          Fade music out over its last {fade.seconds} seconds
+          Fade music out over its last {count(fade.seconds, 'second')}
         </label>
         <p className="muted small-print">
           This countdown is for the stage display only: the audience screen doesn't show it. To put it in front of the audience too, show

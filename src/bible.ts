@@ -1,5 +1,6 @@
 import { idbRequest } from './idb';
 import { VERSE_COUNTS } from './versification';
+import { count } from './util';
 
 /** Books in canonical order with English names and common abbreviations. */
 const ENGLISH =
@@ -151,7 +152,7 @@ export function parseReference(input: string, books: BibleBookMeta[]): PassageRa
   if (!book) return { error: `No book matches “${bookPart.trim()}”.` };
   const chapter = Number(c);
   const last = (ch: number) => book.verses[ch - 1] ?? 0;
-  if (!last(chapter)) return { error: `${bookLabel(book)} has ${book.verses.length} chapters.` };
+  if (!last(chapter)) return { error: `${bookLabel(book)} has ${count(book.verses.length, 'chapter')}.` };
 
   let verse = 1;
   let endChapter = chapter;
@@ -169,8 +170,8 @@ export function parseReference(input: string, books: BibleBookMeta[]): PassageRa
     endVerse = y ? Number(y) : last(endChapter);
     wholeChapters = !y;
   }
-  if (!last(endChapter)) return { error: `${bookLabel(book)} has ${book.verses.length} chapters.` };
-  if (verse < 1 || verse > last(chapter)) return { error: `${bookLabel(book)} ${chapter} has ${last(chapter)} verses.` };
+  if (!last(endChapter)) return { error: `${bookLabel(book)} has ${count(book.verses.length, 'chapter')}.` };
+  if (verse < 1 || verse > last(chapter)) return { error: `${bookLabel(book)} ${chapter} has ${count(last(chapter), 'verse')}.` };
   endVerse = Math.min(endVerse, last(endChapter));
   if (endChapter < chapter || (endChapter === chapter && endVerse < verse))
     return { error: 'The end of the range comes before the start.' };

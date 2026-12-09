@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getSequence, presentationToText } from '../lyrics';
 import { useStore } from '../store';
+import { count } from '../util';
 import type { Presentation } from '../types';
 import { EditOutline, Inspector, NoPresentation } from './EditView';
 
@@ -71,7 +72,7 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
         <span className="pres-title">{p.title}</span>
         <span className="pres-bar-spacer" />
         <span className="muted">
-          {p.groups.length} groups · {slideCount} slides
+          {count(p.groups.length, 'group')} · {count(slideCount, 'slide')}
         </span>
       </div>
       <textarea

@@ -38,6 +38,9 @@ export function nextOccurrence(hhmm: string, now = Date.now()): number {
 }
 
 /** Text for matching a search: lowercase and without accents, so "cancion" finds "Canción". */
+/** "1 slide", "3 slides". */
+export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 export const foldText = (text: string) =>
   text
     .normalize('NFD')

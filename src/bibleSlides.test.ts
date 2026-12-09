@@ -121,6 +121,11 @@ describe('standard versification', () => {
     expect(range).toMatchObject({ chapter: 25, verse: 30, endVerse: 34 });
     expect(parseReference('Psalm 119', STANDARD_BOOKS)).toMatchObject({ endVerse: 176 });
   });
+
+  it('says how many chapters a book has, one or several', () => {
+    expect(parseReference('Jude 2', STANDARD_BOOKS)).toEqual({ error: 'Jude has 1 chapter.' });
+    expect(parseReference('Ruth 9', STANDARD_BOOKS)).toEqual({ error: 'Ruth has 4 chapters.' });
+  });
 });
 
 describe('Bible mode in the store', () => {
