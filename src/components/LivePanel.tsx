@@ -367,7 +367,8 @@ function TimersTab() {
                 onChange={(e) => setDraft(e.target.value)}
                 onBlur={() => {
                   const ms = parseDuration(draft);
-                  if (ms != null) s.setTimer({ durationMs: ms });
+                  // Only a new length starts the countdown over: looking in the field leaves a paused one where it was.
+                  if (ms != null && ms !== timer.durationMs) s.setTimer({ durationMs: ms });
                   setDraft(formatDuration(ms ?? timer.durationMs));
                 }}
                 onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
@@ -380,7 +381,8 @@ function TimersTab() {
                 type="time"
                 value={timer.targetTime}
                 disabled={timer.running}
-                onChange={(e) => s.setTimer({ targetTime: e.target.value })}
+                // Cleared, it keeps the time it had: a countdown needs a time to count to (blank was read as midnight).
+                onChange={(e) => e.target.value && s.setTimer({ targetTime: e.target.value })}
                 aria-label="Count down to"
               />
             )}
