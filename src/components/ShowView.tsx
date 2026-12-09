@@ -259,6 +259,9 @@ export function ShowView() {
       : undefined,
   );
   const s = useStore.getState();
+  // What the footer's + and transition are for: in a continuous playlist, the selected presentation
+  // only if it's one of the playlist's (one picked in the library before isn't on show here).
+  const target = !playlist || (p && playlist.items.some((it) => it.type === 'presentation' && it.presentationId === p.id)) ? p : undefined;
 
   return (
     <div className="show-view">
@@ -289,14 +292,14 @@ export function ShowView() {
         <IconButton
           icon="plus"
           title="Add slide"
-          disabled={!p}
+          disabled={!target}
           onClick={() => {
-            if (!p) return;
-            const last = p.groups.at(-1)?.slides.at(-1);
-            addSlideAndEdit(p.id, last?.id ?? null);
+            if (!target) return;
+            const last = target.groups.at(-1)?.slides.at(-1);
+            addSlideAndEdit(target.id, last?.id ?? null);
           }}
         />
-        {p && <TransitionButton target={{ presentationId: p.id, scope: 'presentation' }} className="footer-transition" />}
+        {target && <TransitionButton target={{ presentationId: target.id, scope: 'presentation' }} className="footer-transition" />}
         <span className="pane-footer-spacer" />
         <IconButton icon="grid" title="Grid View" active={view === 'grid'} onClick={() => s.updateSettings({ slideView: 'grid' })} />
         <IconButton icon="text" title="Easy View" active={view === 'easy'} onClick={() => s.updateSettings({ slideView: 'easy' })} />
