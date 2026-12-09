@@ -189,8 +189,9 @@ export function Dialog({
 }
 
 /**
- * A name typed in place (a presentation's title, a screen's, a theme's…). Left blank, it goes back
- * to what it was before typing, as Rename… won't take a blank name: a thing needs one to be picked by.
+ * A name typed in place (a presentation's title, a screen's, a theme's…). Emptied, only the field is
+ * empty: the name stays what it was (in the library, and for Undo) until something is typed, and
+ * comes back in the field when it's left, as Rename… won't take a blank name either.
  */
 export function NameInput({
   value,
@@ -200,17 +201,23 @@ export function NameInput({
 }: {
   value: string;
   onChange: (name: string) => void;
-  /** For a name that was blank already. */
+  /** For a name that was blank already, once the field is left. */
   fallback?: string;
-} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onFocus' | 'onBlur'>) {
-  const was = useRef(value);
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur'>) {
+  const [blank, setBlank] = useState<string | null>(null);
   return (
     <input
       {...props}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      onFocus={(e) => (was.current = e.target.value)}
-      onBlur={(e) => !e.target.value.trim() && onChange(was.current.trim() || fallback)}
+      value={blank ?? value}
+      onChange={(e) => {
+        const name = e.target.value;
+        setBlank(name.trim() ? null : name);
+        if (name.trim()) onChange(name);
+      }}
+      onBlur={() => {
+        setBlank(null);
+        if (!value.trim()) onChange(fallback);
+      }}
     />
   );
 }
