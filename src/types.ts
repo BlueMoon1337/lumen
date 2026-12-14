@@ -399,6 +399,8 @@ export interface Settings {
   /** Countdown Fade follows countdown videos (on when unset) and the Timers tab's countdown (on when unset). */
   countdownFadeVideos?: boolean;
   countdownFadeTimer?: boolean;
+  /** The Timers tab's countdown as last set (by length, or to a time of day), for the next launch. */
+  countdown?: Pick<TimerState, 'mode' | 'durationMs' | 'targetTime'>;
   /** Settings ▸ Split Verse Colors: the colors, in turn, of the labels of verses split over several slides; SPLIT_COLORS when unset. */
   splitVerseColors?: string[];
   /** Crossfade Songs (Settings ▸ Audio, or the Audio tab's crossfade button): a track fades into the next. */

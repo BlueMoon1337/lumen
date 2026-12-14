@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { shownTimer, shownVideoClock, timerRemaining } from './clock';
 import { buildFrame } from './frame';
-import { useStore, type LibraryData } from './store';
+import { mergeSaved, useStore, type LibraryData } from './store';
 import { foldText, formatDuration, parseDuration } from './util';
 
 const titled = (title: string) => Object.values(useStore.getState().presentations).find((p) => p.title === title)!;
@@ -185,6 +185,23 @@ describe('live control', () => {
 });
 
 describe('timer', () => {
+  it('is as it was set at the next launch, ready to start', () => {
+    const s = useStore.getState();
+    s.setTimer({ mode: 'duration', durationMs: 10 * 60_000 });
+    s.setTimer({ mode: 'toTime', targetTime: '10:30' });
+    s.startTimer();
+    const saved = JSON.parse(JSON.stringify({ settings: useStore.getState().settings }));
+    s.resetTimer();
+    s.setTimer({ mode: 'duration', durationMs: 5 * 60_000, targetTime: '10:00' });
+    expect(mergeSaved(saved, useStore.getState()).timer).toMatchObject({
+      mode: 'toTime',
+      durationMs: 10 * 60_000,
+      targetTime: '10:30',
+      running: false,
+      remainingMs: 10 * 60_000,
+    });
+  });
+
   it('counts down and pauses', () => {
     const s = useStore.getState();
     s.setTimer({ mode: 'duration', durationMs: 60_000 });

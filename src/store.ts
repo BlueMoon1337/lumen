@@ -872,6 +872,23 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
 }
 
 /**
+ * The library as saved, over the app as it starts. Saved settings from older versions may lack
+ * newer keys, so they go over the defaults; the countdown comes back as it was last set.
+ */
+export function mergeSaved(persisted: unknown, current: AppState): AppState {
+  const saved = (persisted ?? {}) as Partial<LibraryData>;
+  const countdown = saved.settings?.countdown;
+  return {
+    ...current,
+    ...saved,
+    settings: { ...current.settings, ...saved.settings },
+    screens: saved.screens ? normalizeScreens(saved.screens) : current.screens,
+    // Ready to start, not running: a countdown left running is started again by hand.
+    timer: countdown ? { ...current.timer, ...countdown, remainingMs: countdown.durationMs } : current.timer,
+  };
+}
+
+/**
  * Where the library is kept: the web view's local storage. It's written only when part of the
  * library changed, not for every slide shown or selected (the whole library is written each time).
  * A library too big for it (about 1,500 songs) isn't saved, but Lumen goes on working and says so,
@@ -1991,7 +2008,9 @@ export const useStore = create<AppState>()(
           set((s) => {
             const timer = { ...s.timer, ...patch, endedAt: null };
             if (!timer.running) timer.remainingMs = timer.durationMs;
-            return { timer };
+            // Kept with the settings, so the countdown is as it was set at the next launch.
+            const countdown = { mode: timer.mode, durationMs: timer.durationMs, targetTime: timer.targetTime };
+            return { timer, settings: { ...s.settings, countdown } };
           }),
         startTimer: () => {
           set((s) => {
@@ -2103,16 +2122,7 @@ export const useStore = create<AppState>()(
           saved.settings = { ...saved.settings, groupPresets: upgradeGroupPresets(saved.settings.groupPresets) };
         return saved as LibraryData;
       },
-      // Saved settings from older versions may lack newer keys.
-      merge: (persisted, current) => {
-        const saved = (persisted ?? {}) as Partial<LibraryData>;
-        return {
-          ...current,
-          ...saved,
-          settings: { ...current.settings, ...saved.settings },
-          screens: saved.screens ? normalizeScreens(saved.screens) : current.screens,
-        };
-      },
+      merge: (persisted, current) => mergeSaved(persisted, current),
       partialize: (s): LibraryData => ({
         presentations: s.presentations,
         themes: s.themes,
