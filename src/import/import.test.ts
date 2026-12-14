@@ -554,7 +554,7 @@ describe('a SongSelect lyrics file', () => {
     ].join('\r\n');
     await importFiles([new File([lyrics], 'example-hymn-of-light-lyrics.txt')], 'song');
     const p = Object.values(useStore.getState().presentations).find((x) => x.ccli === '7000001')!;
-    expect(p).toMatchObject({ title: 'Example Hymn Of Light', author: 'Ann Example', copyright: '2021 Example Music' });
+    expect(p).toMatchObject({ title: 'Example Hymn Of Light', author: 'Ann Example', copyright: '© 2021 Example Music' });
     expect(p.groups.map((g) => [g.name, g.slides.map((sl) => sl.text)])).toEqual([
       ['Verse 1', ['Light of morning']],
       ['Coro', ['Gloria, gloria']],

@@ -323,7 +323,7 @@ describe('text from the clipboard', () => {
     expect(read.details).toEqual({
       ccli: '1234567',
       author: 'Ann Example, Ben Sample',
-      copyright: '2020 Example Music (Admin. by Example Publishing)',
+      copyright: '© 2020 Example Music (Admin. by Example Publishing)',
     });
     const parsed = parseLyrics(read.text);
     expect(parsed.groups.map((g) => g.name)).toEqual(['Verse 1', 'Chorus']);

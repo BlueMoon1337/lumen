@@ -96,7 +96,8 @@ export function songSelectFooter(text: string): { text: string; details: SongDet
   for (const raw of lines.slice(at + 1)) {
     const line = raw.trim();
     if (!line || /^CCLI\s+Licen[cs]e/i.test(line) || /^For use solely/i.test(line)) continue;
-    if (/^(©|\(c\)|copyright\b)/i.test(line)) details.copyright ??= line.replace(/^(©|\(c\)|copyright)\s*/i, '');
+    // Kept as written, "©" and all: the copyright line on the slides shows it as it is.
+    if (/^(©|\(c\)|copyright\b)/i.test(line)) details.copyright ??= line;
     else if (!details.copyright) details.author ??= line.split(/\s*\|\s*/).join(', ');
   }
   return { text: lines.slice(0, at).join('\n').trimEnd(), details };
