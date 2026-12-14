@@ -19,6 +19,10 @@ serde_json = "1"
 # Save panels for File ▸ Export, and the clipboard for Import ▸ Text from Clipboard.
 tauri-plugin-dialog = "2.8.3"
 tauri-plugin-clipboard-manager = "2.5.0"
+# Edit ▸ Paste of pictures and files from other apps (src/files.rs): the clipboard plugin's own
+# clipboard library, for the files copied in Finder or Explorer, and PNG for the pictures. Both already in the build.
+arboard = "3.6"
+png = "0.18"
 tauri-plugin-updater = "2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }

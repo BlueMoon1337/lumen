@@ -127,6 +127,8 @@ pub fn run() {
             finder::remove_lumen_file,
             finder::reveal_lumen_folder,
             files::read_clipboard_text,
+            files::clipboard_files,
+            files::clipboard_image,
             files::write_clipboard_text,
             icon::set_app_icon,
             capture::capture_open,

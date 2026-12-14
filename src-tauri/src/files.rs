@@ -241,6 +241,53 @@ pub fn read_clipboard_text(app: AppHandle) -> Option<String> {
     app.clipboard().read_text().ok()
 }
 
+/// Files copied in Finder or Explorer, for Edit ▸ Paste to add as media. Each can then be read
+/// with `read_opened_file`, as if it had been chosen in an Open panel.
+#[tauri::command]
+pub async fn clipboard_files(opened: tauri::State<'_, OpenedFiles>) -> Result<Vec<OpenedFile>, String> {
+    let paths = arboard::Clipboard::new().and_then(|mut c| c.get().file_list()).unwrap_or_default();
+    let mut allowed = opened.0.lock().map_err(|e| e.to_string())?;
+    Ok(paths
+        .into_iter()
+        .filter(|path| path.is_file())
+        .map(|path| {
+            let file = OpenedFile {
+                name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                path: path.display().to_string(),
+                size: std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
+            };
+            allowed.insert(path);
+            file
+        })
+        .collect())
+}
+
+/// A picture copied in another app (a web browser, Preview, Photos, a screenshot), as a PNG, for
+/// Edit ▸ Paste to add as media. Empty when there's none.
+#[tauri::command]
+pub async fn clipboard_image(app: AppHandle) -> Result<Response, String> {
+    let Ok(image) = app.clipboard().read_image() else {
+        return Ok(Response::new(Vec::new()));
+    };
+    png_of(image.rgba(), image.width(), image.height()).map(Response::new)
+}
+
+/// RGBA pixels as a PNG file.
+pub(crate) fn png_of(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, String> {
+    if width == 0 || height == 0 || rgba.len() != width as usize * height as usize * 4 {
+        return Err("The picture on the clipboard couldn’t be read.".into());
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+    writer.write_image_data(rgba).map_err(|e| e.to_string())?;
+    writer.finish().map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
 /// Puts text on the clipboard: Edit ▸ Cut and Copy in a text field.
 #[tauri::command]
 pub fn write_clipboard_text(app: AppHandle, text: String) -> Result<(), String> {
@@ -249,7 +296,21 @@ pub fn write_clipboard_text(app: AppHandle, text: String) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
-    use super::decode;
+    use super::{decode, png_of};
+
+    #[test]
+    fn makes_a_png_of_a_pasted_picture() {
+        let rgba = [255, 0, 0, 255, 0, 0, 255, 128];
+        let png = png_of(&rgba, 2, 1).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        assert_eq!((info.width, info.height), (2, 1));
+        assert_eq!(&pixels[..info.buffer_size()], &rgba);
+        // Pixels that don't make up the picture are refused, not encoded.
+        assert!(png_of(&rgba, 3, 1).is_err());
+        assert!(png_of(&[], 0, 0).is_err());
+    }
 
     #[test]
     fn decodes_uri_components() {

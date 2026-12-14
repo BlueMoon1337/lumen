@@ -82,6 +82,10 @@ export interface DesktopBridge {
   /** Opens a folder of Documents ▸ Lumen in Finder ("Libraries" for them all). */
   revealLumenFolder(folder: LumenFolder | 'Libraries'): Promise<void>;
   readClipboardText(): Promise<string | null>;
+  /** Image, video and audio files copied in Finder or Explorer (Edit ▸ Paste). */
+  clipboardFiles?(): Promise<File[]>;
+  /** A picture copied in another app, as a PNG; null when there's none. */
+  clipboardImage?(): Promise<ArrayBuffer | null>;
   writeClipboardText(text: string): Promise<void>;
   /** Turns Edit's items on and off (by command id) and sets Check Spelling While Typing. */
   setEditState(state: { enabled: string[]; spellCheck: boolean }): void;

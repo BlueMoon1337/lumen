@@ -70,6 +70,20 @@ export function installDesktopBridge() {
     removeLumenFile: (folder, name) => invoke('remove_lumen_file', { folder, name }),
     revealLumenFolder: (folder) => invoke('reveal_lumen_folder', { folder }),
     readClipboardText: () => invoke<string | null>('read_clipboard_text'),
+    clipboardFiles: async () => {
+      const copied = await invoke<{ name: string; path: string }[]>('clipboard_files');
+      // Only media is read: a large file of another kind (a zip, say) isn't.
+      const media = copied.filter((f) => /^(image|video|audio)\//.test(mimeFromName(f.name)));
+      return Promise.all(
+        media.map(
+          async (f) => new File([await invoke<ArrayBuffer>('read_opened_file', { path: f.path })], f.name, { type: mimeFromName(f.name) }),
+        ),
+      );
+    },
+    clipboardImage: async () => {
+      const png = await invoke<ArrayBuffer>('clipboard_image');
+      return png.byteLength ? png : null;
+    },
     writeClipboardText: (text) => invoke('write_clipboard_text', { text }),
     setEditState: (state) => void invoke('set_edit_state', { state }),
     setPresentationState: (state) => void invoke('set_presentation_state', { state }),

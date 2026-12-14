@@ -9,11 +9,13 @@
  * the desktop menu shows which commands can run.
  */
 import { useEffect } from 'react';
+import { canPasteMedia, clipboardMedia } from '../clipboardMedia';
 import { undoBatch } from '../history';
 import { notify } from '../notices';
 import { recordStep } from '../richText';
 import { useLibrarySelection, useMediaSelection, usePlaylistSelection } from '../selection';
 import { useStore, type AppState } from '../store';
+import { isSlideshow, slideWords } from '../slideshows';
 import { TAB_NAMES, type Presentation, type SpecialTab } from '../types';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
@@ -376,12 +378,15 @@ export function enabledCommands(ctx: EditContext): Set<EditCommand> {
       const any = ctx.ids.length > 0;
       if (any) on.add('cut').add('copy').add('copy-style').add('duplicate').add('delete').add('deselect-all');
       if (s.slideClipboard?.length) on.add('paste').add('paste-plain');
+      // A picture copied in another app goes on the selected slides (or, none selected, in the media bin).
+      else if (canPasteMedia() && !isSlideshow(ctx.presentation)) on.add('paste');
       if (any && s.styleClipboard) on.add('paste-style');
       if (ctx.presentation.groups.some((g) => g.slides.length)) on.add('select-all');
       break;
     }
     case 'media':
       if (ctx.ids.length) on.add('delete').add('deselect-all');
+      if (canPasteMedia()) on.add('paste');
       if (ctx.shown.length) on.add('select-all');
       break;
     case 'canvas':
@@ -399,17 +404,21 @@ function runOnSlides(cmd: EditCommand, p: Presentation, ids: string[]) {
   const last = ids[ids.length - 1] ?? null;
   switch (cmd) {
     case 'cut':
+      copyWords(p, ids);
       return cutSlides(p.id, ids);
     case 'copy':
+      copyWords(p, ids);
       return s.copySlides(p.id, ids);
     case 'copy-style':
       return ids[0] && s.copyTextStyle(p.id, ids[0]);
     case 'paste':
-    case 'paste-plain': {
-      const first = s.pasteSlides(p.id, last, { matchStyle: cmd === 'paste-plain' });
-      if (first && editing) s.setUI({ editSlideId: first, editTextSelected: false });
-      return;
-    }
+    case 'paste-plain':
+      return void (async () => {
+        // A picture copied in another app since: it goes on the slides.
+        if (cmd === 'paste' && !isSlideshow(p) && (await pasteMedia({ presentationId: p.id, slideIds: ids }))) return;
+        const first = st().pasteSlides(p.id, last, { matchStyle: cmd === 'paste-plain' });
+        if (first && editing) st().setUI({ editSlideId: first, editTextSelected: false });
+      })();
     case 'paste-style':
       return s.pasteTextStyle(p.id, { slideIds: ids });
     case 'duplicate': {
@@ -435,6 +444,51 @@ function runOnSlides(cmd: EditCommand, p: Presentation, ids: string[]) {
       // In Edit mode the slide on the canvas stays; its text box is let go.
       return s.setUI({ selectedSlideIds: [], editTextSelected: false });
   }
+}
+
+/**
+ * Slides copied or cut: their words go on the clipboard too, for pasting elsewhere. And a picture
+ * copied in another app before is off it, so Paste pastes these slides, not that.
+ */
+function copyWords(p: Presentation, ids: string[]) {
+  if (!canPasteMedia()) return;
+  const words = p.groups
+    .flatMap((g) => g.slides)
+    .filter((sl) => ids.includes(sl.id))
+    .map((sl) => slideWords(sl).trim())
+    .filter(Boolean)
+    .join('\n\n');
+  void writeClipboard(words || p.title);
+}
+
+const VISUAL = /^(image|video)\//;
+
+/**
+ * Pictures (or image and video files) copied in another app: onto the slides as their media, or
+ * into the media bin (its open playlist or tab). False when the clipboard has none.
+ */
+async function pasteMedia(onto: { presentationId: string; slideIds: string[] } | null): Promise<boolean> {
+  const copied = await clipboardMedia();
+  const files = onto ? copied.filter((f) => VISUAL.test(f.type)) : copied;
+  if (!files.length) return false;
+  // Loaded here: the media bin's module uses these commands' menus.
+  const { importMediaFiles } = await import('./MediaBin');
+  if (!onto) {
+    const s = st();
+    const added = await importMediaFiles(files, s.mediaFilter === 'playlist' ? s.mediaPlaylistId : null);
+    if (added.length) useMediaSelection.setState({ ids: added.map((m) => m.id), anchor: added[0].id });
+    return true;
+  }
+  // For the slides, not the media bin's open tab (Countdowns, Logo…), as a file dropped on a slide.
+  const added = await importMediaFiles(files, null, { background: false, countdown: false, outro: false, logo: false });
+  const first = added.find((m) => m.kind !== 'audio');
+  if (!first) return true;
+  if (!onto.slideIds.length) {
+    notify(`“${first.name}” is in the media bin. Select slides to paste it onto them.`, 'info', 4000);
+    return true;
+  }
+  undoBatch('Slide Media', () => onto.slideIds.forEach((id) => st().updateSlide(onto.presentationId, id, { media: first.id })));
+  return true;
 }
 
 /** Runs a command where `ctx` says. Use `runEditCommand` for the focus as it is now. */
@@ -470,6 +524,7 @@ export function runIn(cmd: EditCommand, ctx: EditContext) {
     case 'slides':
       return runOnSlides(cmd, ctx.presentation, ctx.ids);
     case 'media': {
+      if (cmd === 'paste') return void pasteMedia(null);
       if (cmd === 'select-all') return useMediaSelection.setState({ ids: ctx.shown, anchor: ctx.shown[0] ?? null });
       if (cmd === 'deselect-all') return useMediaSelection.setState({ ids: [], anchor: null });
       // As the items' trash buttons do: out of a Backgrounds, Countdowns, Outro or Logo tab, or out of the bin.

@@ -2213,11 +2213,13 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 name = "lumen"
 version = "1.0.33"
 dependencies = [
+ "arboard",
  "base64 0.22.1",
  "minisign-verify",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "png",
  "reqwest",
  "ring",
  "rustls",
