@@ -4,6 +4,7 @@ import { loadMedia, useMedia } from '../media';
 import { useThumbnail } from '../thumbnails';
 import { convertHeicPhotos } from '../heic';
 import { dismiss, notify } from '../notices';
+import { undoBatch } from '../history';
 import { mimeFromName, useStore } from '../store';
 import { fitsTab, type MediaItem, type MediaPlaylist } from '../types';
 import { foldText, formatDuration } from '../util';
@@ -129,6 +130,16 @@ const importInto = (playlistId?: string | null, tab?: SpecialTab) =>
   );
 
 const hasDrag = (e: DragEvent, type: string) => e.dataTransfer.types.includes(type);
+
+/** Media dropped at a place in a playlist: ones from elsewhere join it there. One Undo step either way. */
+function dropInMediaPlaylist(playlist: MediaPlaylist, ids: string[], before: string | null) {
+  const s = useStore.getState();
+  const adding = ids.some((id) => !playlist.items.includes(id));
+  undoBatch(adding ? 'Add to Media Playlist' : 'Move in Media Playlist', () => {
+    s.addToMediaPlaylist(playlist.id, ids);
+    s.moveInMediaPlaylist(playlist.id, ids, before);
+  });
+}
 
 function newMediaPlaylist(anchor: Element) {
   openPopupBelow(
@@ -540,9 +551,7 @@ function MediaTile({
         if (ids.includes(item.id)) return;
         const pl = playlistId ? s.mediaPlaylists.find((x) => x.id === playlistId) : undefined;
         if (!pl) return s.moveMedia(ids, before);
-        // Into a playlist from elsewhere, they join the playlist there.
-        s.addToMediaPlaylist(pl.id, ids);
-        s.moveInMediaPlaylist(pl.id, ids, before);
+        dropInMediaPlaylist(pl, ids, before);
       }}
       onClick={(e) => {
         const sel = useMediaSelection.getState();
@@ -764,8 +773,7 @@ function MediaGrid() {
             const before = order.slice(from).find((id) => !ids.includes(id)) ?? null;
             const s = useStore.getState();
             if (!playlist) return s.moveMedia(ids, before);
-            s.addToMediaPlaylist(playlist.id, ids);
-            s.moveInMediaPlaylist(playlist.id, ids, before);
+            dropInMediaPlaylist(playlist, ids, before);
           }}
         >
           {marquee.marquee}

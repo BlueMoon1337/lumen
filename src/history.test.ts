@@ -185,4 +185,24 @@ describe('undo and redo', () => {
     undo();
     expect(s().settings.transition.kind).toBe('dissolve');
   });
+
+  it('takes no step for media dropped where it already is, or added to a playlist it is in', () => {
+    const image = (id: string) => ({ id, name: id, kind: 'image' as const, mime: 'image/png' });
+    useStore.setState({ media: ['a', 'b', 'c'].map(image) });
+    const pl = s().createMediaPlaylist('Walk-in');
+    s().addToMediaPlaylist(pl, ['a', 'b', 'c']);
+    clearHistory();
+    const items = () => s().mediaPlaylists.find((x) => x.id === pl)!.items;
+    s().addToMediaPlaylist(pl, ['c']);
+    s().moveInMediaPlaylist(pl, ['b'], 'c');
+    s().moveMedia(['a'], 'b');
+    expect(useHistory.getState().undo).toBeNull();
+    // Moved within the playlist (as a drop does it): one step, and undoing it is the whole drop.
+    s().addToMediaPlaylist(pl, ['c']);
+    s().moveInMediaPlaylist(pl, ['c'], 'a');
+    expect(items()).toEqual(['c', 'a', 'b']);
+    undo();
+    expect(items()).toEqual(['a', 'b', 'c']);
+    expect(useHistory.getState().undo).toBeNull();
+  });
 });

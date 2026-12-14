@@ -640,7 +640,9 @@ export function moveBefore<T>(list: T[], key: (x: T) => string, ids: string[], b
   }
   const rest = list.filter((x) => !ids.includes(key(x)));
   const at = beforeId === null ? -1 : rest.findIndex((x) => key(x) === beforeId);
-  return at < 0 ? [...rest, ...moving] : [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+  const moved = at < 0 ? [...rest, ...moving] : [...rest.slice(0, at), ...moving, ...rest.slice(at)];
+  // Dropped where they already were: the same list, so it isn't a change (or an Undo step).
+  return moved.every((x, i) => x === list[i]) ? list : moved;
 }
 
 /**
@@ -1549,18 +1551,21 @@ export const useStore = create<AppState>()(
             ...(s.mediaPlaylistId === id ? { mediaPlaylistId: null, mediaFilter: 'all' as const } : {}),
           })),
         addToMediaPlaylist: (playlistId, mediaIds) =>
-          set((s) => ({
-            mediaPlaylists: s.mediaPlaylists.map((pl) =>
-              pl.id === playlistId ? { ...pl, items: [...pl.items, ...mediaIds.filter((id) => !pl.items.includes(id))] } : pl,
-            ),
-          })),
+          set((s) => {
+            const pl = s.mediaPlaylists.find((x) => x.id === playlistId);
+            const adding = [...new Set(mediaIds)].filter((id) => !pl?.items.includes(id));
+            // All in it already: nothing changes (and no Undo step that does nothing).
+            if (!pl || !adding.length) return {};
+            return { mediaPlaylists: s.mediaPlaylists.map((x) => (x === pl ? { ...pl, items: [...pl.items, ...adding] } : x)) };
+          }),
         moveMedia: (ids, beforeId) => set((s) => ({ media: moveBefore(s.media, (m) => m.id, ids, beforeId) })),
         moveInMediaPlaylist: (playlistId, ids, beforeId) =>
-          set((s) => ({
-            mediaPlaylists: s.mediaPlaylists.map((pl) =>
-              pl.id === playlistId ? { ...pl, items: moveBefore(pl.items, (x) => x, ids, beforeId) } : pl,
-            ),
-          })),
+          set((s) => {
+            const pl = s.mediaPlaylists.find((x) => x.id === playlistId);
+            if (!pl) return {};
+            const items = moveBefore(pl.items, (x) => x, ids, beforeId);
+            return items === pl.items ? {} : { mediaPlaylists: s.mediaPlaylists.map((x) => (x === pl ? { ...pl, items } : x)) };
+          }),
         removeFromMediaPlaylist: (playlistId, mediaId) =>
           set((s) => ({
             mediaPlaylists: s.mediaPlaylists.map((pl) =>
