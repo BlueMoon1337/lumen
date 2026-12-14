@@ -5,7 +5,7 @@
  * browser's storage, and drawn at once after that.
  */
 import { useEffect, useState } from 'react';
-import { loadMedia, mediaChangeListeners } from './media';
+import { fileStampOf, loadMedia, mediaChangeListeners } from './media';
 
 export interface Thumbnail {
   url: string;
@@ -16,6 +16,8 @@ export interface Thumbnail {
 interface Saved {
   blob: Blob;
   duration?: number;
+  /** The file it was made from, as it was then (see fileStampOf). */
+  stamp?: string;
 }
 
 const WIDTH = 384;
@@ -129,12 +131,28 @@ function thumbnail(id: string): Promise<Thumbnail | null> {
   const current = () => (generation.get(id) ?? 0) === gen;
   p = (async () => {
     let saved = await idb<Saved | undefined>('readonly', (s) => s.get(id)).catch(() => undefined);
+    if (saved) {
+      // Made from the file as it was: another file put in its place since (in Finder, while
+      // Lumen was closed) gets a new one. One made before files were told apart takes this file's.
+      await loadMedia(id);
+      const stamp = fileStampOf(id);
+      if (stamp && saved.stamp && saved.stamp !== stamp) saved = undefined;
+      else if (stamp && !saved.stamp) {
+        const adopted: Saved = { ...saved, stamp };
+        saved = adopted;
+        void idb('readwrite', (s) => s.put(adopted, id)).catch(() => {});
+      }
+    }
     if (!saved) {
       const media = await loadMedia(id);
       if (!media) return null;
-      saved = await inTurn(() => (media.isVideo ? fromVideo(media.url) : fromImage(media.url)));
+      const made: Saved = {
+        ...(await inTurn(() => (media.isVideo ? fromVideo(media.url) : fromImage(media.url)))),
+        stamp: fileStampOf(id),
+      };
       if (!current()) return null;
-      void idb('readwrite', (s) => s.put(saved, id)).catch(() => {});
+      saved = made;
+      void idb('readwrite', (s) => s.put(made, id)).catch(() => {});
     }
     if (!current()) return null;
     const t = { url: URL.createObjectURL(saved.blob), duration: saved.duration };

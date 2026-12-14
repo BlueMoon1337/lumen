@@ -67,6 +67,7 @@ const generation = new Map<string, number>();
  * changed, makes its thumbnail again). */
 function forget(id: string, contentsChanged = true) {
   if (contentsChanged) mediaChangeListeners.forEach((f) => f(id));
+  files.delete(id);
   generation.set(id, (generation.get(id) ?? 0) + 1);
   pending.delete(id);
   const cached = loaded.get(id);
@@ -161,6 +162,44 @@ export interface LoadedMedia {
 
 const loaded = new Map<string, LoadedMedia>();
 const pending = new Map<string, Promise<LoadedMedia | null>>();
+/** The files items were loaded from, as they were then ("size-modified"; '' when that can't be told). */
+const files = new Map<string, { file: MediaFile; stamp: string }>();
+
+/** A file's stamp, '' when the app can't tell one (an older build), or null when it isn't there. */
+async function stampOf(f: MediaFile): Promise<string | null> {
+  const desktop = window.lumenDesktop!;
+  if (desktop.lumenFileStamps) return (await desktop.lumenFileStamps(f.folder, [f.name]))[0] ?? null;
+  return (await desktop.lumenFileExists(f.folder, f.name)) ? '' : null;
+}
+
+/** An item's file as it was when it was loaded: its thumbnail is made again when this changes. */
+export const fileStampOf = (id: string): string | undefined => files.get(id)?.stamp || undefined;
+
+/**
+ * Looks again at the files of the items loaded, for ones replaced in Finder (another file of the
+ * same name put in its place) or gone: those load again, with new thumbnails. Not `onScreen` ones,
+ * so what's showing doesn't start over; they're looked at again the next time.
+ */
+export async function checkMediaFiles(onScreen: (id: string) => boolean): Promise<string[]> {
+  const desktop = window.lumenDesktop;
+  if (!desktop?.lumenFileStamps) return [];
+  const byFolder = new Map<LumenFolder, [string, { file: MediaFile; stamp: string }][]>();
+  for (const [id, f] of files) if (f.stamp && !onScreen(id)) byFolder.set(f.file.folder, [...(byFolder.get(f.file.folder) ?? []), [id, f]]);
+  const changed: string[] = [];
+  for (const [folder, items] of byFolder) {
+    const now = await desktop.lumenFileStamps(
+      folder,
+      items.map(([, f]) => f.file.name),
+    );
+    items.forEach(([id, f], i) => {
+      // Still the file it was loaded from (and not loaded again meanwhile).
+      if (now[i] === f.stamp || files.get(id) !== f) return;
+      changed.push(id);
+      forget(id);
+    });
+  }
+  return changed;
+}
 
 export function loadMedia(id: string): Promise<LoadedMedia | null> {
   const cached = loaded.get(id);
@@ -181,12 +220,20 @@ export function loadMedia(id: string): Promise<LoadedMedia | null> {
           if (current()) setMissing(id, value === undefined);
           return null;
         }
-        const there = await window.lumenDesktop.lumenFileExists(value.folder, value.name);
+        const stamp = await stampOf(value);
         if (!current()) return null;
-        setMissing(id, !there);
-        if (!there) return null;
-        const media = { url: await fileUrl(value), isVideo: value.type.startsWith('video/') };
-        if (current()) loaded.set(id, media);
+        setMissing(id, stamp === null);
+        if (stamp === null) return null;
+        const url = await fileUrl(value);
+        // A file replaced in Finder is asked for anew, not shown from what the web view kept of the old one.
+        const media = {
+          url: stamp && url.startsWith('http') ? `${url}?v=${encodeURIComponent(stamp)}` : url,
+          isVideo: value.type.startsWith('video/'),
+        };
+        if (current()) {
+          loaded.set(id, media);
+          files.set(id, { file: value, stamp });
+        }
         return media;
       })
       .catch(() => null)

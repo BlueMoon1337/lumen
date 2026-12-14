@@ -4,8 +4,9 @@
 //! there as files (the page plays them through the asset protocol), so Show in Finder opens with
 //! the item's own file selected, and a file moved or deleted in Finder can be reconnected.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -105,6 +106,28 @@ pub fn media_server(app: AppHandle) -> Result<String, String> {
 pub fn lumen_file_exists(app: AppHandle, folder: String, name: String) -> Result<bool, String> {
     check_name(&name)?;
     Ok(self::folder(&app, &folder)?.join(&name).is_file())
+}
+
+/// Each media file's size and when it last changed ("size-modified"), or nothing where it's gone.
+/// A file replaced in Finder with another of the same name changes it: Lumen then makes its
+/// thumbnail again, and plays the new one.
+#[tauri::command]
+pub async fn lumen_file_stamps(app: AppHandle, folder: String, names: Vec<String>) -> Result<Vec<Option<String>>, String> {
+    let dir = self::folder(&app, &folder)?;
+    Ok(names
+        .iter()
+        .map(|name| check_name(name).ok().and_then(|_| stamp(&dir.join(name))))
+        .collect())
+}
+
+fn stamp(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos());
+    Some(format!("{}-{modified}", meta.len()))
 }
 
 fn check_name(name: &str) -> Result<(), String> {
@@ -227,7 +250,24 @@ pub fn reveal_finder_file(app: AppHandle, folder: String, name: String) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{numbered, same_ends};
+    use super::{numbered, same_ends, stamp};
+
+    #[test]
+    fn stamps_a_file_anew_when_it_is_replaced() {
+        let dir = std::env::temp_dir().join(format!("lumen-stamp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Walk In.mp4");
+        std::fs::write(&file, b"first").unwrap();
+        let first = stamp(&file).unwrap();
+        assert!(first.starts_with("5-"));
+        assert_eq!(stamp(&file), Some(first.clone()));
+        // Another file of the same name put in its place.
+        std::fs::write(&file, b"second file").unwrap();
+        assert_ne!(stamp(&file), Some(first));
+        assert_eq!(stamp(&dir), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(stamp(&file), None);
+    }
 
     #[test]
     fn knows_a_file_by_its_ends() {

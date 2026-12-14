@@ -75,6 +75,8 @@ export interface DesktopBridge {
   /** Makes Lumen's folders, and gives the path of Documents ▸ Lumen. */
   lumenFolder(): Promise<string>;
   lumenFileExists(folder: LumenFolder, name: string): Promise<boolean>;
+  /** Each file's size and when it last changed, or null where it's gone: a file replaced in Finder changes it. */
+  lumenFileStamps?(folder: LumenFolder, names: string[]): Promise<(string | null)[]>;
   /** The media server's address on this computer: media files play from `<it>/<folder>/<name>`. */
   mediaServer(): Promise<string>;
   readLumenFile(folder: LumenFolder, name: string): Promise<ArrayBuffer>;

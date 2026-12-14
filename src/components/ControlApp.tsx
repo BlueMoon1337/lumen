@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } fr
 import { applyAppIcon } from '../appIcons';
 import { registerFonts } from '../fonts';
 import { installHistory, runHistoryCommand, useHistory } from '../history';
-import { startFrameSync } from '../liveFrame';
+import { startFrameSync, useLiveFrame } from '../liveFrame';
 import { checkForUpdates, startUpdateChecks } from '../updates';
 import { moveMediaToFolders } from '../finder';
 import { startLibraryFiles } from '../libraryFiles';
-import { deleteUnusedBlobs } from '../media';
+import { checkMediaFiles, deleteUnusedBlobs } from '../media';
 import { dismiss, useNotices } from '../notices';
 import { startScreenManager } from '../outputs';
 import { startPlayerRemote } from '../remote';
@@ -53,6 +53,25 @@ installHistory();
  * ⌘Z undoes, ⇧⌘Z (or Ctrl+Y) redoes. The desktop app's Edit menu handles the keys itself
  * and sends them here; in a text field they undo the typing.
  */
+/**
+ * Back in Lumen (from Finder, say): media files replaced there meanwhile get new thumbnails, and
+ * play as they are now. What's on the screens is left alone until it's off them.
+ */
+function useReplacedMediaFiles() {
+  useEffect(() => {
+    if (!window.lumenDesktop?.lumenFileStamps) return;
+    let checking = false;
+    const check = () => {
+      if (checking) return;
+      checking = true;
+      const showing = JSON.stringify([useLiveFrame.getState().frame, useStore.getState().live]);
+      void checkMediaFiles((id) => showing.includes(id)).finally(() => (checking = false));
+    };
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, []);
+}
+
 function useUndoKeys() {
   useEffect(() => {
     const bridge = window.lumenDesktop;
@@ -406,6 +425,7 @@ export default function ControlApp() {
       .catch(() => {});
   }, []);
   useUndoKeys();
+  useReplacedMediaFiles();
   useFileCommands();
   useAutoAdvance();
   useEffect(() => startScreenManager(), []);

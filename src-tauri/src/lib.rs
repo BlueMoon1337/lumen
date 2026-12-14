@@ -122,6 +122,7 @@ pub fn run() {
             finder::reveal_finder_file,
             finder::lumen_folder,
             finder::lumen_file_exists,
+            finder::lumen_file_stamps,
             finder::media_server,
             finder::read_lumen_file,
             finder::remove_lumen_file,
