@@ -185,9 +185,12 @@ function drawText(ctx: Ctx, t: Theme, words: string, caption?: string, scrolledM
     else if (fitted.fits && scaling !== 'down') fitted = at(largest(t.fontSize, MAX_FIT));
   }
 
-  ctx.beginPath();
-  ctx.rect(box.x, box.y, box.w, box.h);
-  ctx.clip();
+  // As on the screens: only scrolling text, and text not made smaller to fit, is cut at the box's edges.
+  if (scaling !== 'down' && scaling !== 'fit') {
+    ctx.beginPath();
+    ctx.rect(box.x, box.y, box.w, box.h);
+    ctx.clip();
+  }
   // Where the words are: in the box as aligned, or, scrolling, as far along as they've gone.
   let dx = 0;
   let top = inner.y + { top: 0, middle: (inner.h - fitted.height) / 2, bottom: inner.h - fitted.height }[t.verticalAlign];

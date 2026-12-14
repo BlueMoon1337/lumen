@@ -97,3 +97,16 @@ describe('Text tab settings', () => {
     s.clearAll();
   });
 });
+
+describe('the text box', () => {
+  it('cuts off only text that scrolls or is kept at its size', async () => {
+    const { slideBoxStyle } = await import('./components/Canvas');
+    const theme = { ...defaultThemes[0], lineHeight: 0.9, verticalAlign: 'bottom' as const };
+    // Fitted text's descenders reach past its lines, and stay whole.
+    expect(slideBoxStyle(theme).overflow).toBe('visible');
+    expect(slideBoxStyle({ ...theme, scaling: 'fit' }).overflow).toBe('visible');
+    expect(slideBoxStyle({ ...theme, scaling: 'none' }).overflow).toBe('hidden');
+    expect(slideBoxStyle({ ...theme, scaling: 'up' }).overflow).toBe('hidden');
+    expect(slideBoxStyle({ ...theme, scrolling: true }, true).overflow).toBe('hidden');
+  });
+});

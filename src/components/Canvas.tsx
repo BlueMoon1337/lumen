@@ -82,9 +82,17 @@ export const ScrollingText = createContext(false);
 /** The timers a linked text box's clock and countdowns show (Linked Text). */
 export const LinkedTimers = createContext<Pick<OutputFrame, 'timer' | 'videoClock'> | null>(null);
 
-export function slideBoxStyle(theme: Theme): CSSProperties {
+/**
+ * The text box. Text shrunk or grown to fit isn't cut at its edges: with close line spacing, the
+ * last line's descenders (g, y, p) and the first line's accents reach a little past the lines, and
+ * were cut off. Scrolling text, and text that isn't made smaller when there's too much, stay in the box.
+ */
+export function slideBoxStyle(theme: Theme, scrolling = false): CSSProperties {
   const { inset } = theme;
+  const scaling = theme.scaling ?? 'down';
+  const fitted = !scrolling && (scaling === 'down' || scaling === 'fit');
   return {
+    overflow: fitted ? 'visible' : 'hidden',
     top: `${inset.top}%`,
     right: `${inset.right}%`,
     bottom: `${inset.bottom}%`,
@@ -278,7 +286,7 @@ function FittedText({ text: words, caption, theme }: { text: string; caption?: s
 
   const lines = linesFill(theme);
   const rich = <RichText text={text} />;
-  const boxStyle = slideBoxStyle(theme);
+  const boxStyle = slideBoxStyle(theme, scroll);
   const contentStyle = slideTextStyle(theme, size);
   if (scroll) {
     // Across: each line stays whole, and the lines go by together. Up or down: from the top.
