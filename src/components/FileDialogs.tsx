@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { getSequence, parseLyrics, slidesEvery, titleFromText } from '../lyrics';
+import { getSequence, parseLyrics, readLyrics, slidesEvery, titleFromText } from '../lyrics';
 import { notify } from '../notices';
 import { IMAGE_SIZES, type ImageFormat } from '../slideImages';
 import { useStore } from '../store';
@@ -18,11 +18,13 @@ const SPLITS = [
 export function TextImportDialog({ onClose }: { onClose: () => void }) {
   const initial = useFileDialogs((s) => s.text);
   const [text, setText] = useState(initial);
-  const [title, setTitle] = useState(() => titleFromText(initial));
+  // SongSelect's section names, title and footer (CCLI number, writers, ©) are read for what they are.
+  const read = useMemo(() => readLyrics(text), [text]);
+  const [title, setTitle] = useState(() => readLyrics(initial).title ?? titleFromText(initial));
   const [titled, setTitled] = useState(false);
   const [category, setCategory] = useState(() => useStore.getState().libraryCategory);
   const [split, setSplit] = useState(0);
-  const shaped = useMemo(() => (split ? slidesEvery(text, split) : text), [text, split]);
+  const shaped = useMemo(() => (split ? slidesEvery(read.text, split) : read.text), [read, split]);
   const { slides, groups } = useMemo(() => {
     const parsed = parseLyrics(shaped);
     return { slides: parsed.groups.reduce((n, g) => n + g.slides.length, 0), groups: parsed.groups.length };
@@ -31,7 +33,7 @@ export function TextImportDialog({ onClose }: { onClose: () => void }) {
   const edit = (value: string) => {
     setText(value);
     // The title follows the text until it's typed.
-    if (!titled) setTitle(titleFromText(value));
+    if (!titled) setTitle(readLyrics(value).title ?? titleFromText(value));
   };
   const paste = async () => {
     const pasted = await readClipboard();
@@ -41,7 +43,7 @@ export function TextImportDialog({ onClose }: { onClose: () => void }) {
   const create = () => {
     const s = useStore.getState();
     const name = title.trim() || 'Untitled';
-    const id = s.createPresentation({ title: name, category }, shaped);
+    const id = s.createPresentation({ title: name, category, ...read.details }, shaped);
     s.select(id);
     s.setUI({ sidebar: 'library', libraryCategory: category, mode: 'show' });
     onClose();

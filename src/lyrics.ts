@@ -34,20 +34,85 @@ export const PROPRESENTER_GROUPS: { name: string; color: string }[] = [
 const groupKey = (name: string) => name.toLowerCase().replace(/[\s-]+/g, '');
 const BY_KEY = new Map(PROPRESENTER_GROUPS.map((g) => [groupKey(g.name), g.color]));
 
-/** Groups not in the list take their family's color: Verse 7 is a verse. */
+/**
+ * Groups not in the list take their family's color: Verse 7 is a verse, and so are Verso 2,
+ * Estrofa 1 and Strophe 3 (Spanish, Portuguese, German and French names are known too).
+ */
 const FAMILIES: [RegExp, string][] = [
-  [/^pre[- ]?chorus/i, 'prechorus'],
-  [/^chorus|^refrain/i, 'chorus'],
-  [/^verse/i, 'verse'],
-  [/^bridge/i, 'bridge'],
+  [/^pr[eé][- ]?(chorus|coro|refr[aã]o|refrain)/i, 'prechorus'],
+  [/^(chorus|refrain|coro|estribillo|refr[aã]o)/i, 'chorus'],
+  [/^(verse|verso|estrofa|strophe|vers\b|couplet)/i, 'verse'],
+  [/^(bridge|puente|ponte|br[uü]cke|pont\b)/i, 'bridge'],
   [/^tag/i, 'tag'],
-  [/^intro/i, 'intro'],
-  [/^ending/i, 'ending'],
+  [/^(intro|introducci[oó]n|introdu[cç][aã]o)/i, 'intro'],
+  [/^(ending|final|schluss|fin\b)/i, 'ending'],
   [/^outro/i, 'outro'],
-  [/^interlude|^instrumental/i, 'interlude'],
+  [/^(interlude|instrumental|interludio|zwischenspiel)/i, 'interlude'],
   [/^vamp/i, 'vamp'],
   [/^turnaround/i, 'turnaround'],
 ];
+
+/** Section names as lyric sheets (SongSelect, song sites) write them on a line of their own. */
+const SECTION_NAMES = [
+  ...['verse', 'chorus', 'pre-chorus', 'prechorus', 'pre chorus', 'bridge', 'tag', 'intro', 'outro', 'ending', 'interlude'],
+  ...['instrumental', 'refrain', 'vamp', 'turnaround', 'coda'],
+  ...['verso', 'estrofa', 'coro', 'estribillo', 'pre-coro', 'precoro', 'pre coro', 'puente', 'final', 'interludio'],
+  ...['introducción', 'introduccion', 'refrão', 'refrao', 'ponte', 'pré-refrão', 'pre-refrão'],
+  ...['strophe', 'vers', 'brücke', 'schluss', 'zwischenspiel', 'couplet', 'pont', 'pré-refrain', 'pre-refrain'],
+];
+const SECTION_LINE = new RegExp(`^\\(?\\s*((?:${SECTION_NAMES.join('|')})(?:\\s*\\d+)?)\\s*\\)?\\s*:?$`, 'iu');
+
+/**
+ * Lyrics as SongSelect and song sites write them, with each section's name ("Verse 1", "Coro",
+ * "Strophe 2:") on a line of its own, as [Group] headers, so the names start groups rather than
+ * showing on the slides. Only a name starting a block counts: words in a verse stay words.
+ */
+export function bracketHeadings(text: string): string {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  return lines
+    .map((line, i) => {
+      const m = line.trim().match(SECTION_LINE);
+      return m && (i === 0 || !lines[i - 1].trim()) ? `[${m[1].replace(/\s+/g, ' ')}]` : line;
+    })
+    .join('\n');
+}
+
+/** A song's details from SongSelect's footer ("CCLI Song # …", its writers, ©), which isn't words for a slide. */
+export interface SongDetails {
+  ccli?: string;
+  author?: string;
+  copyright?: string;
+}
+
+/**
+ * Lyrics copied or downloaded from SongSelect end with the song's CCLI number, writers and
+ * copyright (and the church's license): those go in the song's details, and off the slides.
+ */
+export function songSelectFooter(text: string): { text: string; details: SongDetails } {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const at = lines.findIndex((l) => /^\s*CCLI\s+Song\s*#?\s*\d+/i.test(l));
+  if (at < 0) return { text, details: {} };
+  const details: SongDetails = { ccli: lines[at].match(/\d+/)![0] };
+  for (const raw of lines.slice(at + 1)) {
+    const line = raw.trim();
+    if (!line || /^CCLI\s+Licen[cs]e/i.test(line) || /^For use solely/i.test(line)) continue;
+    if (/^(©|\(c\)|copyright\b)/i.test(line)) details.copyright ??= line.replace(/^(©|\(c\)|copyright)\s*/i, '');
+    else if (!details.copyright) details.author ??= line.split(/\s*\|\s*/).join(', ');
+  }
+  return { text: lines.slice(0, at).join('\n').trimEnd(), details };
+}
+
+/**
+ * Lyrics from outside Lumen (a .txt file, the clipboard): SongSelect's footer as the song's
+ * details and its first line as the title, and section names on lines of their own as headers.
+ */
+export function readLyrics(text: string): { text: string; title?: string; details: SongDetails } {
+  const { text: words, details } = songSelectFooter(text);
+  // SongSelect's start with the song's title, on a line of its own.
+  const head = /^\s*([^\n]+)\n[ \t]*\n/.exec(words);
+  const title = details.ccli && head && !HEADER.test(head[1].trim()) && !SECTION_LINE.test(head[1].trim()) ? head[1].trim() : undefined;
+  return { text: bracketHeadings(title ? words.slice(head![0].length) : words), title, details };
+}
 
 export function colorForGroup(name: string): string {
   const exact = BY_KEY.get(groupKey(name.trim()));
@@ -64,7 +129,8 @@ export const BLANK_SLIDE = '(blank)';
 /** Words that would read back as markup (a header, caption, note or blank) start with a backslash. */
 const needsEscape = (line: string) => {
   const t = line.trim();
-  return HEADER.test(t) || /^[~>\\]/.test(t) || t === BLANK_SLIDE;
+  // A section's name alone ("Chorus") too: a text file read back would take it for a header.
+  return HEADER.test(t) || SECTION_LINE.test(t) || /^[~>\\]/.test(t) || t === BLANK_SLIDE;
 };
 
 /**

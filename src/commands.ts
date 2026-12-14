@@ -4,7 +4,7 @@ import { COPPERPLATE, faceName, readFontInfo, splitFontCollection } from './font
 import { parseProPlaylist } from './import/proplaylist';
 import { parseProPresenter7, type ImportedPresentation } from './import/propresenter';
 import { parseRvBible } from './import/rvbible';
-import { colorForGroup, getSequence, HEADER } from './lyrics';
+import { colorForGroup, getSequence, HEADER, readLyrics } from './lyrics';
 import { undoBatch } from './history';
 import { finderName } from './finder';
 import { putMediaBlob, storeMediaFile } from './media';
@@ -326,12 +326,13 @@ async function importAll(files: File[], category: Category, into?: ImportInto) {
           break;
         }
         case 'txt': {
-          const text = (await readTextFile(file)).replace(/\r\n?/g, '\n');
+          // SongSelect's (and song sites') section names and footer are read for what they are, not words.
+          const { text, title, details } = readLyrics((await readTextFile(file)).replace(/\r\n?/g, '\n'));
           // Export ▸ Text… puts the title first, on a line of its own, and names the file after it: a title, not a slide.
           const head = /^([^\n]+)\n[ \t]*\n/.exec(text);
-          const titled = head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === baseName(file);
+          const titled = !title && head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === baseName(file);
           lastId = s.createPresentation(
-            { title: titled ? head[1].trim() : baseName(file), category },
+            { title: title ?? (titled ? head[1].trim() : baseName(file)), category, ...details },
             titled ? text.slice(head[0].length) : text,
           );
           brought.push(lastId);

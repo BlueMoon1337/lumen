@@ -14,7 +14,16 @@ import {
 import { importFiles } from './commands';
 import { useNotices } from './notices';
 import { clearHistory, installHistory, undo } from './history';
-import { getSequence, parseLyrics, slidesEvery, titleFromText } from './lyrics';
+import {
+  bracketHeadings,
+  colorForGroup,
+  getSequence,
+  parseLyrics,
+  presentationToText,
+  readLyrics,
+  slidesEvery,
+  titleFromText,
+} from './lyrics';
 import { extensionsOf } from './components/ui';
 import { wrapLines } from './slideImages';
 import { DEFAULT_LIBRARIES, librariesFor, useStore } from './store';
@@ -277,6 +286,61 @@ describe('text from the clipboard', () => {
     // Headers and blank lines still start a slide.
     expect(slidesEvery('[Verse]\na\nb\nc\n\n\nd\n[Chorus]\ne', 2)).toBe('[Verse]\na\nb\n\nc\n\nd\n\n[Chorus]\ne');
     expect(parseLyrics(slidesEvery('one\ntwo\nthree', 1)).groups[0].slides.map((sl) => sl.text)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('reads section names on lines of their own as groups, in English, Spanish and German', () => {
+    const parsed = parseLyrics(bracketHeadings('Verse 1\nMorning light\n\nCoro:\nCanta\n\n(Strophe 2)\nSinge\n\nChorus 2\nAgain'));
+    expect(parsed.groups.map((g) => g.name)).toEqual(['Verse 1', 'Coro', 'Strophe 2', 'Chorus 2']);
+    expect(parsed.groups.map((g) => g.slides.map((sl) => sl.text))).toEqual([['Morning light'], ['Canta'], ['Singe'], ['Again']]);
+    // Only a name starting a block: in a verse, it's words.
+    expect(bracketHeadings('We sing\nChorus\nof praise')).toBe('We sing\nChorus\nof praise');
+    expect(colorForGroup('Coro')).toBe(colorForGroup('Chorus'));
+    expect(colorForGroup('Verso 3')).toBe(colorForGroup('Verse'));
+    expect(colorForGroup('Estrofa 2')).toBe(colorForGroup('Verse'));
+    expect(colorForGroup('Puente')).toBe(colorForGroup('Bridge'));
+    expect(colorForGroup('Precoro')).toBe(colorForGroup('PreChorus'));
+  });
+
+  it('reads SongSelect lyrics: title, sections, and the footer as the song’s details', () => {
+    const copied = [
+      'Morning Light Song',
+      '',
+      'Verse 1',
+      'Morning light is breaking',
+      'Over every hill',
+      '',
+      'Chorus',
+      'Sing, sing',
+      '',
+      'CCLI Song # 1234567',
+      'Ann Example | Ben Sample',
+      '© 2020 Example Music (Admin. by Example Publishing)',
+      'For use solely with the SongSelect® Terms of Use. All rights reserved. www.ccli.com',
+      'CCLI License # 7654321',
+    ].join('\n');
+    const read = readLyrics(copied);
+    expect(read.title).toBe('Morning Light Song');
+    expect(read.details).toEqual({
+      ccli: '1234567',
+      author: 'Ann Example, Ben Sample',
+      copyright: '2020 Example Music (Admin. by Example Publishing)',
+    });
+    const parsed = parseLyrics(read.text);
+    expect(parsed.groups.map((g) => g.name)).toEqual(['Verse 1', 'Chorus']);
+    expect(parsed.groups.flatMap((g) => g.slides.map((sl) => sl.text))).toEqual([
+      'Morning light is breaking\nOver every hill',
+      'Sing, sing',
+    ]);
+    // Anything else is read as it is.
+    expect(readLyrics('Just words\n\nMore words')).toEqual({ text: 'Just words\n\nMore words', title: undefined, details: {} });
+  });
+
+  it('writes words that are only a section’s name so a text file reads them back as words', () => {
+    const p = { title: 'T', groups: [], arrangement: [] } as unknown as Presentation;
+    p.groups = parseLyrics('[Verse 1]\nCoro\n\nChorus').groups;
+    const text = presentationToText(p);
+    expect(text).toContain('\\Coro');
+    expect(parseLyrics(bracketHeadings(text)).groups[0].slides.map((sl) => sl.text)).toEqual(['Coro', 'Chorus']);
   });
 
   it('gets its title from the first line', () => {

@@ -535,3 +535,29 @@ describe('ProPresenter playlists', () => {
     expect(() => parseProPlaylist(enc.encode('nope'))).toThrow(/Not a ProPresenter playlist/);
   });
 });
+
+describe('a SongSelect lyrics file', () => {
+  it('comes in with its title, groups and details, and no footer on the slides', async () => {
+    const lyrics = [
+      'Example Hymn Of Light',
+      '',
+      'Verse 1',
+      'Light of morning',
+      '',
+      'Coro',
+      'Gloria, gloria',
+      '',
+      'CCLI Song # 7000001',
+      'Ann Example',
+      '© 2021 Example Music',
+      'CCLI License # 1111',
+    ].join('\r\n');
+    await importFiles([new File([lyrics], 'example-hymn-of-light-lyrics.txt')], 'song');
+    const p = Object.values(useStore.getState().presentations).find((x) => x.ccli === '7000001')!;
+    expect(p).toMatchObject({ title: 'Example Hymn Of Light', author: 'Ann Example', copyright: '2021 Example Music' });
+    expect(p.groups.map((g) => [g.name, g.slides.map((sl) => sl.text)])).toEqual([
+      ['Verse 1', ['Light of morning']],
+      ['Coro', ['Gloria, gloria']],
+    ]);
+  });
+});
