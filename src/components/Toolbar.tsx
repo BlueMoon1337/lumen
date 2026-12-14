@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { byName, foldText } from '../util';
 import { runHistoryCommand, useHistory } from '../history';
 import { editorHistoryState } from '../richText';
 import { reopenOutputs, setScreensEnabled, useDisplays } from '../outputs';
@@ -19,7 +18,8 @@ import { windowEntries } from './windowCommands';
 import { useElapsed } from './CaptureDialog';
 import { stopCapture, useCapture } from '../capture';
 import { checkForUpdates, useUpdates } from '../updates';
-import { isSlideshow, REFLOW_NOTICE, slideWords } from '../slideshows';
+import { searchPresentations } from '../search';
+import { isSlideshow, REFLOW_NOTICE } from '../slideshows';
 import { FontSelect } from './FontSelect';
 import { useToolbarPop, type PopoverName } from './toolbarState';
 import { Icon, IconButton, NumberField, Popover, shortcut, type IconName } from './ui';
@@ -246,20 +246,7 @@ function SearchPopover({ onDone }: { onDone: () => void }) {
   const presentations = useStore((s) => s.presentations);
   const [query, setQuery] = useState('');
 
-  const results = useMemo(() => {
-    const q = foldText(query.trim());
-    if (!q) return [];
-    const out: { id: string; title: string; line?: string }[] = [];
-    for (const p of Object.values(presentations)) {
-      if (p.hidden) continue;
-      if (foldText(p.title).includes(q)) out.push({ id: p.id, title: p.title });
-      else {
-        const line = p.groups.flatMap((g) => g.slides.flatMap((s) => slideWords(s).split('\n'))).find((l) => foldText(l).includes(q));
-        if (line) out.push({ id: p.id, title: p.title, line });
-      }
-    }
-    return out.sort((a, b) => Number(!!a.line) - Number(!!b.line) || byName(a.title, b.title)).slice(0, 40);
-  }, [presentations, query]);
+  const results = useMemo(() => searchPresentations(presentations, query), [presentations, query]);
 
   const open = (id: string) => {
     const s = useStore.getState();
@@ -276,7 +263,7 @@ function SearchPopover({ onDone }: { onDone: () => void }) {
         <Icon name="search" size={14} />
         <input
           autoFocus
-          placeholder="Search titles and lyrics"
+          placeholder="Search titles, lyrics and CCLI #"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && results[0] && open(results[0].id)}
