@@ -22,7 +22,17 @@ import { searchPresentations } from '../search';
 import { isSlideshow, REFLOW_NOTICE } from '../slideshows';
 import { FontSelect } from './FontSelect';
 import { useToolbarPop, type PopoverName } from './toolbarState';
-import { Icon, IconButton, NumberField, Popover, shortcut, type IconName } from './ui';
+import {
+  DRAG_PRESENTATION,
+  DRAG_PRESENTATION_IDS,
+  Icon,
+  IconButton,
+  NumberField,
+  Popover,
+  setDragLabel,
+  shortcut,
+  type IconName,
+} from './ui';
 
 function Tool({
   icon,
@@ -272,7 +282,17 @@ function SearchPopover({ onDone }: { onDone: () => void }) {
       <ul className="pop-results">
         {results.map((r) => (
           <li key={r.id}>
-            <button onClick={() => open(r.id)}>
+            <button
+              onClick={() => open(r.id)}
+              // Dragged to the playlist (or onto a playlist in the sidebar), as from the library.
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.setData(DRAG_PRESENTATION, r.id);
+                e.dataTransfer.setData(DRAG_PRESENTATION_IDS, JSON.stringify([r.id]));
+                e.dataTransfer.effectAllowed = 'copy';
+                setDragLabel(e, r.title);
+              }}
+            >
               <Icon name="slides" size={14} />
               <span className="pop-result-title">{r.title}</span>
               {r.line && <span className="pop-result-line">{r.line}</span>}
