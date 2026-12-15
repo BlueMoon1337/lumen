@@ -4,7 +4,14 @@
  * capitalization; the text color; scaling and line transform; alignment; then Stroke, Shadow,
  * Lines Only, Scrolling, List and Linked Text, each turned on with its checkbox.
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { useStore } from '../store';
 import { applyStyles, resolveTheme } from '../theme';
 import { capitalizationOf, LINKED_SOURCES, LIST_STYLES, SHADOW_DEFAULTS } from '../textEffects';
@@ -65,7 +72,43 @@ const DIRECTIONS: { value: ScrollDirection; label: string }[] = [
   { value: 'down', label: 'Top to Bottom' },
 ];
 
-/** A number to type, with arrows beside it that step it up and down. */
+/** How long an arrow is held before it repeats, and how quickly it then repeats: faster the longer it's held, to this. */
+const REPEAT_AFTER = 400;
+const REPEAT_FIRST = 100;
+const REPEAT_FASTEST = 40;
+
+/**
+ * An arrow held down steps once, then again and again until it's let go, as a Mac stepper does.
+ * `step` says whether it stepped: at the end of the range, the repeating stops.
+ */
+function useHeldRepeat() {
+  const timer = useRef(0);
+  const stopRef = useRef(() => {});
+  useEffect(() => () => stopRef.current(), []);
+  const start = (step: () => boolean) => {
+    stopRef.current();
+    if (!step()) return;
+    let n = 0;
+    const next = () => {
+      if (!step()) return stop();
+      n++;
+      timer.current = window.setTimeout(next, Math.max(REPEAT_FASTEST, REPEAT_FIRST - n * 6));
+    };
+    const stop = () => {
+      window.clearTimeout(timer.current);
+      window.removeEventListener('blur', stop);
+      window.removeEventListener('pointerup', stop);
+    };
+    stopRef.current = stop;
+    // Let go anywhere, or Lumen left (⌘-Tab while holding), it stops.
+    window.addEventListener('blur', stop);
+    window.addEventListener('pointerup', stop);
+    timer.current = window.setTimeout(next, REPEAT_AFTER);
+  };
+  return { start, stop: () => stopRef.current() };
+}
+
+/** A number to type, with arrows beside it that step it up and down: held down, they keep going. */
 export function Stepper({
   value,
   onChange,
@@ -94,7 +137,32 @@ export function Stepper({
     if (draft !== null && Number.isFinite(v) && clamp(v) !== value) onChange(clamp(v));
     setDraft(null);
   };
-  const by = (sign: 1 | -1) => onChange(clamp(value + sign * step));
+  // Held down, the arrows step from what they last set, and with the latest onChange (which knows the rest of the style).
+  const latest = useRef({ value, onChange });
+  useEffect(() => {
+    latest.current = { value, onChange };
+  });
+  const by = (sign: 1 | -1) => {
+    const next = clamp(latest.current.value + sign * step);
+    if (next === latest.current.value) return false;
+    latest.current.value = next;
+    latest.current.onChange(next);
+    return true;
+  };
+  const repeat = useHeldRepeat();
+  const arrow = (sign: 1 | -1) => ({
+    onPointerDown: (e: ReactPointerEvent) => {
+      if (e.button !== 0) return;
+      // The focus stays where it was (the slide's text, say).
+      e.preventDefault();
+      setDraft(null);
+      repeat.start(() => by(sign));
+    },
+    onPointerLeave: repeat.stop,
+    onPointerCancel: repeat.stop,
+    // From the keyboard or VoiceOver (no pointer): one step.
+    onClick: (e: ReactMouseEvent) => e.detail === 0 && by(sign),
+  });
   return (
     <span className="stepper">
       <input
@@ -113,10 +181,10 @@ export function Stepper({
         title={label}
       />
       <span className="stepper-arrows">
-        <button type="button" tabIndex={-1} onClick={() => by(1)} aria-label={`More ${label.toLowerCase()}`}>
+        <button type="button" tabIndex={-1} {...arrow(1)} aria-label={`More ${label.toLowerCase()}`}>
           <Icon name="chevronUp" size={14} />
         </button>
-        <button type="button" tabIndex={-1} onClick={() => by(-1)} aria-label={`Less ${label.toLowerCase()}`}>
+        <button type="button" tabIndex={-1} {...arrow(-1)} aria-label={`Less ${label.toLowerCase()}`}>
           <Icon name="chevronDown" size={14} />
         </button>
       </span>
