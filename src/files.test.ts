@@ -363,6 +363,41 @@ describe('text from the clipboard', () => {
     expect(colorForGroup('Precoro')).toBe(colorForGroup('PreChorus'));
   });
 
+  it('leave off the marks for the band after a group’s name', () => {
+    const sheet = [
+      '[Verso 1] ( 2x )',
+      'No hay Dios tan grande como Tu',
+      '[Coro 1] (2x)',
+      'No hay Dios que pueda hacer las obras',
+      '[Coro] [Final]',
+      'Alabare a mi Señor',
+      '[Puente] x3',
+      'Gira',
+      '[Tag]: 2 veces',
+      'Amén',
+      '[Verso 1] (2x)',
+    ].join('\n');
+    const { groups, arrangement } = parseLyrics(sheet);
+    expect(groups.map((g) => [g.name, g.slides.map((sl) => sl.text)])).toEqual([
+      ['Verso 1', ['No hay Dios tan grande como Tu']],
+      ['Coro 1', ['No hay Dios que pueda hacer las obras']],
+      ['Coro', ['Alabare a mi Señor']],
+      ['Puente', ['Gira']],
+      ['Tag', ['Amén']],
+    ]);
+    // Named again with marks after it, a group still repeats.
+    expect(arrangement).toHaveLength(6);
+    expect(groups.find((g) => g.name === 'Coro')!.color).toBe(colorForGroup('Chorus'));
+    // Words after a [name] aren't marks: the line stays words.
+    expect(parseLyrics('[Hombres] Cantamos\nY ellas responden').groups[0].slides[0].text).toBe('[Hombres] Cantamos\nY ellas responden');
+    // Without brackets, in pasted lyrics, too.
+    expect(bracketHeadings('Coro ( 2x )\nAlabare\n\nVerse 2 x2\nAgain')).toBe('[Coro]\nAlabare\n\n[Verse 2]\nAgain');
+    // Words that look like a header with marks are kept as words through Reflow.
+    const id = s().createPresentation({ title: 'Marks' }, '\\[Coro] (2x)');
+    expect(s().presentations[id].groups[0].slides[0].text).toBe('[Coro] (2x)');
+    expect(presentationToText(s().presentations[id])).toContain('\\[Coro] (2x)');
+  });
+
   it('take Spanish section names as the English groups, numbers and all', () => {
     const spanish: [string, string][] = [
       ['Verso', 'Verse'],

@@ -98,6 +98,8 @@ function FormattingHelp() {
         <dd>Starts a new slide</dd>
         <dt>[Coro], [Verso 2]</dt>
         <dd>Spanish names work too, colored as Chorus and Verse 2 are</dd>
+        <dt>[Coro] ( 2x )</dt>
+        <dd>Marks after the name, like ( 2x ), x3 or [Final], are left off</dd>
         <dt>[Chorus] again</dt>
         <dd>With no lines under it, repeats the group in the arrangement</dd>
         <dt>~ text</dt>

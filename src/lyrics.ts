@@ -62,7 +62,12 @@ const SECTION_NAMES = [
   ...['introducción', 'introduccion', 'refrão', 'refrao', 'ponte', 'pré-refrão', 'pre-refrão'],
   ...['strophe', 'vers', 'brücke', 'schluss', 'zwischenspiel', 'couplet', 'pont', 'pré-refrain', 'pre-refrain'],
 ];
-const SECTION_LINE = new RegExp(`^\\(?\\s*((?:${SECTION_NAMES.join('|')})(?:\\s*\\d+)?)\\s*\\)?\\s*:?$`, 'iu');
+/**
+ * What lyric sheets write after a group's name, for the singers and band: "( 2x )", "x3", "[Final]",
+ * "- 2 veces". Lumen leaves them off: the group is its name alone.
+ */
+const MARKS = String.raw`(?:\s*(?:\([^()]*\)|\[[^[\]]*\]|[x×]\s?\d+|\d+\s?[x×]|\d+\s+(?:veces|times)|[-–—:]))*\s*`;
+const SECTION_LINE = new RegExp(`^\\(?\\s*((?:${SECTION_NAMES.join('|')})(?:\\s*\\d+)?)\\s*\\)?\\s*:?${MARKS}$`, 'iu');
 
 /**
  * Lyrics as SongSelect and song sites write them, with each section's name ("Verse 1", "Coro",
@@ -127,7 +132,8 @@ export function colorForGroup(name: string): string {
   return (number && BY_KEY.get(groupKey(`${family} ${number}`))) || BY_KEY.get(groupKey(family))!;
 }
 
-export const HEADER = /^\[(.+)\]\s*$/;
+/** A [Group] line: its name, and nothing after it but marks for the band ("[Coro] ( 2x )", "[Coro] [Final]"). */
+export const HEADER = new RegExp(String.raw`^\[([^\]]+)\]${MARKS}$`, 'iu');
 
 /** A slide with no words (a blank, or one showing only its media), so it isn't lost in the text. */
 export const BLANK_SLIDE = '(blank)';
