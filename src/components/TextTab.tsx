@@ -78,7 +78,7 @@ const REPEAT_FIRST = 100;
 const REPEAT_FASTEST = 40;
 
 /**
- * An arrow held down steps once, then again and again until it's let go, as a Mac stepper does.
+ * An arrow held down steps once, then again and again until it's let go or the pointer slides off it.
  * `step` says whether it stepped: at the end of the range, the repeating stops.
  */
 function useHeldRepeat() {
@@ -156,11 +156,10 @@ export function Stepper({
       // The focus stays where it was (the slide's text, say).
       e.preventDefault();
       setDraft(null);
-      // Only letting go stops it: the pointer can wander off the arrow, even out of the window.
-      e.currentTarget.setPointerCapture(e.pointerId);
       repeat.start(() => by(sign));
     },
-    onLostPointerCapture: repeat.stop,
+    // Letting go stops it, and so does sliding off the arrow.
+    onPointerLeave: repeat.stop,
     onPointerCancel: repeat.stop,
     // From the keyboard or VoiceOver (no pointer): one step.
     onClick: (e: ReactMouseEvent) => e.detail === 0 && by(sign),
