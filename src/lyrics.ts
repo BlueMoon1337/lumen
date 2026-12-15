@@ -35,21 +35,22 @@ const groupKey = (name: string) => name.toLowerCase().replace(/[\s-]+/g, '');
 const BY_KEY = new Map(PROPRESENTER_GROUPS.map((g) => [groupKey(g.name), g.color]));
 
 /**
- * Groups not in the list take their family's color: Verse 7 is a verse, and so are Verso 2,
- * Estrofa 1 and Strophe 3 (Spanish, Portuguese, German and French names are known too).
+ * Section names in Spanish (and Portuguese, German and French) are the groups above: [Coro] is a
+ * chorus and [Verso 2] the second verse, colored as Chorus and Verse 2 are. Groups not in the list
+ * take their family's color: Verse 7 is a verse, and so is Estrofa 7.
  */
 const FAMILIES: [RegExp, string][] = [
-  [/^pr[eé][- ]?(chorus|coro|refr[aã]o|refrain)/i, 'prechorus'],
-  [/^(chorus|refrain|coro|estribillo|refr[aã]o)/i, 'chorus'],
-  [/^(verse|verso|estrofa|strophe|vers\b|couplet)/i, 'verse'],
-  [/^(bridge|puente|ponte|br[uü]cke|pont\b)/i, 'bridge'],
-  [/^tag/i, 'tag'],
-  [/^(intro|introducci[oó]n|introdu[cç][aã]o)/i, 'intro'],
-  [/^(ending|final|schluss|fin\b)/i, 'ending'],
-  [/^outro/i, 'outro'],
-  [/^(interlude|instrumental|interludio|zwischenspiel)/i, 'interlude'],
-  [/^vamp/i, 'vamp'],
-  [/^turnaround/i, 'turnaround'],
+  [/^pr[eé][- ]?(chorus|coro|estribillo|refr[aã]o|refrain)/i, 'PreChorus'],
+  [/^(chorus|refrain|coro|estribillo|refr[aã]o)/i, 'Chorus'],
+  [/^(verse|verso|estrofa|strophe|vers\b|couplet)/i, 'Verse'],
+  [/^(bridge|puente|ponte|br[uü]cke|pont\b)/i, 'Bridge'],
+  [/^(tag|etiqueta)/i, 'Tag'],
+  [/^(intro|introducci[oó]n|introdu[cç][aã]o|entrada)/i, 'Intro'],
+  [/^(ending|final|cierre|coda|schluss|fin\b)/i, 'Ending'],
+  [/^(outro|salida)/i, 'Outro'],
+  [/^(interlude|instrumental|interludio|intermedio|zwischenspiel)/i, 'Interlude'],
+  [/^vamp/i, 'Vamp'],
+  [/^turnaround/i, 'Turnaround'],
 ];
 
 /** Section names as lyric sheets (SongSelect, song sites) write them on a line of their own. */
@@ -57,6 +58,7 @@ const SECTION_NAMES = [
   ...['verse', 'chorus', 'pre-chorus', 'prechorus', 'pre chorus', 'bridge', 'tag', 'intro', 'outro', 'ending', 'interlude'],
   ...['instrumental', 'refrain', 'vamp', 'turnaround', 'coda'],
   ...['verso', 'estrofa', 'coro', 'estribillo', 'pre-coro', 'precoro', 'pre coro', 'puente', 'final', 'interludio'],
+  ...['pre-estribillo', 'preestribillo', 'pre estribillo', 'etiqueta', 'entrada', 'salida', 'cierre', 'intermedio'],
   ...['introducción', 'introduccion', 'refrão', 'refrao', 'ponte', 'pré-refrão', 'pre-refrão'],
   ...['strophe', 'vers', 'brücke', 'schluss', 'zwischenspiel', 'couplet', 'pont', 'pré-refrain', 'pre-refrain'],
 ];
@@ -118,8 +120,11 @@ export function readLyrics(text: string): { text: string; title?: string; detail
 export function colorForGroup(name: string): string {
   const exact = BY_KEY.get(groupKey(name.trim()));
   if (exact) return exact;
-  for (const [re, key] of FAMILIES) if (re.test(name.trim())) return BY_KEY.get(key)!;
-  return '#64748b';
+  const family = FAMILIES.find(([re]) => re.test(name.trim()))?.[1];
+  if (!family) return '#64748b';
+  // Numbered as the English one is: Coro 2 is Chorus 2's color, Verso 3 Verse 3's.
+  const number = name.trim().match(/(\d+)$/)?.[1];
+  return (number && BY_KEY.get(groupKey(`${family} ${number}`))) || BY_KEY.get(groupKey(family))!;
 }
 
 export const HEADER = /^\[(.+)\]\s*$/;

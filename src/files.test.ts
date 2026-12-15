@@ -357,10 +357,52 @@ describe('text from the clipboard', () => {
     // Only a name starting a block: in a verse, it's words.
     expect(bracketHeadings('We sing\nChorus\nof praise')).toBe('We sing\nChorus\nof praise');
     expect(colorForGroup('Coro')).toBe(colorForGroup('Chorus'));
-    expect(colorForGroup('Verso 3')).toBe(colorForGroup('Verse'));
-    expect(colorForGroup('Estrofa 2')).toBe(colorForGroup('Verse'));
+    expect(colorForGroup('Verso 3')).toBe(colorForGroup('Verse 3'));
+    expect(colorForGroup('Estrofa 2')).toBe(colorForGroup('Verse 2'));
     expect(colorForGroup('Puente')).toBe(colorForGroup('Bridge'));
     expect(colorForGroup('Precoro')).toBe(colorForGroup('PreChorus'));
+  });
+
+  it('take Spanish section names as the English groups, numbers and all', () => {
+    const spanish: [string, string][] = [
+      ['Verso', 'Verse'],
+      ['Verso 1', 'Verse 1'],
+      ['verso 2', 'Verse 2'],
+      ['Estrofa 3', 'Verse 3'],
+      ['Coro', 'Chorus'],
+      ['CORO 2', 'Chorus 2'],
+      ['Estribillo', 'Chorus'],
+      ['Pre-Coro', 'PreChorus'],
+      ['Pre Coro', 'PreChorus'],
+      ['Precoro', 'PreChorus'],
+      ['Pre-Estribillo', 'PreChorus'],
+      ['Puente', 'Bridge'],
+      ['Puente 2', 'Bridge 2'],
+      ['Etiqueta', 'Tag'],
+      ['Intro', 'Intro'],
+      ['Introducción', 'Intro'],
+      ['Entrada', 'Intro'],
+      ['Final', 'Ending'],
+      ['Cierre', 'Ending'],
+      ['Coda', 'Ending'],
+      ['Salida', 'Outro'],
+      ['Interludio', 'Interlude'],
+      ['Intermedio', 'Interlude'],
+      ['Instrumental', 'Interlude'],
+      ['Vamp', 'Vamp'],
+    ];
+    for (const [name, english] of spanish) expect([name, colorForGroup(name)]).toEqual([name, colorForGroup(english)]);
+    // Typed in Reflow: groups by those names, a repeated one repeating in the arrangement.
+    const { groups, arrangement } = parseLyrics('[Verso 1]\nUno\n\n[Coro]\nDos\n\n[Verso 2]\nTres\n\n[coro]\n\n[Puente]\nCuatro');
+    expect(groups.map((g) => [g.name, g.color])).toEqual([
+      ['Verso 1', colorForGroup('Verse 1')],
+      ['Coro', colorForGroup('Chorus')],
+      ['Verso 2', colorForGroup('Verse 2')],
+      ['Puente', colorForGroup('Bridge')],
+    ]);
+    expect(arrangement.map((id) => groups.find((g) => g.id === id)!.name)).toEqual(['Verso 1', 'Coro', 'Verso 2', 'Coro', 'Puente']);
+    // On a line of their own in pasted lyrics, the new ones start groups too.
+    expect(bracketHeadings('Pre-Estribillo\nYa viene\n\nSalida\nAmén')).toBe('[Pre-Estribillo]\nYa viene\n\n[Salida]\nAmén');
   });
 
   it('reads SongSelect lyrics: title, sections, and the footer as the song’s details', () => {

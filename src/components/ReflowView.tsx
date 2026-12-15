@@ -96,6 +96,8 @@ function FormattingHelp() {
         <dd>Starts a group</dd>
         <dt>blank line</dt>
         <dd>Starts a new slide</dd>
+        <dt>[Coro], [Verso 2]</dt>
+        <dd>Spanish names work too, colored as Chorus and Verse 2 are</dd>
         <dt>[Chorus] again</dt>
         <dd>With no lines under it, repeats the group in the arrangement</dd>
         <dt>~ text</dt>
