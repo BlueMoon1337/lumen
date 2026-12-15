@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getSequence, presentationToText } from '../lyrics';
+import { getSequence, HEADER, presentationToText } from '../lyrics';
 import { useStore } from '../store';
 import { count } from '../util';
 import type { Presentation } from '../types';
@@ -54,14 +54,28 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
     [p.id, setPresentationText],
   );
 
+  // A [Group] header half typed ("[Cor", "[]") waits: committed, it would be words, and the group's
+  // slides would join the one above (losing their looks) until the "]" is typed.
+  const input = useRef<HTMLTextAreaElement>(null);
+  const typingHeader = () => {
+    const el = input.current;
+    if (!el || document.activeElement !== el) return false;
+    const at = el.selectionStart;
+    const end = el.value.indexOf('\n', at);
+    const line = el.value.slice(el.value.lastIndexOf('\n', at - 1) + 1, end < 0 ? undefined : end).trim();
+    return line.startsWith('[') && !HEADER.test(line);
+  };
+
   const onChange = (value: string) => {
     setText(value);
     dirty.current = true;
     clearTimeout(pending.current);
-    pending.current = setTimeout(() => {
-      commit(value);
+    const later = () => {
+      if (typingHeader()) return void (pending.current = setTimeout(later, 300));
+      commit(latest.current);
       dirty.current = false;
-    }, 300);
+    };
+    pending.current = setTimeout(later, 300);
   };
 
   const slideCount = useMemo(() => getSequence(p).length, [p]);
@@ -76,6 +90,7 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
         </span>
       </div>
       <textarea
+        ref={input}
         className="reflow-input"
         value={text}
         onChange={(e) => onChange(e.target.value)}
@@ -114,7 +129,8 @@ function FormattingHelp() {
         <dd>Alone on a line: an empty line in the slide</dd>
       </dl>
       <p className="small-print muted">
-        Per-slide layout and backgrounds made in Edit are kept when you reflow, as long as the group keeps its name.
+        Per-slide layout and backgrounds made in Edit are kept when you reflow, also when a group is renamed or a slide moves to another
+        group.
       </p>
     </section>
   );

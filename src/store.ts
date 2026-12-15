@@ -844,14 +844,48 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
   // "Chorus 2") each find their own.
   const written = textGroupNames(p);
   const old = new Map(p.groups.map((g) => [(written.get(g.id) ?? g.name).toLowerCase(), g]));
-  const ids = new Map<string, string>();
-  const groups = parsed.groups.map((g) => {
+  const words = (sl: Slide) => sl.text.trim();
+  // Each group's old self: by its name, or, renamed ([Verse 1] made [Coro]), the one it has most of the words of.
+  const prevOf = new Map<Group, Group>();
+  const taken = new Set<string>();
+  for (const g of parsed.groups) {
     const prev = old.get(g.name.toLowerCase());
-    if (!prev) return g;
-    ids.set(g.id, prev.id);
-    const match = matchSlides(prev.slides, g.slides);
+    if (prev && !taken.has(prev.id)) {
+      prevOf.set(g, prev);
+      taken.add(prev.id);
+    }
+  }
+  for (const g of parsed.groups) {
+    if (prevOf.has(g)) continue;
+    const texts = new Set(g.slides.map(words).filter(Boolean));
+    let best: Group | undefined;
+    let most = 0;
+    for (const o of p.groups) {
+      const shared = taken.has(o.id) ? 0 : o.slides.filter((sl) => texts.has(words(sl))).length;
+      if (shared > most) {
+        best = o;
+        most = shared;
+      }
+    }
+    if (best) {
+      prevOf.set(g, best);
+      taken.add(best.id);
+    }
+  }
+  const matched = parsed.groups.map((g) => {
+    const prev = prevOf.get(g);
+    return { g, prev, match: prev ? matchSlides(prev.slides, g.slides) : [] };
+  });
+  // A slide moved to another group (or to one typed in new) is found by its words.
+  const used = new Set(matched.flatMap(({ match }) => match.flatMap((m) => (m ? [m.id] : []))));
+  const loose = new Map<string, Slide[]>();
+  for (const sl of p.groups.flatMap((g) => g.slides))
+    if (!used.has(sl.id) && words(sl)) loose.set(words(sl), [...(loose.get(words(sl)) ?? []), sl]);
+
+  const ids = new Map<string, string>();
+  const groups = matched.map(({ g, prev, match }) => {
     const slides = g.slides.map((slide, i) => {
-      const was = match[i];
+      const was = match[i] ?? (words(slide) ? loose.get(words(slide))?.shift() : undefined);
       // Everything about a slide but its words survives reflowing.
       return was
         ? {
@@ -867,9 +901,13 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
           }
         : slide;
     });
+    if (!prev) return { ...g, slides };
+    ids.set(g.id, prev.id);
     // Left as written, a numbered name is still the group's own ("Chorus", not "Chorus 2").
     const name = g.name === written.get(prev.id) ? prev.name : g.name;
-    return { ...g, id: prev.id, name, color: prev.color, slides };
+    // Renamed, it takes the new name's color, unless it was given one of its own.
+    const renamed = name.toLowerCase() !== prev.name.toLowerCase() && prev.color === colorForGroup(prev.name);
+    return { ...g, id: prev.id, name, color: renamed ? colorForGroup(name) : prev.color, slides };
   });
   return { groups, arrangement: parsed.arrangement.map((id) => ids.get(id) ?? id) };
 }

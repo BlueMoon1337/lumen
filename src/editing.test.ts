@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { adjustInset, centerInset } from './components/EditView';
 import { transitionState } from './components/TransitionPicker';
 import { buildFrame } from './frame';
-import { getSequence, presentationToText } from './lyrics';
+import { colorForGroup, getSequence, presentationToText } from './lyrics';
 import { useStore } from './store';
 import { applyStyles, copyrightLine, resolveTheme } from './theme';
 import { defaultThemes } from './seed';
@@ -57,6 +57,50 @@ describe('slide editing', () => {
         .map((sl) => sl.id),
     ).toEqual([b.id, c.id]);
     expect(buildFrame(useStore.getState()).slide?.text).toBe('c!');
+  });
+
+  it('keeps a renamed group’s slides as they were, and its color if it was given one', () => {
+    const get = make('[Verse 1]\na\n\nb\n\n[Chorus]\nc\n\n[Bridge]\nd');
+    const s = useStore.getState();
+    const [verse, chorus, bridge] = get().groups;
+    const look = { style: { color: '#ff0000' }, background: { type: 'color' as const, color: '#123456', color2: '#123456' } };
+    s.updateSlide(get().id, verse.slides[1].id, { ...look, label: { name: 'Lanterns', color: '#3b82f6' } });
+    s.updateSlide(get().id, chorus.slides[0].id, look);
+    s.updateGroup(get().id, bridge.id, { color: '#00ff00' });
+    s.goLive(get().id, 1);
+
+    s.setPresentationText(get().id, '[Verso 1]\na\n\nb\n\n[Coro]\nc\n\n[Puente]\nd');
+    const [v, c, b] = get().groups;
+    expect(v).toMatchObject({ id: verse.id, name: 'Verso 1', color: colorForGroup('Verse 1') });
+    expect(v.slides.map((sl) => sl.id)).toEqual(verse.slides.map((sl) => sl.id));
+    expect(v.slides[1]).toMatchObject({ ...look, label: { name: 'Lanterns' } });
+    expect(c).toMatchObject({ id: chorus.id, name: 'Coro', color: colorForGroup('Chorus') });
+    expect(c.slides[0]).toMatchObject({ id: chorus.slides[0].id, ...look });
+    // Its own color stays.
+    expect(b).toMatchObject({ id: bridge.id, name: 'Puente', color: '#00ff00' });
+    // The slide on screen is still the one on screen.
+    expect(buildFrame(useStore.getState()).slide?.text).toBe('b');
+    expect(get().arrangement).toEqual([verse.id, chorus.id, bridge.id]);
+  });
+
+  it('keeps a slide’s look when it moves to another group, or its header is taken out and typed again', () => {
+    const get = make('[Verse 1]\na\n\n[Chorus]\nc\n\nd');
+    const s = useStore.getState();
+    const d = get().groups[1].slides[1];
+    s.updateSlide(get().id, d.id, { style: { color: '#ff0000' } });
+
+    // Moved up into the verse.
+    s.setPresentationText(get().id, '[Verse 1]\na\n\nd\n\n[Chorus]\nc');
+    expect(get().groups[0].slides[1]).toMatchObject({ id: d.id, text: 'd', style: { color: '#ff0000' } });
+
+    // The chorus header taken out (its slide joins the verse), then typed in again as a new name.
+    s.setPresentationText(get().id, '[Verse 1]\na\n\nd\n\nc');
+    const c = get().groups[0].slides[2];
+    s.updateSlide(get().id, c.id, { style: { color: '#00ff00' } });
+    s.setPresentationText(get().id, '[Verse 1]\na\n\nd\n\n[Tag]\nc');
+    expect(get().groups.map((g) => g.name)).toEqual(['Verse 1', 'Tag']);
+    expect(get().groups[1].slides[0]).toMatchObject({ id: c.id, style: { color: '#00ff00' } });
+    expect(get().groups[0].slides[1]).toMatchObject({ id: d.id, style: { color: '#ff0000' } });
   });
 
   it('keeps a PowerPoint slide pasted into a song through a reflow', () => {
