@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   encodeJson,
   mediaUsedBy,
@@ -25,6 +25,7 @@ import {
   titleFromText,
 } from './lyrics';
 import { extensionsOf } from './components/ui';
+import { answerLibraries, dropFiles, useLibraryChoice } from './components/fileCommands';
 import { wrapLines } from './slideImages';
 import { DEFAULT_LIBRARIES, librariesFor, useStore } from './store';
 import type { Presentation, Theme } from './types';
@@ -269,6 +270,67 @@ describe('Lumen files', () => {
     expect(safeFileName('AC/DC: Live? "Best"')).toBe('AC DC Live Best');
     expect(safeFileName('...hidden')).toBe('hidden');
     expect(safeFileName('  ')).toBe('Untitled');
+  });
+});
+
+describe('Lumen files dropped on Lumen', () => {
+  /** A .lumen file of a new presentation, which then leaves the library. */
+  const lumenFile = (title: string) => {
+    const id = s().createPresentation({ title, category: 'song' }, '[Verse]\nLanterns');
+    const file = new File([encodeJson(presentationFile(s(), id))], `${title}.lumen`);
+    s().deletePresentation(id);
+    return file;
+  };
+  const libraryOf = (title: string) => {
+    const p = Object.values(s().presentations).find((x) => x.title === title && !x.hidden);
+    return p && s().libraries.find((l) => l.id === p.category)?.name;
+  };
+  const asked = () => vi.waitFor(() => expect(useLibraryChoice.getState().files.length).toBeGreaterThan(0));
+
+  it('ask which library: one for all, or each its own, a new one made once; one step to undo', async () => {
+    const files = ['Lanterns A', 'Lanterns B', 'Lanterns C'].map(lumenFile);
+    clearHistory();
+    const dropped = dropFiles(files);
+    await asked();
+    expect(useLibraryChoice.getState().files).toEqual(['Lanterns A.lumen', 'Lanterns B.lumen', 'Lanterns C.lumen']);
+    expect(s().dialog).toBe('importLibrary');
+    answerLibraries(['other', { name: 'Youth' }, { name: 'youth' }]);
+    await dropped;
+    expect(s().dialog).toBeNull();
+    expect([libraryOf('Lanterns A'), libraryOf('Lanterns B'), libraryOf('Lanterns C')]).toEqual(['Other', 'Youth', 'Youth']);
+    expect(s().libraries.filter((l) => l.name === 'Youth')).toHaveLength(1);
+
+    undo();
+    expect(libraryOf('Lanterns A')).toBeUndefined();
+    expect(libraryOf('Lanterns C')).toBeUndefined();
+    expect(s().libraries.some((l) => l.name === 'Youth')).toBe(false);
+  });
+
+  it('bring nothing in when the question is cancelled, and go where asked dropped on a playlist', async () => {
+    const file = lumenFile('Lanterns D');
+    const cancelled = dropFiles([file]);
+    await asked();
+    answerLibraries(null);
+    await cancelled;
+    expect(libraryOf('Lanterns D')).toBeUndefined();
+    expect(s().dialog).toBeNull();
+
+    const playlist = s().playlists[0];
+    const into = dropFiles([file], { playlistId: playlist.id, index: 0 });
+    await asked();
+    answerLibraries(['announcement']);
+    await into;
+    expect(libraryOf('Lanterns D')).toBe('Announcements');
+    const first = s().playlists[0].items[0];
+    expect(first.type === 'presentation' && s().presentations[first.presentationId].title).toBe('Lanterns D');
+  });
+
+  it('don’t ask for songs from elsewhere, or for themes', async () => {
+    const themes = new File([encodeJson(themesFile(s(), [theme('extra')]))], 'Extra.lumenthemes');
+    await dropFiles([new File(['Lanterns low\n\nLanterns high'], 'Lanterns E.txt'), themes]);
+    expect(useLibraryChoice.getState().files).toEqual([]);
+    expect(libraryOf('Lanterns E')).toBe(s().libraries.find((l) => l.id === s().libraryCategory)?.name);
+    expect(s().themes.some((t) => t.name === 'extra')).toBe(true);
   });
 });
 

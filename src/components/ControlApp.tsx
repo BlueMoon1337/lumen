@@ -13,7 +13,7 @@ import { startPlayerRemote } from '../remote';
 import { useStore } from '../store';
 import { editorHistoryState, onEditorHistory } from '../richText';
 import { isTypingTarget } from '../util';
-import { AskHost } from './Ask';
+import { AskHost, isAsking } from './Ask';
 import { AudioPlayer } from './AudioPlayer';
 import { BibleView } from './BibleView';
 import { CaptureDialog } from './CaptureDialog';
@@ -24,9 +24,9 @@ import { LabelsDialog, SettingsDialog } from './Dialogs';
 import { useEditKeys, useEditMenuState } from './editCommands';
 import { EditView } from './EditView';
 import { usePresentationKeys, usePresentationMenu } from './presentationCommands';
-import { exportTarget, importFileCommand, newPresentationCommand, runFileCommand } from './fileCommands';
+import { dropFiles, exportTarget, importFileCommand, newPresentationCommand, runFileCommand, useLibraryChoice } from './fileCommands';
 import { AudioLibraryDialog } from './AudioTab';
-import { ExportThemesDialog, SlideImagesDialog, TextImportDialog } from './FileDialogs';
+import { ExportThemesDialog, ImportLibraryDialog, SlideImagesDialog, TextImportDialog } from './FileDialogs';
 import { WelcomeDialog } from './IconChooser';
 import { LivePanel } from './LivePanel';
 import { LooksDialog } from './LooksDialog';
@@ -43,6 +43,7 @@ import { Sidebar } from './Sidebar';
 import { DEFAULT_PANES, setPaneSize, Splitter } from './Splitter';
 import { ThemeEditorDialog } from './ThemeEditor';
 import { Toolbar } from './Toolbar';
+import { hasOutsideFiles } from './ui';
 import { PairingPrompt } from './PlayerPairing';
 import { isSlideshow, ownFiles } from '../slideshows';
 
@@ -386,6 +387,34 @@ function PaneSplitters({
   );
 }
 
+/**
+ * Files dropped where nothing else takes them (the slides' background, the live panel, the
+ * toolbar…) come in as they would dropped on the library: Lumen files ask which library.
+ * Not while a window or question is open over Lumen.
+ */
+function useWindowFileDrop() {
+  useEffect(() => {
+    const takes = (e: DragEvent) =>
+      !e.defaultPrevented && hasOutsideFiles(e) && !useStore.getState().dialog && !useStore.getState().editingThemeId && !isAsking();
+    const over = (e: DragEvent) => {
+      if (!takes(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+    };
+    const drop = (e: DragEvent) => {
+      if (!takes(e)) return;
+      e.preventDefault();
+      void dropFiles(Array.from(e.dataTransfer!.files));
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
+}
+
 export default function ControlApp() {
   const dialog = useStore((s) => s.dialog);
   const setDialog = useCallback((d: typeof dialog) => useStore.getState().setUI({ dialog: d }), []);
@@ -393,6 +422,7 @@ export default function ControlApp() {
   const layout = mode === 'bible' ? 'show' : mode;
   const showMediaBin = useStore((s) => s.showMediaBin);
   const editingTheme = useStore((s) => s.editingThemeId);
+  const librarySeq = useLibraryChoice((s) => s.seq);
 
   const fonts = useStore((s) => s.fonts);
   // Unset until the first-launch welcome, which asks for it.
@@ -426,6 +456,7 @@ export default function ControlApp() {
   }, []);
   useUndoKeys();
   useReplacedMediaFiles();
+  useWindowFileDrop();
   useFileCommands();
   useAutoAdvance();
   useEffect(() => startScreenManager(), []);
@@ -520,6 +551,7 @@ export default function ControlApp() {
       {dialog === 'slideImages' && <SlideImagesDialog onClose={() => setDialog(null)} />}
       {dialog === 'exportThemes' && <ExportThemesDialog onClose={() => setDialog(null)} />}
       {dialog === 'audioLibrary' && <AudioLibraryDialog onClose={() => setDialog(null)} />}
+      {dialog === 'importLibrary' && <ImportLibraryDialog key={librarySeq} />}
       {editingTheme && <ThemeEditorDialog />}
       {!appIcon && <WelcomeDialog />}
       <Notices />

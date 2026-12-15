@@ -5459,6 +5459,39 @@ body.resizing-y * {
   margin: 0;
 }
 
+/* File drops: which library Lumen files go in */
+.import-library-question {
+  margin: 0;
+}
+
+.import-library-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.import-library-option select {
+  width: 180px;
+  flex: none;
+}
+
+.import-library-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-left: 22px;
+}
+
+.import-library-file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .theme-checks {
   display: flex;
   flex-direction: column;

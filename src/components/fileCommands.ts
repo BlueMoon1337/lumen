@@ -6,7 +6,7 @@
  */
 import { zipSync } from 'fflate';
 import { create } from 'zustand';
-import { IMPORT_ACCEPT, importFiles, newPresentation } from '../commands';
+import { extension, IMPORT_ACCEPT, importFiles, importLabel, newPresentation, type ImportInto } from '../commands';
 import { ownFiles } from '../slideshows';
 import {
   EXTENSIONS,
@@ -23,7 +23,7 @@ import { undoBatch } from '../history';
 import { getMediaBlob } from '../media';
 import { dismiss, notify } from '../notices';
 import { slideImages, type SlideImageOptions } from '../slideImages';
-import { useStore } from '../store';
+import { mimeFromName, useStore } from '../store';
 import type { Category } from '../types';
 import { promptDialog } from './Ask';
 import type { ContextEntries } from './ContextMenu';
@@ -151,7 +151,10 @@ export async function importSlideshowCommand() {
 
 /** Import ▸ Media…: images and videos to the media bin (the open media playlist too), audio to the Audio tab. */
 export async function importMediaCommand() {
-  const files = await pickFiles('image/*,video/*,audio/*', true, 'Images, Videos and Audio');
+  await addToMediaBin(await pickFiles('image/*,video/*,audio/*', true, 'Images, Videos and Audio'));
+}
+
+async function addToMediaBin(files: File[]) {
   if (!files.length) return;
   const s = st();
   s.setUI({ showMediaBin: true });
@@ -181,6 +184,83 @@ export async function readClipboard(): Promise<string> {
 export async function importBibleCommand() {
   const files = await pickFiles('.rvbible', true, 'ProPresenter Bibles');
   if (files.length) await importFiles(files);
+}
+
+// ---- Dropped files ----------------------------------------------------------------------------
+
+/** Lumen files that bring presentations: dropped, they ask which library those go in. */
+const ASKS_LIBRARY = ['lumen', 'lumenbundle', 'lumenplaylist'];
+
+const isMedia = (file: File) => /^(image|video|audio)\//.test(file.type || mimeFromName(file.name));
+
+/** A library chosen for dropped files: one Lumen has (its id), or a new one by this name. */
+export type LibraryChoice = Category | { name: string };
+
+/** The open Import question: the Lumen files' names, and what to do with the answer. */
+export const useLibraryChoice = create<{
+  files: string[];
+  resolve: ((choice: LibraryChoice[] | null) => void) | null;
+  /** Counts questions, so each starts afresh. */
+  seq: number;
+}>(() => ({ files: [], resolve: null, seq: 0 }));
+
+/** Asks which library each file's presentations go in: one each, in order. Null when cancelled. */
+export function chooseLibraries(files: string[]): Promise<LibraryChoice[] | null> {
+  return new Promise((resolve) => {
+    // Files dropped while it's asking cancel the first question and ask about the new ones.
+    useLibraryChoice.getState().resolve?.(null);
+    useLibraryChoice.setState((q) => ({ files, resolve, seq: q.seq + 1 }));
+    st().setUI({ dialog: 'importLibrary' });
+    // Closed another way (another window opened in its place), it was cancelled.
+    const stop = useStore.subscribe((s) => {
+      if (s.dialog === 'importLibrary') return;
+      stop();
+      if (useLibraryChoice.getState().resolve === resolve) answerLibraries(null);
+    });
+  });
+}
+
+/** Answers the question (null for Cancel) and closes it. */
+export function answerLibraries(choice: LibraryChoice[] | null) {
+  const { resolve } = useLibraryChoice.getState();
+  useLibraryChoice.setState({ files: [], resolve: null });
+  if (st().dialog === 'importLibrary') st().setUI({ dialog: null });
+  resolve?.(choice);
+}
+
+/**
+ * Files dropped on Lumen: on the library, a playlist (`into`), the slides, the media bin or anywhere
+ * else in the window. Pictures, videos and audio go in the media bin; songs, playlists, Bibles and
+ * slideshows are imported as File ▸ Import ▸ File… would. Lumen files first ask which library their
+ * presentations go in (several: whether all to one library, or to different ones). Dropped on a
+ * library in the sidebar, files go in that one without asking (src/components/Sidebar.tsx).
+ */
+export async function dropFiles(files: File[], into?: ImportInto) {
+  const media = files.filter(isMedia);
+  const rest = files.filter((f) => !isMedia(f));
+  if (media.length) void addToMediaBin(media);
+  if (!rest.length) return;
+  const open = st().libraryCategory;
+  const asking = rest.filter((f) => ASKS_LIBRARY.includes(extension(f)));
+  if (!asking.length) return importFiles(rest, open, into);
+  const chosen = await chooseLibraries(asking.map((f) => f.name));
+  if (!chosen) return;
+  await undoBatch(importLabel(rest), async () => {
+    // A new library is made once, however many files go in it; one named like a library Lumen has is that one.
+    const made = new Map<string, Category>();
+    const libraryOf = (choice: LibraryChoice) => {
+      if (typeof choice === 'string') return choice;
+      const key = choice.name.toLowerCase();
+      let id = made.get(key) ?? st().libraries.find((l) => l.name.toLowerCase() === key)?.id;
+      if (!id) made.set(key, (id = st().createLibrary(choice.name)));
+      return id;
+    };
+    const libraries = new Map(asking.map((f, i) => [f, libraryOf(chosen[i] ?? open)]));
+    await importFiles(rest, (f) => libraries.get(f) ?? open, into);
+    // One nothing came into (its file couldn't be read) isn't left behind.
+    for (const id of made.values())
+      if (!Object.values(st().presentations).some((p) => p.category === id && !p.hidden)) st().deleteLibrary(id);
+  });
 }
 
 // ---- Export -----------------------------------------------------------------------------------

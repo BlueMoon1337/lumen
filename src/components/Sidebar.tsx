@@ -6,7 +6,7 @@ import { useStore } from '../store';
 import type { Category } from '../types';
 import { openContextMenu, type ContextEntries } from './ContextMenu';
 import { deleteLibrary, deletePlaylist, removePlaylistItem } from './deleting';
-import { importFileCommand, newLibrary, newPlaylist, newPresentationNamed } from './fileCommands';
+import { dropFiles, importFileCommand, newLibrary, newPlaylist, newPresentationNamed } from './fileCommands';
 import {
   libraryMenu,
   playlistHeaderMenu,
@@ -20,6 +20,7 @@ import { undoBatch } from '../history';
 import { actedOn, clickSelection, isExtending, useLibrarySelection, usePlaylistSelection } from '../selection';
 import {
   draggedIds,
+  hasOutsideFiles,
   setDragLabel,
   DRAG_PLAYLIST_ITEM,
   DRAG_PLAYLIST_ITEM_IDS,
@@ -182,12 +183,12 @@ function Collections() {
             onRename={(name) => s.renamePlaylist(pl.id, name)}
             onDelete={playlists.length > 1 ? () => deletePlaylist(pl.id) : undefined}
             menu={() => playlistMenu(pl, () => setRenaming(pl.id))}
-            title="Double-click to rename. Drag to reorder. Drop presentations here to add them."
+            title="Double-click to rename. Drag to reorder. Drop presentations or files here to add them."
             onDragOver={(e) => {
               if (hasDrag(e, DRAG_PLAYLIST)) {
                 e.preventDefault();
                 setMoving({ id: pl.id, at: halfOf(e) });
-              } else if (hasDrag(e, DRAG_PRESENTATION)) {
+              } else if (hasDrag(e, DRAG_PRESENTATION) || hasOutsideFiles(e)) {
                 e.preventDefault();
                 setDropTarget(pl.id);
               }
@@ -207,6 +208,9 @@ function Collections() {
               }
               const ids = draggedIds(e, DRAG_PRESENTATION, DRAG_PRESENTATION_IDS);
               if (ids.length) addedNotice(s.addManyToPlaylist(ids, undefined, pl.id), ids.length, pl.name);
+              // Files go in at the end of it (Lumen files ask which library first).
+              else if (e.dataTransfer.files.length)
+                void dropFiles(Array.from(e.dataTransfer.files), { playlistId: pl.id, index: pl.items.length });
             }}
           />
         ))}
@@ -381,7 +385,8 @@ function LibraryItems() {
       onDrop={(e) => {
         e.preventDefault();
         setDropping(false);
-        void importFiles(Array.from(e.dataTransfer.files), category);
+        // Lumen files ask which library (this one to start with); the rest come into this one.
+        void dropFiles(Array.from(e.dataTransfer.files));
       }}
     >
       <SectionHeader
@@ -506,8 +511,7 @@ function PlaylistItems() {
     e.preventDefault();
     const to = dropIndex ?? items.length;
     setDropIndex(null);
-    if (e.dataTransfer.files.length)
-      return void importFiles(Array.from(e.dataTransfer.files), undefined, { playlistId: playlist.id, index: to });
+    if (e.dataTransfer.files.length) return void dropFiles(Array.from(e.dataTransfer.files), { playlistId: playlist.id, index: to });
     const ids = draggedIds(e, DRAG_PRESENTATION, DRAG_PRESENTATION_IDS);
     if (ids.length) return void addedNotice(s.addManyToPlaylist(ids, to), ids.length, playlist.name);
     // An entry, or the highlighted ones it was dragged with, in their order.

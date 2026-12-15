@@ -3,7 +3,16 @@ import { getSequence, parseLyrics, readLyrics, slidesEvery, titleFromText } from
 import { notify } from '../notices';
 import { IMAGE_SIZES, type ImageFormat } from '../slideImages';
 import { useStore } from '../store';
-import { exportSlideImages, exportThemes, readClipboard, useFileDialogs } from './fileCommands';
+import { promptDialog } from './Ask';
+import {
+  answerLibraries,
+  exportSlideImages,
+  exportThemes,
+  readClipboard,
+  useFileDialogs,
+  useLibraryChoice,
+  type LibraryChoice,
+} from './fileCommands';
 import { LibraryOptions } from './Sidebar';
 import { Dialog } from './ui';
 
@@ -202,6 +211,143 @@ export function ExportThemesDialog({ onClose }: { onClose: () => void }) {
           }}
         >
           Export…
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** The option that makes a new library, and the start of a new one's value ("new:Name"). */
+const NEW_LIBRARY = '+new';
+const NEW = 'new:';
+
+/** A library to import into: Lumen's, the new ones named in this question, or New Library…. */
+function LibrarySelect({
+  value,
+  onChange,
+  added,
+  onNew,
+  disabled,
+  label,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  added: string[];
+  onNew: (then: (value: string) => void) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <select
+      value={value}
+      disabled={disabled}
+      aria-label={label}
+      onChange={(e) => (e.target.value === NEW_LIBRARY ? onNew(onChange) : onChange(e.target.value))}
+    >
+      <LibraryOptions />
+      {added.map((name) => (
+        <option key={name} value={NEW + name}>
+          {name} (new)
+        </option>
+      ))}
+      <option value={NEW_LIBRARY}>New Library…</option>
+    </select>
+  );
+}
+
+/**
+ * Lumen files dropped on Lumen: which library their presentations go in (the open one to start
+ * with). Several: all to one library, or each to its own (src/components/fileCommands.ts dropFiles).
+ */
+export function ImportLibraryDialog() {
+  const files = useLibraryChoice((s) => s.files);
+  const [one, setOne] = useState(() => {
+    const { libraries, libraryCategory } = useStore.getState();
+    return libraries.some((l) => l.id === libraryCategory) ? libraryCategory : (libraries[0]?.id ?? '');
+  });
+  const [split, setSplit] = useState(false);
+  const [each, setEach] = useState<string[] | null>(null);
+  const [added, setAdded] = useState<string[]>([]);
+  if (!files.length) return null;
+
+  const newLibrary = (then: (value: string) => void) =>
+    void promptDialog({ title: 'New Library', defaultValue: 'New Library', placeholder: 'Library name', confirmLabel: 'OK' }).then(
+      (name) => {
+        if (!name) return;
+        const key = name.toLowerCase();
+        // A name Lumen has already is that library.
+        const mine = useStore.getState().libraries.find((l) => l.name.toLowerCase() === key);
+        if (mine) return then(mine.id);
+        const same = added.find((n) => n.toLowerCase() === key);
+        if (!same) setAdded([...added, name]);
+        then(NEW + (same ?? name));
+      },
+    );
+  const choiceOf = (value: string): LibraryChoice => (value.startsWith(NEW) ? { name: value.slice(NEW.length) } : value);
+  const rows = each ?? files.map(() => one);
+  const importThem = () => answerLibraries((split ? rows : files.map(() => one)).map(choiceOf));
+  const select = { added, onNew: newLibrary };
+  const playlist = /\.lumenplaylist$/i.test(files[0]);
+
+  return (
+    <Dialog
+      title={files.length === 1 ? `Import “${files[0]}”` : `Import ${files.length} Lumen Files`}
+      onClose={() => answerLibraries(null)}
+      className="import-library-dialog"
+    >
+      {files.length === 1 ? (
+        <label className="field">
+          {playlist ? 'Which library should its presentations go in? The playlist comes in too.' : 'Which library should it go in?'}
+          <LibrarySelect {...select} value={one} onChange={setOne} label="Library" />
+        </label>
+      ) : (
+        <>
+          <p className="import-library-question">Are they all going to one library, or to different ones?</p>
+          <div className="import-library-option">
+            <label className="check-row">
+              <input type="radio" name="import-library" checked={!split} onChange={() => setSplit(false)} />
+              All to one library
+            </label>
+            <LibrarySelect {...select} value={one} onChange={setOne} disabled={split} label="Library for all of them" />
+          </div>
+          <label className="check-row">
+            <input
+              type="radio"
+              name="import-library"
+              checked={split}
+              onChange={() => {
+                setSplit(true);
+                // Each starts in the library chosen for all of them.
+                if (!each) setEach(files.map(() => one));
+              }}
+            />
+            To different libraries
+          </label>
+          {split && (
+            <div className="import-library-files">
+              {files.map((name, i) => (
+                <div key={i} className="import-library-option">
+                  <span className="import-library-file" title={name}>
+                    {name}
+                  </span>
+                  <LibrarySelect
+                    {...select}
+                    value={rows[i]}
+                    onChange={(v) => setEach(rows.map((r, j) => (j === i ? v : r)))}
+                    label={`Library for ${name}`}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <div className="dialog-actions">
+        <button className="btn" onClick={() => answerLibraries(null)}>
+          Cancel
+        </button>
+        <button className="btn primary" autoFocus disabled={!one} onClick={importThem}>
+          Import
         </button>
       </div>
     </Dialog>

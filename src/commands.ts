@@ -20,6 +20,12 @@ import { readTextFile, uid } from './util';
 /** File types File ▸ Import ▸ File… and drag-and-drop accept. */
 export const IMPORT_ACCEPT = '.pro,.proplaylist,.txt,.rvbible,.lumen,.lumenbundle,.lumenplaylist,.lumenthemes,.pptx,.key,text/plain';
 
+/** Files `importFiles` takes (or explains it can't: old PowerPoint and ProPresenter 6), rather than the media bin. */
+export const isImportFile = (file: File) =>
+  ['pro', 'proplaylist', 'txt', 'rvbible', 'lumen', 'lumenbundle', 'lumenplaylist', 'lumenthemes', 'pptx', 'key', 'ppt', 'pro6'].includes(
+    extension(file),
+  );
+
 export interface LumenImportResult {
   presentationIds: string[];
   playlistId: string | null;
@@ -97,7 +103,7 @@ export function newPresentation(category: Category = 'song', title?: string): st
 const NEW_GROUP_COLOR = '#5f6368';
 
 const baseName = (file: File) => file.name.replace(/\.[^.]+$/, '');
-const extension = (file: File) => file.name.toLowerCase().match(/\.([^.]+)$/)?.[1] ?? '';
+export const extension = (file: File) => file.name.toLowerCase().match(/\.([^.]+)$/)?.[1] ?? '';
 
 /** Songs set in Copperplate in ProPresenter get the matching Lumen theme: transparent, no shadow, wide text box. */
 function themeFor(data: ImportedPresentation): string | undefined {
@@ -286,12 +292,23 @@ export interface ImportInto {
   index: number;
 }
 
-/** Imports songs, playlists, lyrics and Bibles; the whole import is one step to undo. */
-export function importFiles(files: File[], category: Category = useStore.getState().libraryCategory, into?: ImportInto) {
-  return undoBatch(files.length === 1 ? `Import ${files[0].name}` : `Import ${files.length} Files`, () => importAll(files, category, into));
+/** What Edit ▸ Undo calls an import of these files. */
+export const importLabel = (files: File[]) => (files.length === 1 ? `Import ${files[0].name}` : `Import ${files.length} Files`);
+
+/**
+ * Imports songs, playlists, lyrics and Bibles; the whole import is one step to undo. Presentations go
+ * in `category`: one library for all the files, or each file's own.
+ */
+export function importFiles(
+  files: File[],
+  category: Category | ((file: File) => Category) = useStore.getState().libraryCategory,
+  into?: ImportInto,
+) {
+  const libraryOf = typeof category === 'function' ? category : () => category;
+  return undoBatch(importLabel(files), () => importAll(files, libraryOf, into));
 }
 
-async function importAll(files: File[], category: Category, into?: ImportInto) {
+async function importAll(files: File[], libraryOf: (file: File) => Category, into?: ImportInto) {
   if (!files.length) return;
   const working =
     files.length > 3 || files.some((f) => ['rvbible', 'proplaylist', 'lumenbundle', 'lumenplaylist', 'pptx', 'key'].includes(extension(f)))
@@ -310,10 +327,11 @@ async function importAll(files: File[], category: Category, into?: ImportInto) {
   let lastId: string | null = null;
   /** The presentations the files brought (new, or already in the library), outside playlist files. */
   const brought: string[] = [];
-  let lastCategory = category;
+  let lastCategory = libraryOf(files[0]);
   let openPlaylist: string | null = null;
 
   for (const file of files) {
+    const category = libraryOf(file);
     try {
       switch (extension(file)) {
         case 'pro': {

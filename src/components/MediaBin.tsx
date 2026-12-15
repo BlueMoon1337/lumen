@@ -5,6 +5,7 @@ import { useThumbnail } from '../thumbnails';
 import { convertHeicPhotos } from '../heic';
 import { dismiss, notify } from '../notices';
 import { undoBatch } from '../history';
+import { isImportFile } from '../commands';
 import { mimeFromName, useStore } from '../store';
 import { fitsTab, type MediaItem, type MediaPlaylist } from '../types';
 import { foldText, formatDuration } from '../util';
@@ -89,6 +90,12 @@ export async function importMediaFiles(
   playlistId?: string | null,
   options?: { background?: boolean; countdown?: boolean; outro?: boolean; logo?: boolean },
 ): Promise<MediaItem[]> {
+  // Lumen files, songs, playlists and Bibles dropped here are imported as they would be on the library (Lumen files ask which library).
+  const elsewhere = chosen.filter(isImportFile);
+  if (elsewhere.length) {
+    chosen = chosen.filter((f) => !isImportFile(f));
+    void import('./fileCommands').then((m) => m.dropFiles(elsewhere));
+  }
   // iPhone photos (HEIC) become JPEGs first, so every screen can show them.
   let working: number | null = null;
   const { files, converted, failed } = await convertHeicPhotos(chosen, (count) => {
