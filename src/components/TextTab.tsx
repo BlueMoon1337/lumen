@@ -100,7 +100,7 @@ function useHeldRepeat() {
       window.removeEventListener('pointerup', stop);
     };
     stopRef.current = stop;
-    // Let go anywhere, or Lumen left (⌘-Tab while holding), it stops.
+    // Let go anywhere, it stops; so does Lumen left mid-hold (⌘-Tab), as the letting go may never reach it.
     window.addEventListener('blur', stop);
     window.addEventListener('pointerup', stop);
     timer.current = window.setTimeout(next, REPEAT_AFTER);
@@ -156,9 +156,11 @@ export function Stepper({
       // The focus stays where it was (the slide's text, say).
       e.preventDefault();
       setDraft(null);
+      // Only letting go stops it: the pointer can wander off the arrow, even out of the window.
+      e.currentTarget.setPointerCapture(e.pointerId);
       repeat.start(() => by(sign));
     },
-    onPointerLeave: repeat.stop,
+    onLostPointerCapture: repeat.stop,
     onPointerCancel: repeat.stop,
     // From the keyboard or VoiceOver (no pointer): one step.
     onClick: (e: ReactMouseEvent) => e.detail === 0 && by(sign),
