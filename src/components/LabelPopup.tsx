@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { LABEL_SWATCHES, labelPresets } from '../labels';
+import { LABEL_SWATCHES, labelPresets, presentationLabels } from '../labels';
 import { useStore } from '../store';
 import type { ColorLabel } from '../types';
 import { closePopup } from './ContextMenu';
@@ -15,6 +15,11 @@ const DEFAULT_COLOR = '#e07b28';
  */
 export function LabelPopup({ presentationId, slideIds }: { presentationId: string; slideIds: string[] }) {
   const presets = useStore((s) => labelPresets(s.settings));
+  // The presentation's other labels, after the saved ones: as they were when it opened, not the one being typed.
+  const [own] = useState(() => {
+    const s = useStore.getState();
+    return presentationLabels(s.presentations[presentationId], labelPresets(s.settings));
+  });
   const first = useStore((s) => {
     const p = s.presentations[presentationId];
     return p?.groups.flatMap((g) => g.slides).find((sl) => sl.id === slideIds[0])?.label;
@@ -91,11 +96,12 @@ export function LabelPopup({ presentationId, slideIds }: { presentationId: strin
           </button>
           {listOpen && (
             <div className="label-combo-list" role="listbox">
-              {presets.map((l) => (
+              {[...presets, ...own].map((l, i) => (
                 <button
                   key={`${l.name}\u0000${l.color}`}
                   type="button"
                   role="option"
+                  className={i === presets.length ? 'label-combo-own' : undefined}
                   aria-selected={l.name === name && l.color === color}
                   onClick={() => {
                     change({ name: l.name, color: l.color });
@@ -106,7 +112,7 @@ export function LabelPopup({ presentationId, slideIds }: { presentationId: strin
                   {l.name}
                 </button>
               ))}
-              {presets.length === 0 && <span className="muted">No saved labels</span>}
+              {presets.length + own.length === 0 && <span className="muted">No saved labels</span>}
             </div>
           )}
         </div>

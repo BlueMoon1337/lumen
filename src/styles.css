@@ -6323,6 +6323,21 @@ h3.looks-name {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
 }
 
+/* The presentation's own labels, after the saved ones: a line between. */
+.label-combo-list button.label-combo-own {
+  margin-top: 5px;
+  position: relative;
+}
+
+.label-combo-list button.label-combo-own::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 4px;
+  right: 4px;
+  border-top: 1px solid #4d4d4d;
+}
+
 .label-combo-list button {
   display: flex;
   align-items: center;

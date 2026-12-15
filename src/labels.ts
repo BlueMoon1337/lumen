@@ -1,5 +1,5 @@
 import { PROPRESENTER_GROUPS } from './lyrics';
-import type { ColorLabel, Settings } from './types';
+import type { ColorLabel, Presentation, Settings } from './types';
 
 /** The groups offered when assigning slides: ProPresenter's, with its colors. Colors match imported and typed lyrics. */
 export const DEFAULT_GROUPS: ColorLabel[] = PROPRESENTER_GROUPS.map((g) => ({ ...g }));
@@ -49,6 +49,23 @@ export const DEFAULT_LABELS: ColorLabel[] = [
 
 export const groupPresets = (settings: Pick<Settings, 'groupPresets'>) => settings.groupPresets ?? DEFAULT_GROUPS;
 export const labelPresets = (settings: Pick<Settings, 'labelPresets'>) => settings.labelPresets ?? DEFAULT_LABELS;
+
+/** The same label: the same name and color. */
+export const sameLabel = (a: ColorLabel | undefined, b: ColorLabel | undefined) => !!a && !!b && a.name === b.name && a.color === b.color;
+
+/**
+ * The labels a presentation's slides have besides the saved ones, once each, in slide order: the
+ * Label menus offer them, so a label made up for one slide is a click away on the others.
+ */
+export function presentationLabels(p: Pick<Presentation, 'groups'> | undefined, saved: ColorLabel[]): ColorLabel[] {
+  const found: ColorLabel[] = [];
+  for (const g of p?.groups ?? [])
+    for (const sl of g.slides) {
+      const l = sl.label;
+      if (l && !saved.some((x) => sameLabel(x, l)) && !found.some((x) => sameLabel(x, l))) found.push({ name: l.name, color: l.color });
+    }
+  return found;
+}
 
 /** Colors offered for groups and labels. */
 export const LABEL_SWATCHES: ColorLabel[] = [

@@ -11,7 +11,7 @@ import {
   type Ref,
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
+import { groupPresets, LABEL_SWATCHES, labelPresets, presentationLabels } from '../labels';
 import { colorForGroup, getSequence, UNNAMED_GROUP } from '../lyrics';
 import { linkedText } from '../textEffects';
 import { canUngroup } from '../slideOps';
@@ -32,7 +32,7 @@ import {
   type Mark,
 } from '../richText';
 import { inkFor, resolveTheme, slideTheme, toFrameBackground } from '../theme';
-import type { Category, Group, MediaItem, Presentation, Slide, Theme, ThemeBackground } from '../types';
+import type { Category, ColorLabel, Group, MediaItem, Presentation, Slide, Theme, ThemeBackground } from '../types';
 import {
   BackgroundFill,
   CANVAS_H,
@@ -1283,14 +1283,14 @@ function LabelSection({ presentation: p, slide }: { presentation: Presentation; 
   const presets = useStore((s) => labelPresets(s.settings));
   const s = useStore.getState();
   const set = (label: Slide['label']) => s.setSlideLabel(p.id, slide.id, label);
-  const custom = slide.label && !presets.some((l) => labelKey(l) === labelKey(slide.label));
+  // Then the presentation's other labels (this slide's own among them).
+  const own = presentationLabels(p, presets);
+  const item = (l: ColorLabel) => ({ type: 'item' as const, value: labelKey(l), label: l.name, swatch: l.color });
   const entries: MenuEntry[] = [
     { type: 'item', value: '', label: 'None' },
     { type: 'separator' },
-    ...presets.map((l) => ({ type: 'item' as const, value: labelKey(l), label: l.name, swatch: l.color })),
-    ...(custom && slide.label
-      ? [{ type: 'item' as const, value: labelKey(slide.label), label: slide.label.name, swatch: slide.label.color }]
-      : []),
+    ...presets.map(item),
+    ...(own.length ? [{ type: 'separator' as const }, ...own.map(item)] : []),
     { type: 'separator' },
     { type: 'item', value: '\u0000edit', label: 'Edit Labels…' },
   ];
@@ -1304,7 +1304,7 @@ function LabelSection({ presentation: p, slide }: { presentation: Presentation; 
           entries={entries}
           onChange={(v) => {
             if (v === '\u0000edit') editGroupsAndLabels('labels');
-            else set(presets.find((l) => labelKey(l) === v) ?? (v ? slide.label : undefined));
+            else set([...presets, ...own].find((l) => labelKey(l) === v) ?? (v ? slide.label : undefined));
           }}
         />
       </Field>

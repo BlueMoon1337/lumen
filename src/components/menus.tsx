@@ -4,7 +4,7 @@ import { useMissingMedia } from '../media';
 import { undoBatch } from '../history';
 import { revealLibrary, revealPresentation } from '../libraryFiles';
 import { notify } from '../notices';
-import { groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
+import { groupPresets, LABEL_SWATCHES, labelPresets, presentationLabels, sameLabel } from '../labels';
 import { colorForGroup, UNNAMED_GROUP } from '../lyrics';
 import { canUngroup, type SlideScope } from '../slideOps';
 import { isNewSlide, useStore } from '../store';
@@ -174,7 +174,8 @@ function labelEntries(p: Presentation, slide: Slide, ids: string[], anchor?: Ele
   const s = st();
   const set = (label: Slide['label']) => s.setSlideLabels(p.id, ids, label);
   const presets = labelPresets(s.settings);
-  const custom = slide.label && !presets.some((l) => l.name === slide.label?.name && l.color === slide.label.color);
+  // Then the presentation's other labels (the slide's own among them).
+  const own = presentationLabels(p, presets);
   const popup = <LabelPopup presentationId={p.id} slideIds={ids} />;
   return [
     {
@@ -184,13 +185,9 @@ function labelEntries(p: Presentation, slide: Slide, ids: string[], anchor?: Ele
     '-',
     { label: 'None', checked: !slide.label, action: () => set(undefined) },
     '-',
-    ...presets.map((l) => ({
-      label: l.name,
-      swatch: l.color,
-      checked: slide.label?.name === l.name && slide.label.color === l.color,
-      action: () => set(l),
-    })),
-    custom && slide.label && { label: slide.label.name, swatch: slide.label.color, checked: true, action: () => set(slide.label) },
+    ...presets.map((l) => ({ label: l.name, swatch: l.color, checked: sameLabel(slide.label, l), action: () => set(l) })),
+    own.length > 0 && '-',
+    ...own.map((l) => ({ label: l.name, swatch: l.color, checked: sameLabel(slide.label, l), action: () => set(l) })),
     '-',
     { label: 'Edit Labels…', action: () => editGroupsAndLabels('labels') },
   ];
