@@ -363,6 +363,11 @@ describe('text from the clipboard', () => {
     expect(colorForGroup('Precoro')).toBe(colorForGroup('PreChorus'));
   });
 
+  it('take a group’s name with brackets of its own, and marks after it', () => {
+    const { groups } = parseLyrics('[Chorus [Final]]\na\n\n[[Instrumental]] (2x)\nb\n\n[Coro] [Final]\nc');
+    expect(groups.map((g) => g.name)).toEqual(['Chorus [Final]', '[Instrumental]', 'Coro']);
+  });
+
   it('leave off the marks for the band after a group’s name', () => {
     const sheet = [
       '[Verso 1] ( 2x )',

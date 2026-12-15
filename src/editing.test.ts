@@ -103,6 +103,32 @@ describe('slide editing', () => {
     expect(get().groups[0].slides[1]).toMatchObject({ id: d.id, style: { color: '#ff0000' } });
   });
 
+  it('keeps the repeats of a group renamed in only its first header', () => {
+    const get = make('[Verse 1]\na\n\n[Chorus]\nc\n\n[Verse 2]\nb\n\n[Chorus]');
+    const [verse, chorus, verse2] = get().groups;
+    useStore.getState().setPresentationText(get().id, '[Verse 1]\na\n\n[Coro]\nc\n\n[Verse 2]\nb\n\n[Chorus] (2x)');
+    expect(get().groups.map((g) => g.name)).toEqual(['Verse 1', 'Coro', 'Verse 2']);
+    expect(get().arrangement).toEqual([verse.id, chorus.id, verse2.id, chorus.id]);
+    expect(presentationToText(get())).toBe('[Verse 1]\na\n\n[Coro]\nc\n\n[Verse 2]\nb\n\n[Coro]');
+    // A header naming no group, renamed or not, is still left out.
+    useStore.getState().setPresentationText(get().id, '[Verse 1]\na\n\n[Coro]\nc\n\n[Verse 2]\nb\n\n[Bridge]');
+    expect(get().arrangement).toEqual([verse.id, chorus.id, verse2.id]);
+  });
+
+  it('keeps a group whose name has brackets of its own through a reflow', () => {
+    for (const name of ['Chorus [Final]', '[Instrumental]', 'Coro] (2x']) {
+      useStore.getState().clearAll();
+      const get = make('[Verse 1]\na\n\n[Chorus]\nc');
+      const chorus = get().groups[1];
+      useStore.getState().updateGroup(get().id, chorus.id, { name });
+      useStore.getState().setPresentationText(get().id, presentationToText(get()).replace('a', 'a changed'));
+      expect(get().groups.map((g) => [g.id, g.name, g.slides.map((sl) => sl.text)])).toEqual([
+        [get().groups[0].id, 'Verse 1', ['a changed']],
+        [chorus.id, name, ['c']],
+      ]);
+    }
+  });
+
   it('keeps a PowerPoint slide pasted into a song through a reflow', () => {
     const get = make('[Verse 1]\na\n\nb');
     const s = useStore.getState();

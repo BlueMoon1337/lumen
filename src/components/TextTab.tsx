@@ -155,6 +155,12 @@ export function Stepper({
       if (e.button !== 0) return;
       // The focus stays where it was (the slide's text, say).
       e.preventDefault();
+      // A number typed and not yet entered counts: the arrow steps from it.
+      const typed = draft === null ? NaN : parseFloat(draft);
+      if (Number.isFinite(typed) && clamp(typed) !== latest.current.value) {
+        latest.current.value = clamp(typed);
+        latest.current.onChange(clamp(typed));
+      }
       setDraft(null);
       repeat.start(() => by(sign));
     },

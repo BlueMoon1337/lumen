@@ -132,8 +132,11 @@ export function colorForGroup(name: string): string {
   return (number && BY_KEY.get(groupKey(`${family} ${number}`))) || BY_KEY.get(groupKey(family))!;
 }
 
-/** A [Group] line: its name, and nothing after it but marks for the band ("[Coro] ( 2x )", "[Coro] [Final]"). */
-export const HEADER = new RegExp(String.raw`^\[([^\]]+)\]${MARKS}$`, 'iu');
+/**
+ * A [Group] line: its name, and nothing after it but marks for the band ("[Coro] ( 2x )", "[Coro] [Final]").
+ * The name can have brackets of its own: "[Chorus [Final]]" is the group "Chorus [Final]".
+ */
+export const HEADER = new RegExp(String.raw`^\[(.+?)\]${MARKS}$`, 'iu');
 
 /** A slide with no words (a blank, or one showing only its media), so it isn't lost in the text. */
 export const BLANK_SLIDE = '(blank)';
@@ -144,6 +147,12 @@ const needsEscape = (line: string) => {
   // A section's name alone ("Chorus") too: a text file read back would take it for a header.
   return HEADER.test(t) || SECTION_LINE.test(t) || /^[~>\\]/.test(t) || t === BLANK_SLIDE;
 };
+
+/** A header with no lines under it and no group of its name before it, and where it was in the arrangement. */
+export interface UnplacedRepeat {
+  name: string;
+  at: number;
+}
 
 /**
  * Parses editor text into groups and an arrangement.
@@ -156,9 +165,10 @@ const needsEscape = (line: string) => {
  *   \[Repeat 2x]       words that would otherwise be read as the above
  *
  * A header that repeats an earlier group name with no lines of its own
- * repeats that group in the arrangement.
+ * repeats that group in the arrangement. One naming a group the text doesn't have (a [Chorus] left
+ * under the old name once the chorus is renamed) is left out, and put in `unplaced` if it's given.
  */
-export function parseLyrics(text: string): { groups: Group[]; arrangement: string[] } {
+export function parseLyrics(text: string, unplaced?: UnplacedRepeat[]): { groups: Group[]; arrangement: string[] } {
   const groups: Group[] = [];
   const arrangement: string[] = [];
   const byName = new Map<string, Group>();
@@ -194,7 +204,7 @@ export function parseLyrics(text: string): { groups: Group[]; arrangement: strin
       groups.push(group);
       byName.set(name.toLowerCase(), group);
       arrangement.push(group.id);
-    }
+    } else unplaced?.push({ name: current.name, at: arrangement.length });
     current = null;
   };
 
@@ -298,6 +308,48 @@ export function textGroupNames(p: Pick<Presentation, 'groups' | 'arrangement'>):
   }
   for (const group of p.groups) name(group);
   return names;
+}
+
+/** Groups renamed between two versions, by the names the text has them under: each old name (lowercase) and its new one, if none goes by the old one now. */
+export function renamedGroups(
+  before: Pick<Presentation, 'groups' | 'arrangement'>,
+  after: Pick<Presentation, 'groups' | 'arrangement'>,
+): Map<string, string> {
+  const was = textGroupNames(before);
+  const now = textGroupNames(after);
+  const taken = new Set([...now.values()].map((n) => n.toLowerCase()));
+  const out = new Map<string, string>();
+  for (const [id, name] of now) {
+    const old = was.get(id)?.toLowerCase();
+    if (old && old !== name.toLowerCase() && !taken.has(old)) out.set(old, name);
+  }
+  return out;
+}
+
+/**
+ * The text with the headers repeating a renamed group (a [Chorus] further down, the chorus now
+ * [Coro]) under its new name, its marks kept, and where the positions `at` (the caret) are then.
+ */
+export function renameRepeats(text: string, renames: Map<string, string>, at: number[] = []): { text: string; at: number[] } {
+  const lines = text.split('\n');
+  const out = [...at];
+  let start = 0;
+  lines.forEach((line, i) => {
+    const m = line.trim().match(HEADER);
+    const name = m && renames.get(m[1].trim().toLowerCase());
+    // Only a repeat: nothing under it before the next header.
+    let next = i + 1;
+    while (next < lines.length && !lines[next].trim()) next++;
+    if (m && name && (next === lines.length || HEADER.test(lines[next].trim()))) {
+      const now = line.replace(`[${m[1]}]`, () => `[${name}]`);
+      const end = start + line.length;
+      out.forEach((p, k) => (out[k] = p >= end ? p + now.length - line.length : p > start ? Math.min(p, start + now.length) : p));
+      lines[i] = now;
+    }
+    // Counted in the new text, as the positions already are.
+    start += lines[i].length + 1;
+  });
+  return { text: lines.join('\n'), at: out };
 }
 
 /** Inverse of parseLyrics, used to load a presentation into the text editor. */

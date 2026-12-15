@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getSequence, HEADER, presentationToText } from '../lyrics';
+import { getSequence, HEADER, presentationToText, renamedGroups, renameRepeats } from '../lyrics';
 import { useStore } from '../store';
 import { count } from '../util';
 import type { Presentation } from '../types';
@@ -29,6 +29,7 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
   const dirty = useRef(false);
   // The presentation's words as last shown or committed here.
   const known = useRef(text);
+  const input = useRef<HTMLTextAreaElement>(null);
 
   // Changes made elsewhere meanwhile (the slide list's menus, Undo) show here, rather than the next
   // keystroke putting the old words back. What's typed is left as typed while it's being committed.
@@ -40,9 +41,25 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
   }, [p]);
 
   const commit = (value: string) => {
+    const before = useStore.getState().presentations[p.id];
     setPresentationText(p.id, value);
     const after = useStore.getState().presentations[p.id];
-    if (after) known.current = presentationToText(after);
+    if (!before || !after) return;
+    known.current = presentationToText(after);
+    // A group renamed: the headers repeating it further down take its new name here too, as they
+    // did in the arrangement, so the next change doesn't leave them out. The caret stays put.
+    const renames = renamedGroups(before, after);
+    if (!renames.size) return;
+    const el = input.current;
+    const caret = el && document.activeElement === el ? [el.selectionStart, el.selectionEnd] : [];
+    const next = renameRepeats(value, renames, caret);
+    if (next.text === value) return;
+    if (el) {
+      el.value = next.text;
+      if (caret.length) el.setSelectionRange(next.at[0], next.at[1]);
+    }
+    latest.current = next.text;
+    setText(next.text);
   };
 
   // Commit shortly after typing stops; flush on unmount so nothing is lost.
@@ -54,16 +71,18 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
     [p.id, setPresentationText],
   );
 
-  // A [Group] header half typed ("[Cor", "[]") waits: committed, it would be words, and the group's
-  // slides would join the one above (losing their looks) until the "]" is typed.
-  const input = useRef<HTMLTextAreaElement>(null);
+  // A [Group] header half typed ("[Cor", "[]", "[Coro] (2") waits: committed, it would be words, and
+  // the group's slides would join the one above until the "]" is typed. Words after a whole one
+  // ("[Leader] Lord, we pray") don't wait: they're words.
   const typingHeader = () => {
     const el = input.current;
     if (!el || document.activeElement !== el) return false;
     const at = el.selectionStart;
     const end = el.value.indexOf('\n', at);
     const line = el.value.slice(el.value.lastIndexOf('\n', at - 1) + 1, end < 0 ? undefined : end).trim();
-    return line.startsWith('[') && !HEADER.test(line);
+    if (!line.startsWith('[') || HEADER.test(line)) return false;
+    const count = (c: string) => line.split(c).length - 1;
+    return !line.includes(']') || /^\[\s*\]/.test(line) || count('(') > count(')') || count('[') > count(']');
   };
 
   const onChange = (value: string) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getSequence, parseLyrics, presentationToText } from './lyrics';
+import { getSequence, parseLyrics, presentationToText, renamedGroups, renameRepeats } from './lyrics';
 import type { Presentation } from './types';
 
 const make = (text: string): Presentation => ({ id: 'p', title: 'T', category: 'song', updatedAt: 0, ...parseLyrics(text) });
@@ -86,5 +86,34 @@ describe('getSequence', () => {
     const seq = getSequence(make('[V]\n1\n\n2\n\n[C]\n3\n\n[V]'));
     expect(seq.map((e) => e.slide.text)).toEqual(['1', '2', '3', '1', '2']);
     expect(seq.map((e) => e.indexInGroup)).toEqual([0, 1, 0, 0, 1]);
+  });
+});
+
+describe('renameRepeats', () => {
+  it('gives a renamed group’s repeats its new name, marks kept, the caret where it was', () => {
+    const before = make('[Chorus]\nc\n\n[Verse 1]\na\n\n[Chorus]');
+    const after = { ...before, groups: before.groups.map((g) => (g.name === 'Chorus' ? { ...g, name: 'Coro' } : g)) };
+    const renames = renamedGroups(before, after);
+    expect([...renames]).toEqual([['chorus', 'Coro']]);
+    const text = '[Coro]\nc\n\n[Chorus] (2x)\n\n[Verse 1]\na typed\n\n[chorus]\n';
+    const caret = text.indexOf('typed');
+    const out = renameRepeats(text, renames, [caret, 3]);
+    expect(out.text).toBe('[Coro]\nc\n\n[Coro] (2x)\n\n[Verse 1]\na typed\n\n[Coro]\n');
+    expect(out.at).toEqual([out.text.indexOf('typed'), 3]);
+  });
+
+  it('leaves a header with lines under it, and names still in use', () => {
+    const before = make('[Chorus]\nc\n\n[Bridge]\nb');
+    // Renamed to a name another group had: the old one is someone else's now.
+    const after = {
+      ...before,
+      groups: [
+        { ...before.groups[0], name: 'Bridge' },
+        { ...before.groups[1], name: 'Chorus' },
+      ],
+    };
+    expect(renamedGroups(before, after).size).toBe(0);
+    const renames = new Map([['chorus', 'Coro']]);
+    expect(renameRepeats('[Chorus]\nwords\n\n[Verse]\nv', renames).text).toBe('[Chorus]\nwords\n\n[Verse]\nv');
   });
 });

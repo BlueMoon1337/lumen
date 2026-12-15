@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import { deleteBibleText, type BibleMeta } from './bible';
 import { BIBLE_DRAFT_ID, BIBLE_LIVE_ID } from './bibleSlides';
-import { colorForGroup, getSequence, parseLyrics, textGroupNames } from './lyrics';
+import { colorForGroup, getSequence, parseLyrics, textGroupNames, type UnplacedRepeat } from './lyrics';
 import { upgradeGroupPresets } from './labels';
 import { deleteMediaBlob, storeMediaFile } from './media';
 import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScreens } from './screens';
@@ -839,7 +839,7 @@ export function matchSlides(was: Slide[], now: Slide[]): (Slide | undefined)[] {
   return out;
 }
 
-function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arrangement'>) {
+function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arrangement'>, unplaced: UnplacedRepeat[] = []) {
   // By the names the text has them under, so two groups of the same name ("Chorus" and, written,
   // "Chorus 2") each find their own.
   const written = textGroupNames(p);
@@ -909,7 +909,14 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
     const renamed = name.toLowerCase() !== prev.name.toLowerCase() && prev.color === colorForGroup(prev.name);
     return { ...g, id: prev.id, name, color: renamed ? colorForGroup(name) : prev.color, slides };
   });
-  return { groups, arrangement: parsed.arrangement.map((id) => ids.get(id) ?? id) };
+  const arrangement = parsed.arrangement.map((id) => ids.get(id) ?? id);
+  // A repeat still under a renamed group's old name ([Chorus] further down, the chorus now [Coro]) repeats it.
+  const names = new Set(parsed.groups.map((g) => g.name.toLowerCase()));
+  for (const { name, at } of [...unplaced].reverse()) {
+    const prev = old.get(name.toLowerCase());
+    if (prev && taken.has(prev.id) && !names.has(name.toLowerCase())) arrangement.splice(at, 0, prev.id);
+  }
+  return { groups, arrangement };
 }
 
 /**
@@ -1057,7 +1064,10 @@ export const useStore = create<AppState>()(
           set((s) => ({ presentations: { ...s.presentations, ...Object.fromEntries(list.map((p) => [p.id, p])) } })),
         setPresentationText: (id, text) => {
           const p = get().presentations[id];
-          if (p && !pictures(id)) get().updatePresentation(id, mergeParsed(p, parseLyrics(text)));
+          if (!p || pictures(id)) return;
+          const unplaced: UnplacedRepeat[] = [];
+          const parsed = parseLyrics(text, unplaced);
+          get().updatePresentation(id, mergeParsed(p, parsed, unplaced));
         },
         duplicatePresentation: (id) => {
           const p = get().presentations[id];
