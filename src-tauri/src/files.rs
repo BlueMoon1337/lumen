@@ -174,11 +174,17 @@ pub async fn open_files(app: AppHandle, opened: tauri::State<'_, OpenedFiles>, o
 
 /// The contents of a file chosen in an Open panel (only those can be read).
 pub(crate) fn read_opened(opened: &OpenedFiles, path: &str) -> Result<Vec<u8>, String> {
+    let path = opened_path(opened, path)?;
+    std::fs::read(&path).map_err(|e| format!("Couldn’t open {}: {e}", path.display()))
+}
+
+/// A file chosen in an Open panel (only those can be used), for what reads it itself.
+pub(crate) fn opened_path(opened: &OpenedFiles, path: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(path);
     if !opened.0.lock().map_err(|e| e.to_string())?.contains(&path) {
         return Err("That file wasn’t chosen in an Open panel.".into());
     }
-    std::fs::read(&path).map_err(|e| format!("Couldn’t open {}: {e}", path.display()))
+    Ok(path)
 }
 
 /// The contents of a file chosen in an Open panel.

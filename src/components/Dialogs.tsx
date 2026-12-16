@@ -291,6 +291,8 @@ function ZipUpdates() {
   const bridge = window.lumenDesktop?.interfaceUpdates;
   const [state, setState] = useState<{ app: string; interface: string | null; previous: string | null } | null>(null);
   useEffect(() => void bridge?.state().then(setState, () => setState(null)), [bridge]);
+  // Opening a disk image and copying its app take a few seconds.
+  const [diskImageBusy, setDiskImageBusy] = useState<'checking' | 'installing' | null>(null);
   if (!bridge) return null;
   const install = async () => {
     const path = await bridge.pick();
@@ -315,6 +317,36 @@ function ZipUpdates() {
       await alertDialog({ title: 'Zip File Invalid', message: message(e) });
     }
   };
+  const diskImages = window.lumenDesktop?.diskImages;
+  const installDiskImage = async () => {
+    if (!diskImages) return;
+    const path = await diskImages.pick();
+    if (!path) return;
+    try {
+      setDiskImageBusy('checking');
+      const found = await diskImages.check(path).finally(() => setDiskImageBusy(null));
+      const ok = await confirmDialog({
+        title: `Install Lumen ${found.version}?`,
+        message:
+          (found.compared === 'newer'
+            ? `It replaces Lumen ${found.current}.`
+            : found.compared === 'same'
+              ? `Lumen ${found.current} is already in use; this installs it again.`
+              : `It’s older than Lumen ${found.current}, which is in use now.`) +
+          (found.kept ? ` The Lumen ${found.kept} update installed from a zip stays in use on it, as it’s newer.` : '') +
+          ' Lumen restarts to finish. Your library, media and settings stay as they are. macOS may ask for an administrator’s password.',
+        confirmLabel: found.compared === 'newer' ? 'Install and Restart' : 'Install Anyway',
+      });
+      if (!ok) return;
+      setDiskImageBusy('installing');
+      await diskImages
+        .install(path)
+        .catch((e) => alertDialog({ title: 'Couldn’t install Lumen', message: message(e) }))
+        .finally(() => setDiskImageBusy(null));
+    } catch (e) {
+      await alertDialog({ title: 'Disk Image Invalid', message: message(e) });
+    }
+  };
   // After going back to the built-in interface, the kept update is newer: switching to it goes forward.
   const forward = !!state?.previous && newerVersion(state.previous, state.interface ?? state.app);
   const goBack = async () => {
@@ -332,6 +364,15 @@ function ZipUpdates() {
         <button className="btn" onClick={() => void install()}>
           Install from Zip…
         </button>
+        {diskImages && (
+          <button className="btn" disabled={!!diskImageBusy} onClick={() => void installDiskImage()}>
+            {diskImageBusy === 'checking'
+              ? 'Opening Disk Image…'
+              : diskImageBusy === 'installing'
+                ? 'Installing…'
+                : 'Install from Disk Image…'}
+          </button>
+        )}
         {state?.previous && (
           <button className="btn" onClick={() => void goBack()}>
             {forward ? 'Switch' : 'Go Back'} to {state.previous}
@@ -360,6 +401,9 @@ function ZipUpdates() {
         Export Lumen saves a copy of this Lumen (a disk image or zip, as in File ▸ Export ▸ Lumen App) to install on another computer, with
         any update installed from a zip inside it. Install from Zip takes a Lumen update package (Lumen-…-interface.zip) when the Update
         button can’t be used.
+        {diskImages
+          ? ' Install from Disk Image takes a whole Lumen app from a disk image (Lumen_…_universal.dmg, or one Export Lumen saved).'
+          : ''}
         {state?.interface ? ` This is Lumen ${state.interface}, on the Lumen ${state.app} app.` : ''}
       </p>
     </div>

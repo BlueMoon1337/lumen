@@ -5,6 +5,7 @@
 
 mod camera;
 mod capture;
+mod disk_image;
 mod displays;
 mod edit;
 mod export_app;
@@ -117,6 +118,8 @@ pub fn run() {
             interface::check_interface_package,
             interface::install_interface_package,
             interface::interface_go_back,
+            disk_image::check_disk_image,
+            disk_image::install_disk_image,
             finder::finder_file,
             finder::write_finder_file,
             finder::reveal_finder_file,

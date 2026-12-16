@@ -552,6 +552,17 @@ fn install_bundled(config: &tauri::Config, native: &str) {
     let _ = fs::write(&marker, stamp);
 }
 
+/// The version of the update an exported copy of Lumen carries (`bytes`, its BUNDLED package),
+/// when that copy's app (`native`) would use it.
+pub fn carried(config: &tauri::Config, bytes: &[u8], native: &str) -> Option<String> {
+    carried_with(&config_key(config).ok()?, bytes, native)
+}
+
+fn carried_with(key: &str, bytes: &[u8], native: &str) -> Option<String> {
+    let m = open_package(bytes, key).ok()?.manifest;
+    (compare(&m.version, native).is_gt() && compare(&m.requires, native).is_le()).then_some(m.version)
+}
+
 /// The webview's files: the installed interface's, when there's one to use.
 pub fn wrap_assets<R: Runtime>(context: &mut tauri::Context<R>) {
     let native = context.package_info().version.to_string();
@@ -598,6 +609,11 @@ mod package_tests {
         let at = tampered.len() / 2;
         tampered[at] ^= 1;
         assert!(open_package(&tampered, key).is_err());
+        // As an exported copy's: used on an app it runs on and is newer than.
+        let m = &package.manifest;
+        assert_eq!(carried_with(key, &bytes, &m.requires), Some(m.version.clone()));
+        assert_eq!(carried_with(key, &bytes, &m.version), None);
+        assert_eq!(carried_with(key, &tampered, &m.requires), None);
 
         let home = std::env::temp_dir().join(format!("lumen-interface-test-{}", std::process::id()));
         // Safe here: this ignored test runs on its own.

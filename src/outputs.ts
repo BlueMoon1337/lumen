@@ -154,6 +154,15 @@ export interface DesktopBridge {
     /** Back to the interface the last update replaced (and Lumen restarts). */
     goBack(): Promise<void>;
   };
+  /** Mac: a whole new Lumen app from a disk image (Settings ▸ Updates): see src-tauri/src/disk_image.rs. */
+  diskImages?: {
+    /** Asks for a disk image; its path, or null when cancelled. */
+    pick(): Promise<string | null>;
+    /** `kept`: an update installed from a zip that's newer still, so stays in use on the new app. */
+    check(path: string): Promise<{ version: string; current: string; compared: 'newer' | 'same' | 'older'; kept: string | null }>;
+    /** Puts its Lumen in place of this one, and Lumen restarts. */
+    install(path: string): Promise<void>;
+  };
   /** Shows the Open panel for files (or a folder, giving the files in it with those extensions). */
   openFiles(options: {
     extensions: string[];

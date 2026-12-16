@@ -127,6 +127,18 @@ export function installDesktopBridge() {
       install: (path) => invoke('install_interface_package', { path }),
       goBack: () => invoke('interface_go_back'),
     },
+    diskImages: /Mac/.test(ua)
+      ? {
+          pick: async () => {
+            const opened = await invoke<{ files: { path: string }[] }>('open_files', {
+              options: { extensions: ['dmg'], kind: 'Lumen Disk Image', multiple: false, folder: false },
+            });
+            return opened.files[0]?.path ?? null;
+          },
+          check: (path) => invoke('check_disk_image', { path }),
+          install: (path) => invoke('install_disk_image', { path }),
+        }
+      : undefined,
     openFiles: async (options) => {
       const opened = await invoke<{ folder: string | null; files: { name: string; path: string }[] }>('open_files', { options });
       const files = await Promise.all(
