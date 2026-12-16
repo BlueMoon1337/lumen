@@ -136,9 +136,13 @@ export function colorForGroup(name: string, presets?: { name: string; color: str
  * its name ("Pre-Chorus" is PreChorus), or else its family's, as `colorForGroup` finds it: Coro 2
  * is Chorus 2, and Verse 7 is Verse when there's no Verse 7. When `exact`, a name that's more than
  * a section's name and a number ("Chorus [Final]", "Introduction to the Offering") is none of them.
+ * With two spellings of one group in the list (PreChorus and Pre-Chorus), the one spelled as the
+ * group is its own; another spelling of it takes the first.
  */
 export function presetForGroup<T extends { name: string }>(name: string, presets: T[], exact = true): T | undefined {
-  return findGroup(name, (key) => presets.find((p) => groupKey(p.name.trim()) === key), exact);
+  const n = name.trim();
+  const spelled = presets.find((p) => p.name.trim() === n) ?? presets.find((p) => p.name.trim().toLowerCase() === n.toLowerCase());
+  return spelled ?? findGroup(name, (key) => presets.find((p) => groupKey(p.name.trim()) === key), exact);
 }
 
 /** What `find` has for a group of this name: for its name, or else for its family (FAMILIES), numbered as it is. */

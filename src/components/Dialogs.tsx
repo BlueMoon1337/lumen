@@ -873,7 +873,7 @@ export function editGroupsAndLabels(tab: LabelsTab) {
 
 /** Groups & Labels ▸ Apply Globally…: asks, saying how much it changes, then changes it as one step. */
 async function applyGroupsGlobally() {
-  const { changed, groups, renamed } = groupPresetChanges(useStore.getState());
+  const { changed, groups, renamed, example } = groupPresetChanges(useStore.getState());
   if (!changed.length) {
     await alertDialog({
       title: 'Nothing to change',
@@ -886,7 +886,9 @@ async function applyGroupsGlobally() {
     title: `Update ${plural(groups, 'group')} in ${plural(changed.length, 'presentation')}?`,
     message:
       'Groups named as ones in Groups & Labels take their colors' +
-      (renamed ? `, and ${renamed === 1 ? 'one takes its' : `${renamed} take their`} spelling there (PreChorus becomes Pre-Chorus)` : '') +
+      (renamed && example
+        ? `, and ${renamed === 1 ? 'one takes its' : `${renamed} take their`} spelling there (“${example.from}” becomes “${example.to}”)`
+        : '') +
       `. ${undoHint()}`,
     confirmLabel: 'Apply',
   });

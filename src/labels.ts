@@ -55,16 +55,17 @@ export const labelPresets = (settings: Pick<Settings, 'labelPresets'>) => settin
  * presetForGroup) takes its color, and its name as the list writes it when that's the same name
  * written another way ("PreChorus" becomes "Pre-Chorus", "chorus" "Chorus"; Coro stays Coro). A
  * group keeps its name when another in its presentation has the new one, so the two stay apart.
- * The presentations that change, changed; how many of their groups change, and how many of those
- * are renamed.
+ * The presentations that change, changed; how many of their groups change, how many of those are
+ * renamed, and the first rename, to show.
  */
 export function applyPresets(
   presentations: Presentation[],
   presets: ColorLabel[],
-): { changed: Presentation[]; groups: number; renamed: number } {
+): { changed: Presentation[]; groups: number; renamed: number; example?: { from: string; to: string } } {
   const changed: Presentation[] = [];
   let groups = 0;
   let renamed = 0;
+  let example: { from: string; to: string } | undefined;
   const lower = (name: string) => name.trim().toLowerCase();
   for (const p of presentations) {
     // How many of its groups have each name, as they're renamed.
@@ -84,6 +85,7 @@ export function applyPresets(
         count(g.name, -1);
         count(written, 1);
         renamed++;
+        example ??= { from: g.name.trim(), to: written };
       }
       any = true;
       groups++;
@@ -91,7 +93,7 @@ export function applyPresets(
     });
     if (any) changed.push({ ...p, groups: next });
   }
-  return { changed, groups, renamed };
+  return { changed, groups, renamed, example };
 }
 
 /**

@@ -141,6 +141,10 @@ describe('Apply Globally', () => {
       ['Pre-Chorus #444444', 'prechorus #444444'],
     ]);
     expect({ groups, renamed }).toEqual({ groups: 10, renamed: 4 });
+    // The confirmation shows a real rename, whichever way the list spells it.
+    expect(applyPresets([p('Song', ['Verse 1', 'chorus', 'PreChorus'])], list).example).toEqual({ from: 'chorus', to: 'Chorus' });
+    expect(applyPresets([p('Song', ['Pre-Chorus'])], DEFAULT_GROUPS).example).toEqual({ from: 'Pre-Chorus', to: 'PreChorus' });
+    expect(applyPresets([p('Song', ['Chorus'])], DEFAULT_GROUPS).example).toBeUndefined();
     // In the right color, only the name changes.
     const spelled = applyPresets([p('Spelled', ['PreChorus'], '#444444')], list);
     expect({ names: names(spelled.changed), groups: spelled.groups, renamed: spelled.renamed }).toEqual({
@@ -148,6 +152,31 @@ describe('Apply Globally', () => {
       groups: 1,
       renamed: 1,
     });
+  });
+
+  it('keeps a group spelled as one of two spellings in the list as that one', () => {
+    const GREEN = '#00ff00';
+    const both = [...DEFAULT_GROUPS, { name: 'Pre-Chorus', color: GREEN }];
+    const prechorus = DEFAULT_GROUPS.find((g) => g.name === 'PreChorus')!.color;
+    expect(presetForGroup('Pre-Chorus', both)?.color).toBe(GREEN);
+    expect(presetForGroup('pre-chorus', both)?.color).toBe(GREEN);
+    expect(presetForGroup('PreChorus', both)?.color).toBe(prechorus);
+    // Another spelling of it takes the first.
+    expect(presetForGroup('Pre Chorus', both)?.color).toBe(prechorus);
+    expect(colorForGroup('Pre-Chorus', both)).toBe(GREEN);
+    expect(importedGroupColor('Pre-Chorus', '#123456', both)).toBe(GREEN);
+    const song = {
+      id: 'Song',
+      title: 'Song',
+      category: 'song',
+      groups: [
+        { id: 'a', name: 'Pre-Chorus', color: GREEN, slides: [] },
+        { id: 'b', name: 'PreChorus', color: prechorus, slides: [] },
+      ],
+      arrangement: [],
+      updatedAt: 0,
+    } as unknown as Presentation;
+    expect(applyPresets([song], both)).toEqual({ changed: [], groups: 0, renamed: 0 });
   });
 
   it('renames groups in the library as one step, keeping their slides and order', () => {

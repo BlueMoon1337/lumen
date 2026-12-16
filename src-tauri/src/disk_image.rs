@@ -329,14 +329,19 @@ fn stage_dir(target: &Path) -> PathBuf {
 /// What to say when this Lumen is somewhere nothing can be changed.
 const READ_ONLY: &str = "This Lumen is running from somewhere it can’t be replaced (a disk image, say). Put it in Applications, open it from there, and try again.";
 
+/// Whether `target` is somewhere it could be replaced, if only by an administrator: not on a disk
+/// image or anything else read-only.
+fn replaceable(target: &Path) -> Result<(), String> {
+    match target.parent() {
+        Some(parent) if writable(parent).is_err_and(|e| e.kind() == std::io::ErrorKind::ReadOnlyFilesystem) => Err(READ_ONLY.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Puts the app at `new` in place of `target`: copied beside it first, then swapped in.
 fn install_app(new: &Path, target: &Path) -> Result<(), String> {
     // Before asking for a password that couldn't help.
-    if let Some(parent) = target.parent() {
-        if writable(parent).is_err_and(|e| e.kind() == std::io::ErrorKind::ReadOnlyFilesystem) {
-            return Err(READ_ONLY.into());
-        }
-    }
+    replaceable(target)?;
     let stage = fresh_dir(&stage_dir(target), "install")?;
     let result = (|| {
         let staged = stage.join("new.app");
@@ -431,8 +436,11 @@ pub async fn check_disk_image(
     let image = crate::files::opened_path(&opened, &path)?;
     #[cfg(target_os = "macos")]
     {
+        // Before the operator is asked to install something that can't be installed.
+        let target = this_app()?;
         let handle = app.clone();
         let (native, version) = tauri::async_runtime::spawn_blocking(move || {
+            replaceable(&target)?;
             let mounted = Mounted::open(&image)?;
             let (found, info) = find_app(&mounted.at, &identifier(&handle))?;
             let version = version_of(handle.config(), &found, &info);
@@ -651,6 +659,16 @@ mod tests {
         assert!(replace_app(&old, &dir.join("missing.app"), &backup).is_err());
         assert_eq!(read_info(&old).unwrap().version, "1.0.36");
         assert!(!backup.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn knows_a_lumen_it_could_replace() {
+        let dir = temp("replaceable");
+        let old = fake_app(&dir, "Lumen.app", "app.lumen.presenter", "1.0.36", &[]);
+        assert_eq!(replaceable(&old), Ok(()));
+        // Nothing left behind by asking.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

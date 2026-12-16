@@ -94,10 +94,6 @@ export const DEFAULT_LIBRARIES: Library[] = [
 ];
 
 /**
- * The libraries, with one added back for any presentation whose library is missing (from an
- * older version, or an imported backup), so no presentation is left out of the sidebar.
- */
-/**
  * What Groups & Labels ▸ Apply Globally changes: the library's presentations (not Bible mode's
  * passage) whose groups are saved groups in other colors or spellings, changed (see applyPresets).
  */
@@ -107,6 +103,10 @@ export const groupPresetChanges = (s: Pick<AppState, 'presentations' | 'settings
     groupPresets(s.settings),
   );
 
+/**
+ * The libraries, with one added back for any presentation whose library is missing (from an
+ * older version, or an imported backup), so no presentation is left out of the sidebar.
+ */
 export function librariesFor(libraries: Library[] | undefined, presentations: Record<string, Presentation>): Library[] {
   const list = libraries?.length ? [...libraries] : [...DEFAULT_LIBRARIES];
   for (const p of Object.values(presentations)) {
