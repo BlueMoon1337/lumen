@@ -12,6 +12,11 @@
 #
 # It signs with the repository secret TAURI_SIGNING_PRIVATE_KEY, as release.yml does, so the key
 # stays on GitHub.
+#
+# It doesn't queue behind other runs (GitHub would cancel a run left waiting when another came),
+# and a zip doesn't wait for a full release being built. It stops at once, saying why, only when
+# it would clash: another interface update going, a full release of the same version, or (to
+# publish) any full release, which would otherwise be put in front of this one when it finishes.
 
 name: Interface update
 
@@ -27,12 +32,9 @@ on:
         type: string
         default: ''
 
-# One release at a time, full ones included.
-concurrency:
-  group: release
-  cancel-in-progress: false
-
 permissions:
+  # Actions: to see what else is running.
+  actions: read
   contents: write
 
 jobs:
@@ -47,15 +49,38 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Check the version
+      - name: Check the version, and what else is running
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
+          set -o pipefail
           version="$(node -p "require('./package.json').version")"
-          # Lumen won't install a version it already has, so a released one is no use, zip or not.
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" >/dev/null 2>&1; then
-            echo "::error::v$version is already released. Raise the version in package.json (committed as \"Interface update X\")."
+          repo="repos/$GITHUB_REPOSITORY"
+          stop() {
+            echo "::error::$1"
             exit 1
+          }
+          # Runs of a workflow not finished yet.
+          going() {
+            for status in requested pending waiting queued in_progress; do
+              gh api "$repo/actions/workflows/$1/runs?status=$status&per_page=100" --jq ".workflow_runs[] | $2" || return 1
+            done
+          }
+          # Another interface update started before this one: two at once would trip over each other.
+          earlier="$(going interface-update.yml "select(.id < $GITHUB_RUN_ID) | .id")"
+          [ -z "$earlier" ] || stop "Another interface update is being made. Run this again when it's done."
+          # Full releases being built (an "Interface update" push starts one that builds nothing).
+          building="$(going release.yml 'select((.head_commit.message // "") | startswith("Interface update") | not) | .head_sha' | sort -u)"
+          for sha in $building; do
+            theirs="$(gh api "$repo/contents/package.json?ref=$sha" --jq .content | base64 -d | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+            [ "$theirs" != "$version" ] || stop "A full release of v$version is being made: that version can't be an interface update too."
+            [ "$PUBLISH" != "true" ] ||
+              stop "A full release (v$theirs) is being made: published now, this would be put behind it when that one's done. Publish this when it's done, or make the zip only."
+          done
+          # Lumen won't install a version it already has, so a released one is no use, zip or not.
+          if gh api "$repo/releases/tags/v$version" >/dev/null 2>&1; then
+            stop "v$version is already released. Raise the version in package.json (committed as \"Interface update X\")."
           fi
       - run: npm ci
       - name: Write the signing key to a file
