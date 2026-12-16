@@ -139,13 +139,16 @@ function styleEntries(p: Presentation, slide: Slide, group: Group, slideIds: str
   ];
 }
 
+/** The color a new group of this name gets: the saved group's it is (Groups & Labels), or ProPresenter's. */
+export const newGroupColor = (name: string) => colorForGroup(name, groupPresets(useStore.getState().settings));
+
 const newGroupPopup = (onSave: (g: { name: string; color: string }) => void, title = 'New Group') =>
   openPopupAtMenu(
     <NamePopup
       title={title}
-      initial={{ name: '', color: colorForGroup('') }}
+      initial={{ name: '', color: newGroupColor('') }}
       action="Create"
-      suggestColor={colorForGroup}
+      suggestColor={newGroupColor}
       onSave={onSave}
     />,
   );

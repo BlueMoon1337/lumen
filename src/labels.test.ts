@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BIBLE_LIVE_ID } from './bibleSlides';
-import { DEFAULT_LABELS, presentationLabels, recolorGroups, sameLabel } from './labels';
-import { getSequence, presetForGroup } from './lyrics';
+import { createFromImport } from './commands';
+import type { ImportedPresentation } from './import/propresenter';
+import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, importedGroupColor, presentationLabels, recolorGroups, sameLabel } from './labels';
+import { colorForGroup, getSequence, presetForGroup } from './lyrics';
 import { groupColorChanges, useStore } from './store';
 import type { ColorLabel, Presentation } from './types';
 
@@ -123,5 +125,79 @@ describe('Apply Colors to Presentations', () => {
     // Once: a color changed later isn't followed until it's applied again.
     s().updateSettings({ groupPresets: [{ name: 'Chorus', color: '#999999' }] });
     expect(colors(b)).toEqual(['Chorus #333333']);
+  });
+});
+
+describe('Saved group colors on typed and imported groups', () => {
+  const GREEN = '#22a35a';
+  const mine = () => DEFAULT_GROUPS.map((g) => (g.name === 'Chorus' ? { ...g, color: GREEN } : g));
+  const colors = (id: string) => s().presentations[id].groups.map((g) => `${g.name} ${g.color}`);
+  beforeEach(() => s().updateSettings({ groupPresets: undefined }));
+
+  it('colors a group by the saved list, as typed names are read', () => {
+    const list = mine();
+    expect(colorForGroup('Chorus', list)).toBe(GREEN);
+    expect(colorForGroup('Coro', list)).toBe(GREEN);
+    // As typed, a name starting with a section's is that section.
+    expect(colorForGroup('Chorus [Final]', list)).toBe(GREEN);
+    expect(colorForGroup('Chorus 2', list)).toBe('#8c1a3c');
+    // Not in the list: ProPresenter's, as before.
+    expect(colorForGroup('Chorus', [])).toBe('#bb2750');
+    expect(colorForGroup('Altar Call', [{ name: 'Altar Call', color: '#123456' }])).toBe('#123456');
+    expect(colorForGroup('Altar Call', [])).toBe('#64748b');
+    // Without a list, unchanged.
+    expect(colorForGroup('Coro')).toBe('#bb2750');
+  });
+
+  it('gives typed groups the saved colors, in a new presentation and in Reflow', () => {
+    s().updateSettings({ groupPresets: mine() });
+    const id = s().createPresentation({ title: 'Typed' }, '[Verse 1]\na\n\n[Coro]\nb');
+    expect(colors(id)).toEqual(['Verse 1 #3375c6', `Coro ${GREEN}`]);
+    // Reflow: a new group, and one renamed from a color it had by its name.
+    s().setPresentationText(id, '[Chorus]\na\n\n[Coro]\nb\n\n[Chorus 2]\nc');
+    expect(colors(id)).toEqual([`Chorus ${GREEN}`, `Coro ${GREEN}`, 'Chorus 2 #8c1a3c']);
+  });
+
+  it('renames a group made before its color was changed into the new name’s saved color', () => {
+    const id = s().createPresentation({ title: 'Older' }, '[Chorus]\na');
+    expect(colors(id)).toEqual(['Chorus #bb2750']);
+    s().updateSettings({ groupPresets: mine().map((g) => (g.name === 'Bridge' ? { ...g, color: '#0000ff' } : g)) });
+    s().setPresentationText(id, '[Bridge]\na');
+    expect(colors(id)).toEqual(['Bridge #0000ff']);
+    // A color of its own stays through a rename.
+    s().updatePresentation(id, { groups: s().presentations[id].groups.map((g) => ({ ...g, color: '#abcdef' })) });
+    s().setPresentationText(id, '[Coro]\na');
+    expect(colors(id)).toEqual(['Coro #abcdef']);
+  });
+
+  it('starts a presentation’s first group, for pasted slides, in the saved Verse 1 color', () => {
+    s().updateSettings({ groupPresets: mine().map((g) => (g.name === 'Verse 1' ? { ...g, color: '#0000ff' } : g)) });
+    const from = s().createPresentation({ title: 'From' }, 'a');
+    const to = s().createPresentation({ title: 'To' });
+    s().copySlides(from, [s().presentations[from].groups[0].slides[0].id]);
+    s().pasteSlides(to, null);
+    expect(colors(to)).toEqual(['Verse 1 #0000ff']);
+  });
+
+  it('gives imported groups the colors changed in the list, and keeps a file’s others', async () => {
+    s().updateSettings({ groupPresets: mine() });
+    const slide = { text: 'x' };
+    const id = await createFromImport(
+      {
+        title: 'Imported',
+        groups: [
+          { name: 'Chorus', color: '#ff0000', slides: [slide] },
+          { name: 'Verse 1', color: '#ff0000', slides: [slide] },
+          { name: 'Coro 1', slides: [slide] },
+          { name: 'Bridge', slides: [slide] },
+        ],
+        arrangement: [0, 1, 2, 3],
+      } as ImportedPresentation,
+      'song',
+    );
+    expect(colors(id)).toEqual([`Chorus ${GREEN}`, 'Verse 1 #ff0000', 'Coro 1 #bb2750', 'Bridge #6c12c4']);
+    // Nothing changed in the list: the file's colors, as before.
+    s().updateSettings({ groupPresets: undefined });
+    expect(importedGroupColor('Chorus', '#ff0000', groupPresets(s().settings))).toBe('#ff0000');
   });
 });

@@ -931,9 +931,10 @@ export function LabelsDialog({ onClose }: { onClose: () => void }) {
             }
           />
           <p className="muted small-print">
-            Changing a color here doesn't change the groups already in your presentations. Apply Colors to Presentations gives them the
-            colors above, once: each group named as one of these (or as its section in another language: Coro is Chorus, Verso 2 is Verse 2)
-            takes its color.
+            Groups you type in Reflow, make with New Group or import take these colors (a ProPresenter file keeps its own, except for groups
+            you've recolored here). Changing a color doesn't change the groups already in your presentations: Apply Colors to Presentations
+            gives them the colors above, once. Each group named as one of these (or as its section in another language: Coro is Chorus,
+            Verso 2 is Verse 2) takes its color.
           </p>
         </>
       ) : (

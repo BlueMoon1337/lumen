@@ -122,36 +122,37 @@ export function readLyrics(text: string): { text: string; title?: string; detail
   return { text: bracketHeadings(title ? words.slice(head![0].length) : words), title, details };
 }
 
-export function colorForGroup(name: string): string {
-  const exact = BY_KEY.get(groupKey(name.trim()));
-  if (exact) return exact;
-  const family = FAMILIES.find(([re]) => re.test(name.trim()))?.[1];
-  if (!family) return '#64748b';
-  // Numbered as the English one is: Coro 2 is Chorus 2's color, Verso 3 Verse 3's.
-  const number = name.trim().match(/(\d+)$/)?.[1];
-  return (number && BY_KEY.get(groupKey(`${family} ${number}`))) || BY_KEY.get(groupKey(family))!;
+/**
+ * The color a group of this name is given (typed, or imported without one): the color of the saved
+ * group (Settings ▸ Groups & Labels) it is, when `presets` are given, else ProPresenter's for it.
+ * As typed, a name starting with a section's is that section ("Chorus [Final]" is a chorus).
+ */
+export function colorForGroup(name: string, presets?: { name: string; color: string }[]): string {
+  return (presets && presetForGroup(name, presets, false)?.color) ?? findGroup(name, (key) => BY_KEY.get(key), false) ?? '#64748b';
 }
 
 /**
  * The saved group (Settings ▸ Groups & Labels) a group of this name is, for its color: the one of
  * its name ("Pre-Chorus" is PreChorus), or else its family's, as `colorForGroup` finds it: Coro 2
- * is Chorus 2, and Verse 7 is Verse when there's no Verse 7. A name that's more than a section's
- * name and a number ("Chorus [Final]", "Introduction to the Offering") is none of them.
+ * is Chorus 2, and Verse 7 is Verse when there's no Verse 7. When `exact`, a name that's more than
+ * a section's name and a number ("Chorus [Final]", "Introduction to the Offering") is none of them.
  */
-export function presetForGroup<T extends { name: string }>(name: string, presets: T[]): T | undefined {
-  const byKey = (key: string) => presets.find((p) => groupKey(p.name.trim()) === key);
+export function presetForGroup<T extends { name: string }>(name: string, presets: T[], exact = true): T | undefined {
+  return findGroup(name, (key) => presets.find((p) => groupKey(p.name.trim()) === key), exact);
+}
+
+/** What `find` has for a group of this name: for its name, or else for its family (FAMILIES), numbered as it is. */
+function findGroup<T>(name: string, find: (key: string) => T | undefined, exact: boolean): T | undefined {
   const n = name.trim();
-  const exact = byKey(groupKey(n));
-  if (exact) return exact;
-  for (const [re, family] of FAMILIES) {
-    const m = re.exec(n);
-    if (!m) continue;
-    const rest = n.slice(m[0].length);
-    if (!/^\s*\d*$/.test(rest)) return undefined;
-    const number = rest.trim();
-    return (number ? byKey(groupKey(`${family} ${number}`)) : undefined) ?? byKey(groupKey(family));
-  }
-  return undefined;
+  const own = find(groupKey(n));
+  if (own !== undefined) return own;
+  const at = FAMILIES.findIndex(([re]) => re.test(n));
+  if (at < 0) return undefined;
+  const [re, family] = FAMILIES[at];
+  if (exact && !/^\s*\d*$/.test(n.replace(re, ''))) return undefined;
+  // Numbered as the English one is: Coro 2 is Chorus 2's color, Verso 3 Verse 3's.
+  const number = n.match(/(\d+)$/)?.[1];
+  return (number ? find(groupKey(`${family} ${number}`)) : undefined) ?? find(groupKey(family));
 }
 
 /**
@@ -189,8 +190,13 @@ export interface UnplacedRepeat {
  * A header that repeats an earlier group name with no lines of its own
  * repeats that group in the arrangement. One naming a group the text doesn't have (a [Chorus] left
  * under the old name once the chorus is renamed) is left out, and put in `unplaced` if it's given.
+ * Groups are colored as the saved groups `presets` are, when given (see colorForGroup).
  */
-export function parseLyrics(text: string, unplaced?: UnplacedRepeat[]): { groups: Group[]; arrangement: string[] } {
+export function parseLyrics(
+  text: string,
+  unplaced?: UnplacedRepeat[],
+  presets?: { name: string; color: string }[],
+): { groups: Group[]; arrangement: string[] } {
   const groups: Group[] = [];
   const arrangement: string[] = [];
   const byName = new Map<string, Group>();
@@ -222,7 +228,7 @@ export function parseLyrics(text: string, unplaced?: UnplacedRepeat[]): { groups
         while (byName.has(`${current.name} ${n}`.toLowerCase())) n++;
         name = `${current.name} ${n}`;
       }
-      const group: Group = { id: uid(), name, color: colorForGroup(name), slides: current.slides };
+      const group: Group = { id: uid(), name, color: colorForGroup(name, presets), slides: current.slides };
       groups.push(group);
       byName.set(name.toLowerCase(), group);
       arrangement.push(group.id);

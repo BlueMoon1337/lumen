@@ -4,7 +4,8 @@ import { COPPERPLATE, faceName, readFontInfo, splitFontCollection } from './font
 import { parseProPlaylist } from './import/proplaylist';
 import { parseProPresenter7, type ImportedPresentation } from './import/propresenter';
 import { parseRvBible } from './import/rvbible';
-import { colorForGroup, getSequence, HEADER, readLyrics } from './lyrics';
+import { groupPresets, importedGroupColor } from './labels';
+import { getSequence, HEADER, readLyrics } from './lyrics';
 import { undoBatch } from './history';
 import { finderName } from './finder';
 import { putMediaBlob, storeMediaFile } from './media';
@@ -121,6 +122,7 @@ async function storeBoxSlide(deck: EditableSlide, number: number): Promise<Slide
 }
 
 export async function createFromImport(data: ImportedPresentation, category: Category): Promise<string> {
+  const presets = groupPresets(useStore.getState().settings);
   let number = 0;
   const groups: Group[] = [];
   for (const g of data.groups) {
@@ -131,7 +133,7 @@ export async function createFromImport(data: ImportedPresentation, category: Cat
       if (sl.deck) slides.push({ id: uid(), text: '', ...extra, source: await storeBoxSlide(sl.deck, number) });
       else slides.push({ id: uid(), text: sl.text, ...extra, ...(sl.style ? { style: sl.style } : {}) });
     }
-    groups.push({ id: uid(), name: g.name, color: g.color ?? colorForGroup(g.name), slides });
+    groups.push({ id: uid(), name: g.name, color: importedGroupColor(g.name, g.color, presets), slides });
   }
   return useStore.getState().createPresentation({
     title: data.title,

@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { groupPresets, LABEL_SWATCHES, labelPresets, presentationLabels } from '../labels';
-import { colorForGroup, getSequence, UNNAMED_GROUP } from '../lyrics';
+import { getSequence, UNNAMED_GROUP } from '../lyrics';
 import { linkedText } from '../textEffects';
 import { canUngroup } from '../slideOps';
 import { centered, centerOn, snapToCenter, SNAP_PX, type Rect } from '../snap';
@@ -52,7 +52,7 @@ import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { ColorButton } from './ColorPicker';
 import { DeckEditor } from './DeckEditor';
 import { editGroupsAndLabels } from './Dialogs';
-import { canvasMenu, groupMenu, slideMenu } from './menus';
+import { canvasMenu, groupMenu, newGroupColor, slideMenu } from './menus';
 import { addSlideAndEdit, LabelTag, MediaBadge, TransitionBadge, useMediaDrop } from './ShowView';
 import { LibraryOptions } from './Sidebar';
 import { TextTab } from './TextTab';
@@ -1217,9 +1217,9 @@ function GroupSection({ presentation: p, slide, group }: { presentation: Present
           anchor,
           <NamePopup
             title="New Group"
-            initial={{ name: '', color: colorForGroup('') }}
+            initial={{ name: '', color: newGroupColor('') }}
             action="Create"
-            suggestColor={colorForGroup}
+            suggestColor={newGroupColor}
             onSave={(g) => s.assignGroup(p.id, slide.id, g)}
           />,
         );

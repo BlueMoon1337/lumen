@@ -851,7 +851,12 @@ export function matchSlides(was: Slide[], now: Slide[]): (Slide | undefined)[] {
   return out;
 }
 
-function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arrangement'>, unplaced: UnplacedRepeat[] = []) {
+function mergeParsed(
+  p: Presentation,
+  parsed: Pick<Presentation, 'groups' | 'arrangement'>,
+  unplaced: UnplacedRepeat[] = [],
+  presets?: ColorLabel[],
+) {
   // By the names the text has them under, so two groups of the same name ("Chorus" and, written,
   // "Chorus 2") each find their own.
   const written = textGroupNames(p);
@@ -917,9 +922,11 @@ function mergeParsed(p: Presentation, parsed: Pick<Presentation, 'groups' | 'arr
     ids.set(g.id, prev.id);
     // Left as written, a numbered name is still the group's own ("Chorus", not "Chorus 2").
     const name = g.name === written.get(prev.id) ? prev.name : g.name;
-    // Renamed, it takes the new name's color, unless it was given one of its own.
-    const renamed = name.toLowerCase() !== prev.name.toLowerCase() && prev.color === colorForGroup(prev.name);
-    return { ...g, id: prev.id, name, color: renamed ? colorForGroup(name) : prev.color, slides };
+    // Renamed, it takes the new name's color, unless it was given one of its own: its old name's
+    // was its name's (the saved group's, or ProPresenter's from before the saved one was recolored).
+    const named = [colorForGroup(prev.name, presets), colorForGroup(prev.name)].map((c) => c.toLowerCase());
+    const renamed = name.toLowerCase() !== prev.name.toLowerCase() && named.includes(prev.color.toLowerCase());
+    return { ...g, id: prev.id, name, color: renamed ? colorForGroup(name, presets) : prev.color, slides };
   });
   const arrangement = parsed.arrangement.map((id) => ids.get(id) ?? id);
   // A repeat still under a renamed group's old name ([Chorus] further down, the chorus now [Coro]) repeats it.
@@ -1059,7 +1066,7 @@ export const useStore = create<AppState>()(
             groups: [],
             arrangement: [],
             ...init,
-            ...(text ? parseLyrics(text) : {}),
+            ...(text ? parseLyrics(text, undefined, groupPresets(get().settings)) : {}),
             id,
             updatedAt: Date.now(),
           };
@@ -1078,8 +1085,9 @@ export const useStore = create<AppState>()(
           const p = get().presentations[id];
           if (!p || pictures(id)) return;
           const unplaced: UnplacedRepeat[] = [];
-          const parsed = parseLyrics(text, unplaced);
-          get().updatePresentation(id, mergeParsed(p, parsed, unplaced));
+          const presets = groupPresets(get().settings);
+          const parsed = parseLyrics(text, unplaced, presets);
+          get().updatePresentation(id, mergeParsed(p, parsed, unplaced, presets));
         },
         duplicatePresentation: (id) => {
           const p = get().presentations[id];
@@ -1122,7 +1130,12 @@ export const useStore = create<AppState>()(
           if (!p) return null;
           const slide: Slide = { id: uid(), text: '' };
           if (!p.groups.length) {
-            const group: Group = { id: uid(), name: 'Verse 1', color: colorForGroup('Verse 1'), slides: [slide] };
+            const group: Group = {
+              id: uid(),
+              name: 'Verse 1',
+              color: colorForGroup('Verse 1', groupPresets(get().settings)),
+              slides: [slide],
+            };
             get().updatePresentation(pid, { groups: [group], arrangement: [group.id] });
             return slide.id;
           }
@@ -1257,7 +1270,7 @@ export const useStore = create<AppState>()(
           if (!copied?.length || !p) return null;
           const slides = options?.matchStyle ? ops.matchStyle(copied) : copied;
           const before = new Set(p.groups.flatMap((g) => g.slides.map((sl) => sl.id)));
-          get().updatePresentation(pid, ops.insertSlides(p, afterSlideId, slides));
+          get().updatePresentation(pid, ops.insertSlides(p, afterSlideId, slides, colorForGroup('Verse 1', groupPresets(get().settings))));
           const pasted = (get().presentations[pid]?.groups.flatMap((g) => g.slides) ?? []).filter((sl) => !before.has(sl.id));
           set({ selectedSlideIds: pasted.map((sl) => sl.id) });
           return pasted[0]?.id ?? null;

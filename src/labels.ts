@@ -1,4 +1,4 @@
-import { presetForGroup, PROPRESENTER_GROUPS } from './lyrics';
+import { colorForGroup, presetForGroup, PROPRESENTER_GROUPS } from './lyrics';
 import type { ColorLabel, Presentation, Settings } from './types';
 
 /** The groups offered when assigning slides: ProPresenter's, with its colors. Colors match imported and typed lyrics. */
@@ -70,6 +70,17 @@ export function recolorGroups(presentations: Presentation[], presets: ColorLabel
     if (any) changed.push({ ...p, groups: next });
   }
   return { changed, groups };
+}
+
+/**
+ * An imported group's color. A saved group given a color of its own here (one that isn't
+ * ProPresenter's for its name, or one added) is the operator's: the group takes it. Otherwise it
+ * keeps the file's color (ProPresenter's files have theirs), or is colored as a typed group is.
+ */
+export function importedGroupColor(name: string, fileColor: string | undefined, presets: ColorLabel[]): string {
+  const preset = presetForGroup(name, presets, false);
+  const own = preset && preset.color.toLowerCase() !== colorForGroup(preset.name).toLowerCase();
+  return (own ? preset.color : fileColor) ?? colorForGroup(name, presets);
 }
 
 /** The same label: the same name and color. */
