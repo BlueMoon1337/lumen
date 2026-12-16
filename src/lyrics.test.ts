@@ -116,4 +116,10 @@ describe('renameRepeats', () => {
     const renames = new Map([['chorus', 'Coro']]);
     expect(renameRepeats('[Chorus]\nwords\n\n[Verse]\nv', renames).text).toBe('[Chorus]\nwords\n\n[Verse]\nv');
   });
+
+  it('renames a repeat just above the groups left out of the arrangement', () => {
+    const renames = new Map([['chorus', 'Coro']]);
+    const text = '[Coro]\nTwo\n\n[Verse 1]\nOne\n\n[Chorus]\n\n--- Not in the arrangement ---\n\n[Tag]\nFour';
+    expect(renameRepeats(text, renames).text).toBe(text.replace('[Chorus]', '[Coro]'));
+  });
 });

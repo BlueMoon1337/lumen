@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BIBLE_DRAFT_ID } from './bibleSlides';
-import { clearHistory, installHistory, redo, undo, undoBatch, useHistory } from './history';
+import { clearHistory, installHistory, joinStep, lastStep, redo, undo, undoBatch, useHistory } from './history';
 import { useStore, type LibraryData } from './store';
 
 installHistory();
@@ -16,6 +16,32 @@ describe('undo and redo', () => {
   beforeEach(() => {
     vi.useRealTimers();
     clearHistory();
+  });
+
+  it('undoes what an edit finishes later with it, unless something was done or undone since', () => {
+    const get = make('[Verse 1]\na\n\nb');
+    const slide = get().groups[0].slides[1].id;
+    clearHistory();
+    // A reflow, then (as a laid-out slide's new picture does) its slide changed when that's ready.
+    s().setPresentationText(get().id, '[Verse 1]\na!\n\nb');
+    const step = lastStep();
+    joinStep(step, 'Reflow', () => s().updateSlide(get().id, slide, { media: 'later' }));
+    expect(useHistory.getState().undo).toBe('Reflow');
+    undo();
+    expect(texts(get())).toEqual(['a', 'b']);
+    expect(get().groups[0].slides[1].media).toBeUndefined();
+    expect(useHistory.getState().undo).toBeNull();
+    redo();
+    expect(get().groups[0].slides[1].media).toBe('later');
+
+    // Something else done meanwhile: it's a step of its own.
+    s().setPresentationText(get().id, '[Verse 1]\na!!\n\nb');
+    const other = lastStep();
+    s().updatePresentation(get().id, { title: 'Renamed' });
+    joinStep(other, 'Reflow', () => s().updateSlide(get().id, slide, { media: 'later still' }));
+    undo();
+    expect(get().title).toBe('Renamed');
+    expect(get().groups[0].slides[1].media).toBe('later');
   });
 
   it('takes a stage-only slide off when undo takes its presentation away', () => {

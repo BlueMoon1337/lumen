@@ -103,11 +103,11 @@ export function zipFile(file: LumenFile, blobs: Map<string, Uint8Array>): Uint8A
   return zipSync(entries);
 }
 
-/** Export ▸ Text…: the slides' words, with [Group] headers, as Reflow shows them. */
-/** The presentation as plain text (File ▸ Export ▸ Text): words only, without the <b>, <i> and <u> Reflow shows. */
+/** Export ▸ Text…: the slides' words, with [Group] headers, as Reflow shows them, without the <b>, <i> and <u>. */
 export function presentationText(p: Presentation): string {
-  // A slide that's a picture (PowerPoint, Keynote, ProPresenter boxes) keeps its words beside it.
-  const words = (sl: Slide): Slide => (sl.source && !sl.text.trim() ? { ...sl, text: sl.source.text } : sl);
+  // A slide that's a picture (PowerPoint, Keynote, ProPresenter boxes) keeps its words beside it,
+  // a gap between its boxes' words as there is on it.
+  const words = (sl: Slide): Slide => (sl.source ? { ...sl, text: sl.text.trim() ? sl.text : sl.source.text, source: undefined } : sl);
   const withWords = { ...p, groups: p.groups.map((g) => ({ ...g, slides: g.slides.map(words) })) };
   return `${p.title}\n\n${plainText(presentationToText(withWords))}\n`;
 }

@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import { deleteBibleText, type BibleMeta } from './bible';
 import { BIBLE_DRAFT_ID, BIBLE_LIVE_ID } from './bibleSlides';
-import { colorForGroup, getSequence, parseLyrics, textGroupNames, type UnplacedRepeat } from './lyrics';
+import { colorForGroup, getSequence, laidOutWords, parseLyrics, textGroupNames, writtenWords, type UnplacedRepeat } from './lyrics';
 import { applyPresets, groupPresets, upgradeGroupPresets } from './labels';
 import { deleteMediaBlob, storeMediaFile } from './media';
 import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScreens } from './screens';
@@ -822,12 +822,12 @@ export function nextMedia(s: Pick<LibraryData, 'media' | 'mediaPlaylists'>, id: 
  * slide typed in above or taken out leaves the others as they were, the one on screen included),
  * and between those, a changed slide for an old one, as they come.
  */
-export function matchSlides(was: Slide[], now: Slide[]): (Slide | undefined)[] {
+export function matchSlides(was: Slide[], now: Slide[], same = (a: Slide, b: Slide) => a.text === b.text): (Slide | undefined)[] {
   // The longest run, in order, of slides whose words are unchanged.
   const common = Array.from({ length: was.length + 1 }, () => new Array<number>(now.length + 1).fill(0));
   for (let i = was.length - 1; i >= 0; i--)
     for (let j = now.length - 1; j >= 0; j--)
-      common[i][j] = was[i].text === now[j].text ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+      common[i][j] = same(was[i], now[j]) ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
   const out: (Slide | undefined)[] = new Array(now.length).fill(undefined);
   let gone: number[] = [];
   let added: number[] = [];
@@ -839,7 +839,7 @@ export function matchSlides(was: Slide[], now: Slide[]): (Slide | undefined)[] {
   let i = 0;
   let j = 0;
   while (i < was.length && j < now.length) {
-    if (was[i].text === now[j].text) {
+    if (same(was[i], now[j])) {
       pair();
       out[j++] = was[i++];
     } else if (common[i + 1][j] >= common[i][j + 1]) gone.push(i++);
@@ -849,6 +849,12 @@ export function matchSlides(was: Slide[], now: Slide[]): (Slide | undefined)[] {
   while (j < now.length) added.push(j++);
   pair();
   return out;
+}
+
+/** A laid-out slide's words as typed in Reflow: '' when they're the ones its boxes show (or none). */
+function changedWords(was: Slide, text: string): string {
+  const now = laidOutWords(text);
+  return !now || now === laidOutWords(was.source?.text ?? '') ? '' : now;
 }
 
 function mergeParsed(
@@ -861,7 +867,11 @@ function mergeParsed(
   // "Chorus 2") each find their own.
   const written = textGroupNames(p);
   const old = new Map(p.groups.map((g) => [(written.get(g.id) ?? g.name).toLowerCase(), g]));
-  const words = (sl: Slide) => sl.text.trim();
+  // A slide's words: a laid-out slide's (a ProPresenter or PowerPoint slide's, drawn from its
+  // boxes) as Reflow writes them, and marked as such, so a slide typed the same is found but a
+  // text slide isn't taken for one.
+  const words = (sl: Slide) => (sl.source ? `\u0000${writtenWords(sl)}` : sl.text.trim());
+  const typed = (sl: Slide) => [sl.text.trim(), `\u0000${laidOutWords(sl.text)}`];
   // Each group's old self: by its name, or, renamed ([Verse 1] made [Coro]), the one it has most of the words of.
   const prevOf = new Map<Group, Group>();
   const taken = new Set<string>();
@@ -874,7 +884,7 @@ function mergeParsed(
   }
   for (const g of parsed.groups) {
     if (prevOf.has(g)) continue;
-    const texts = new Set(g.slides.map(words).filter(Boolean));
+    const texts = new Set(g.slides.flatMap(typed).filter((t) => t && t !== '\u0000'));
     let best: Group | undefined;
     let most = 0;
     for (const o of p.groups) {
@@ -891,22 +901,25 @@ function mergeParsed(
   }
   const matched = parsed.groups.map((g) => {
     const prev = prevOf.get(g);
-    return { g, prev, match: prev ? matchSlides(prev.slides, g.slides) : [] };
+    return { g, prev, match: prev ? matchSlides(prev.slides, g.slides, (a, b) => typed(b).includes(words(a))) : [] };
   });
   // A slide moved to another group (or to one typed in new) is found by its words.
   const used = new Set(matched.flatMap(({ match }) => match.flatMap((m) => (m ? [m.id] : []))));
   const loose = new Map<string, Slide[]>();
-  for (const sl of p.groups.flatMap((g) => g.slides))
-    if (!used.has(sl.id) && words(sl)) loose.set(words(sl), [...(loose.get(words(sl)) ?? []), sl]);
+  // Blank ones too: a blank slide moved to another group keeps its media, or the slide it shows.
+  for (const sl of p.groups.flatMap((g) => g.slides)) if (!used.has(sl.id)) loose.set(words(sl), [...(loose.get(words(sl)) ?? []), sl]);
 
   const ids = new Map<string, string>();
   const groups = matched.map(({ g, prev, match }) => {
     const slides = g.slides.map((slide, i) => {
-      const was = match[i] ?? (words(slide) ? loose.get(words(slide))?.shift() : undefined);
+      const was = match[i] ?? typed(slide).reduce<Slide | undefined>((found, t) => found ?? loose.get(t)?.shift(), undefined);
       // Everything about a slide but its words survives reflowing.
       return was
         ? {
             ...slide,
+            // A laid-out slide's words are its boxes': new ones wait here (shown on the stage
+            // display and in search) until its boxes have them (layOutWords). Taken out, they stay.
+            ...(was.source && { text: changedWords(was, slide.text) }),
             id: was.id,
             style: was.style,
             background: was.background,

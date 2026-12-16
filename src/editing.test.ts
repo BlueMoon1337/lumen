@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { adjustInset, centerInset } from './components/EditView';
 import { transitionState } from './components/TransitionPicker';
 import { buildFrame } from './frame';
-import { colorForGroup, getSequence, presentationToText } from './lyrics';
+import { colorForGroup, getSequence, presentationToText, renamedGroups, renameRepeats } from './lyrics';
 import { useStore } from './store';
 import { applyStyles, copyrightLine, resolveTheme } from './theme';
 import { defaultThemes } from './seed';
@@ -66,6 +66,13 @@ describe('slide editing', () => {
     // With the line taken out, every group plays.
     s.setPresentationText(get().id, presentationToText(get()).replace('--- Not in the arrangement ---\n\n', ''));
     expect(order()).toEqual(['Verse 1', 'Chorus', 'Chorus', 'Verse 2', 'Bridge', 'Tag']);
+
+    // The line typed with a Mac's Smart Dashes on, its "--" made dashes, still reads as the line.
+    for (const line of ['— Not in the arrangement —', '—- Not in the arrangement —-', '–– not in the arrangement']) {
+      const typed = make(`[Verse 1]\nOne\n\n${line}\n\n[Tag]\nFour`);
+      expect(getSequence(typed()).map((e) => e.slide.text)).toEqual(['One']);
+      expect(presentationToText(typed())).toBe('[Verse 1]\nOne\n\n--- Not in the arrangement ---\n\n[Tag]\nFour');
+    }
 
     // Words that read like the line stay words.
     const words = make('[Verse 1]\n\\--- Not in the arrangement ---\nLine');
@@ -165,6 +172,71 @@ describe('slide editing', () => {
         [chorus.id, name, ['c']],
       ]);
     }
+  });
+
+  it('renames a group’s repeat above the groups left out, so the next reflow keeps it', () => {
+    const get = make('[Verse 1]\nOne\n\n[Chorus]\nTwo\n\n[Tag]\nFour');
+    const s = useStore.getState();
+    const [v1, ch] = get().groups;
+    s.updatePresentation(get().id, { arrangement: [v1.id, ch.id, v1.id, ch.id] });
+    const before = get();
+    const typed = presentationToText(before).replace('[Chorus]\nTwo', '[Coro]\nTwo');
+    s.setPresentationText(get().id, typed);
+    const next = renameRepeats(typed, renamedGroups(before, get())).text;
+    s.setPresentationText(get().id, next.replace('One', 'One!'));
+    expect(getSequence(get()).map((e) => e.group.name)).toEqual(['Verse 1', 'Coro', 'Verse 1', 'Coro']);
+  });
+
+  it('shows a laid-out slide’s words in Reflow, and keeps the slide through a reflow, moved or not', () => {
+    // A ProPresenter slide kept as its boxes (several, or mixed formatting): its words are its picture's.
+    const get = make('[Verse 1]\na\n\nb\n\n[Chorus]\nc');
+    const s = useStore.getState();
+    const boxed = get().groups[0].slides[1];
+    const source = { picture: 'pic-1', text: 'Santo, santo\n\nHoly, holy', number: 2, model: 'model-1' };
+    s.updateSlide(get().id, boxed.id, { text: '', source });
+    const text = presentationToText(get());
+    expect(text).toBe('[Verse 1]\na\n\nSanto, santo\nHoly, holy\n\n[Chorus]\nc');
+
+    // Another slide changed: it's left as it was.
+    s.setPresentationText(get().id, text.replace('a', 'a!'));
+    expect(get().groups[0].slides[1]).toEqual({ ...boxed, text: '', source });
+
+    // Its words changed: they wait in its text until its boxes have them (layOutWords).
+    s.setPresentationText(get().id, presentationToText(get()).replace('Holy, holy', 'Holy, holy, holy'));
+    expect(get().groups[0].slides[1]).toMatchObject({ id: boxed.id, text: 'Santo, santo\nHoly, holy, holy', source });
+    expect(presentationToText(get())).toContain('Santo, santo\nHoly, holy, holy');
+    // Put back as they were, they're its own again.
+    s.setPresentationText(get().id, presentationToText(get()).replace('holy, holy', 'holy'));
+    expect(get().groups[0].slides[1]).toMatchObject({ text: '', source });
+    // Taken out, they stay: the slide isn't made blank.
+    s.setPresentationText(get().id, presentationToText(get()).replace('Santo, santo\nHoly, holy', '(blank)'));
+    expect(get().groups[0].slides[1]).toMatchObject({ id: boxed.id, text: '', source });
+
+    // Moved into another group, and into a group typed in, it's the same slide.
+    s.setPresentationText(get().id, '[Verse 1]\na!\n\n[Chorus]\nc\n\nSanto, santo\nHoly, holy');
+    expect(get().groups[1].slides[1]).toMatchObject({ id: boxed.id, text: '', source });
+    s.setPresentationText(get().id, '[Verse 1]\na!\n\n[Chorus]\nc\n\n[Bridge]\nSanto, santo\nHoly, holy');
+    expect(get().groups[2].slides[0]).toMatchObject({ id: boxed.id, text: '', source });
+  });
+
+  it('keeps a blank slide’s media, or the slide it shows, when it’s moved to another group', () => {
+    const get = make('[Verse 1]\na\n\n(blank)\n\n[Chorus]\nc\n\n(blank)');
+    const s = useStore.getState();
+    const [video, picture] = [get().groups[0].slides[1], get().groups[1].slides[1]];
+    s.updateSlide(get().id, video.id, { media: 'video-1' });
+    s.updateSlide(get().id, picture.id, { text: '', source: { picture: 'pic-2', text: '', number: 1, file: 'deck-1' } });
+    s.setPresentationText(get().id, '[Verse 1]\na\n\n(blank)\n\n[Chorus]\nc\n\n[Bridge]\n(blank)');
+    // The chorus's picture moved to a bridge typed in: it's the same slide there.
+    expect(get().groups.map((g) => g.slides.map((sl) => sl.id))).toEqual([
+      [get().groups[0].slides[0].id, video.id],
+      [get().groups[1].slides[0].id],
+      [picture.id],
+    ]);
+    expect(get().groups[2].slides[0].source?.picture).toBe('pic-2');
+    // And the video, moved down to it.
+    s.setPresentationText(get().id, '[Verse 1]\na\n\n[Chorus]\nc\n\n[Bridge]\n(blank)\n\n(blank)');
+    expect(get().groups[2].slides.map((sl) => sl.id)).toEqual([picture.id, video.id]);
+    expect(get().groups[2].slides[1].media).toBe('video-1');
   });
 
   it('keeps a PowerPoint slide pasted into a song through a reflow', () => {

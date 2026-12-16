@@ -546,6 +546,8 @@ Was blind, but now I see.
 | `> text`                         | Note shown only on the stage display                                                                                                               |
 | `--- Not in the arrangement ---` | Groups under it are kept but not played. Reflow writes it above the groups a ProPresenter arrangement left out; move one above it to play it there |
 
+Lyrics pasted into Reflow from SongSelect or a song site have their section names (`Verse 1`, `Coro`, on lines of their own) made into groups, and SongSelect's footer (CCLI number, writers, ©) put in the song's details, as **Import Text** does. A slide kept laid out as it was in ProPresenter (several text boxes, or mixed fonts or colors) shows its words in Reflow; changed there, they go into its boxes with their formatting kept, and one Undo takes back the change.
+
 ## Keyboard
 
 | Key                            | Action                                                                                                                                                                                                           |

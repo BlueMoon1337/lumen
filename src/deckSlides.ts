@@ -5,11 +5,13 @@
  * that never change (each save makes new ones), so Undo just goes back to the slide's old ones.
  */
 import type { Deck, DeckElement, DeckSlide, EditableSlide } from './deck';
-import { blankSlideLike, slideWordsOf } from './deckEdit';
+import { blankSlideLike, slideWordsOf, withWords } from './deckEdit';
 import { decodeImage, deckImagePaths, fileImage, renderDeckSlide, type Images } from './deckRender';
 import { parsePptx } from './import/pptx';
 import { readZip } from './import/zip';
+import { joinStep, type Step } from './history';
 import { getMediaBlob, putMediaBlob } from './media';
+import { notify } from './notices';
 import * as ops from './slideOps';
 import { deckFileOf, isSlideshow } from './slideshows';
 import { useStore } from './store';
@@ -119,22 +121,71 @@ async function storeSlide(editable: EditableSlide, file: string | undefined, num
 
 const queues = new Map<string, Promise<unknown>>();
 
+/** Runs the changes of one slide one after another, in the order they're asked for. */
+function inTurn(slideId: string, run: () => Promise<void>): Promise<void> {
+  const next = (queues.get(slideId) ?? Promise.resolve()).then(run, run);
+  queues.set(slideId, next);
+  return next;
+}
+
+const slideIn = (presentationId: string, slideId: string) => {
+  const p = useStore.getState().presentations[presentationId];
+  return { p, slide: p?.groups.flatMap((g) => g.slides).find((sl) => sl.id === slideId) };
+};
+
 /**
  * Keeps an edited slide: its model, a new picture, and its words. Saves of one slide happen in
  * the order they're made. Each is one step to undo.
  */
 export function saveEditable(presentationId: string, slideId: string, editable: EditableSlide): Promise<void> {
-  const run = async () => {
-    const s = useStore.getState();
-    const p = s.presentations[presentationId];
-    const slide = p?.groups.flatMap((g) => g.slides).find((sl) => sl.id === slideId);
+  return inTurn(slideId, async () => {
+    const { p, slide } = slideIn(presentationId, slideId);
     if (!p || !slide?.source) return;
     const source = await storeSlide(editable, deckFileOf(p, slide), slide.source.number);
     useStore.getState().updateSlide(presentationId, slideId, { source });
-  };
-  const next = (queues.get(slideId) ?? Promise.resolve()).then(run, run);
-  queues.set(slideId, next);
-  return next;
+  });
+}
+
+/** Slides told once that their words couldn't be laid out, so typing on doesn't repeat it. */
+const told = new Set<string>();
+
+/**
+ * Laid-out slides (a ProPresenter slide kept as its boxes, a PowerPoint slide) given new words
+ * in Reflow, which are their text until then: the words put in their boxes, formatting kept,
+ * and a new picture. Part of `step` on the undo list (the reflow that typed them), while it's the
+ * last. Words that can't go in (no text box, its file missing) are taken back, and it's said why.
+ */
+export function layOutWords(presentationId: string, step: Step = null): Promise<void> {
+  const p = useStore.getState().presentations[presentationId];
+  const waiting = p?.groups.flatMap((g) => g.slides).filter((sl) => sl.source && sl.text.trim()) ?? [];
+  return Promise.all(waiting.map((sl) => inTurn(sl.id, () => layOut(presentationId, sl.id, step)))).then(() => undefined);
+}
+
+async function layOut(presentationId: string, slideId: string, step: Step) {
+  const { p, slide } = slideIn(presentationId, slideId);
+  if (!p || !slide?.source || !slide.text.trim()) return;
+  const { text, source } = slide;
+  let laid: SlideSource | null = null;
+  let why = '';
+  try {
+    const editable = await loadEditable(p, slide);
+    const next = withWords(editable.slide, text);
+    if (next) laid = await storeSlide({ ...editable, slide: next }, deckFileOf(p, slide), source.number);
+    else why = 'It has no text box: add one in Edit mode, and type its words there.';
+  } catch (e) {
+    why = e instanceof Error ? e.message : String(e);
+  }
+  // Typed on meanwhile: the newer words are laid out next.
+  const now = slideIn(presentationId, slideId).slide;
+  if (!now?.source || now.text !== text || now.source.picture !== source.picture) return;
+  joinStep(step, 'Reflow', () =>
+    useStore.getState().updateSlide(presentationId, slideId, laid ? { text: '', source: laid } : { text: '' }),
+  );
+  if (laid) told.delete(slideId);
+  else if (!told.has(slideId)) {
+    told.add(slideId);
+    notify(`A slide’s new words (“${text.split('\n')[0]}”) couldn’t be put on it, so it keeps its own. ${why}`, 'error', 9000);
+  }
 }
 
 /** A new slide after `afterSlideId` with the same design as it (or the first slide). Returns its id. */

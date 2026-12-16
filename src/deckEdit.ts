@@ -309,21 +309,187 @@ const UNSPOKEN = new Set(['sldNum', 'dt', 'ftr']);
 
 export const textOf = (t: DeckText) => t.paragraphs.map((p) => p.runs.map((r) => (r.br ? '\n' : r.text)).join('')).join('\n');
 
-/** A slide's words, its own shapes' text from the top down (not the slide number, date or footer). */
-export function slideWordsOf(slide: DeckSlide): string {
-  const found: { y: number; x: number; text: string }[] = [];
+/** The slide's own shapes with words, from the top down (not the slide number, date or footer). */
+function wordedShapes(slide: DeckSlide): (DeckShape & { text: DeckText })[] {
+  const found: (DeckShape & { text: DeckText })[] = [];
   const walk = (e: DeckElement) => {
     if (e.template) return;
     if (e.kind === 'group') return e.children.forEach(walk);
     if (e.kind !== 'shape' || !e.text || UNSPOKEN.has(e.placeholder ?? '')) return;
-    const text = textOf(e.text).trim();
-    if (text) found.push({ y: e.y, x: e.x, text });
+    if (textOf(e.text).trim()) found.push(e as DeckShape & { text: DeckText });
   };
   slide.elements.forEach(walk);
-  return found
-    .sort((a, b) => (Math.abs(a.y - b.y) > 10 ? a.y - b.y : a.x - b.x))
-    .map((f) => f.text)
+  return found.sort((a, b) => (Math.abs(a.y - b.y) > 10 ? a.y - b.y : a.x - b.x));
+}
+
+/** A slide's words, its own shapes' text from the top down (not the slide number, date or footer). */
+export function slideWordsOf(slide: DeckSlide): string {
+  return wordedShapes(slide)
+    .map((e) => textOf(e.text).trim())
     .join('\n\n');
+}
+
+/** A line of a text box: a paragraph, or the part of one between line breaks. */
+interface BoxLine {
+  runs: DeckRun[];
+  text: string;
+  gone?: boolean;
+  /** Lines typed in after it, and (the first line only) before it. */
+  after: string[];
+  before: string[];
+}
+
+/**
+ * The line's words as `text`: each letter kept keeps its formatting, and what's typed in takes
+ * that of the letter before it (or of the one it replaces), as typing does.
+ */
+function retype(runs: DeckRun[], text: string): DeckRun[] {
+  const old = runs.map((r) => r.text).join('');
+  const owner = runs.flatMap((r, k) => Array.from({ length: r.text.length }, () => k));
+  const parts = runs.map(() => '');
+  const n = old.length;
+  const m = text.length;
+  if (n * m > 250_000) {
+    // A very long line: what's the same at its start and end is kept, the rest is what was typed.
+    let from = 0;
+    while (from < n && from < m && old[from] === text[from]) from++;
+    let tail = 0;
+    while (tail < n - from && tail < m - from && old[n - 1 - tail] === text[m - 1 - tail]) tail++;
+    for (let i = 0; i < from; i++) parts[owner[i]] += old[i];
+    parts[from ? owner[from - 1] : 0] += text.slice(from, m - tail);
+    for (let i = n - tail; i < n; i++) parts[owner[i]] += old[i];
+  } else {
+    // The most letters kept, in order.
+    const common = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--)
+        common[i][j] = old[i] === text[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+    let i = 0;
+    let j = 0;
+    let at = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && old[i] === text[j] && common[i][j] === common[i + 1][j + 1] + 1) {
+        at = owner[i];
+        parts[at] += old[i++];
+        j++;
+      } else if (i < n && (j === m || common[i + 1][j] >= common[i][j + 1])) at = owner[i++];
+      else parts[at] += text[j++];
+    }
+  }
+  const out = runs.map((r, k) => ({ ...r, text: parts[k] })).filter((r) => r.text);
+  return out.length ? out : [{ ...runs[0], text: '' }];
+}
+
+/** A run like `like` with `text`, for a line typed in. */
+const runLike = (like: DeckRun, text: string): DeckRun => {
+  const run: DeckRun = { ...like, text };
+  delete run.br;
+  return run;
+};
+
+/**
+ * The slide with `words` (a line each, as Reflow shows a laid-out slide) in its text boxes, read
+ * in the order slideWordsOf reads them. A changed line keeps the formatting of the words around
+ * the change, a line typed in takes the line before it's (in its box), and one taken out goes.
+ * Null when there's no text box to put words in.
+ */
+export function withWords(slide: DeckSlide, words: string): DeckSlide | null {
+  const next = structuredClone(slide);
+  const want = words
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const boxes = wordedShapes(next).map((shape) => ({
+    shape,
+    paragraphs: shape.text.paragraphs.map((para) => {
+      // Its lines, split at its line breaks; the break itself, to join them again.
+      const lines: BoxLine[] = [{ runs: [], text: '', after: [], before: [] }];
+      for (const run of para.runs) {
+        if (run.br) lines.push({ runs: [], text: '', after: [], before: [] });
+        else lines[lines.length - 1].runs.push(run);
+      }
+      lines.forEach((l) => (l.text = l.runs.map((r) => r.text).join('')));
+      return { para, lines, br: para.runs.find((r) => r.br) };
+    }),
+  }));
+  const lines = boxes.flatMap((b) => b.paragraphs.flatMap((p) => p.lines)).filter((l) => l.text.trim());
+  if (!lines.length) return want.length ? null : next;
+
+  // The lines kept, in order (the longest run of unchanged ones); between them, changed ones in
+  // place of old ones, then those typed in or taken out.
+  const have = lines.map((l) => l.text.trim());
+  const common = Array.from({ length: have.length + 1 }, () => new Array<number>(want.length + 1).fill(0));
+  for (let i = have.length - 1; i >= 0; i--)
+    for (let j = want.length - 1; j >= 0; j--)
+      common[i][j] = have[i] === want[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+  let last: BoxLine | null = null;
+  let gone: number[] = [];
+  let added: string[] = [];
+  const settle = () => {
+    added.forEach((text, k) => {
+      if (k < gone.length) {
+        const line = lines[gone[k]];
+        // Its spaces at either end as they were.
+        const lead = line.text.match(/^\s*/)![0];
+        const trail = line.text.slice(lead.length).match(/\s*$/)![0];
+        line.runs = retype(line.runs, lead + text + trail);
+        last = line;
+      } else if (last) last.after.push(text);
+      else lines[0].before.push(text);
+    });
+    gone.slice(added.length).forEach((i) => (lines[i].gone = true));
+    gone = [];
+    added = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < have.length && j < want.length) {
+    if (have[i] === want[j]) {
+      settle();
+      last = lines[i++];
+      j++;
+    } else if (common[i + 1][j] >= common[i][j + 1]) gone.push(i++);
+    else added.push(want[j++]);
+  }
+  while (i < have.length) gone.push(i++);
+  while (j < want.length) added.push(want[j++]);
+  settle();
+
+  for (const box of boxes) {
+    const out: DeckParagraph[] = [];
+    for (const { para, lines: parts, br } of box.paragraphs) {
+      const split = parts.length > 1;
+      const before: DeckParagraph[] = [];
+      const after: DeckParagraph[] = [];
+      const kept: DeckRun[][] = [];
+      const own = (runs: DeckRun[]) => ({ ...para, runs });
+      parts.forEach((line, k) => {
+        const first = line.runs.find((r) => r.text) ?? line.runs[0];
+        const final = [...line.runs].reverse().find((r) => r.text) ?? first;
+        // Typed in: a line of this paragraph when it's split by line breaks, else a paragraph like it.
+        if (line.before.length) {
+          const runs = line.before.map((t) => [runLike(first, t)]);
+          if (split) kept.push(...runs);
+          else before.push(...runs.map(own));
+        }
+        if (!line.gone) kept.push(line.runs);
+        if (line.after.length) {
+          const runs = line.after.map((t) => [runLike(final, t)]);
+          if (split && k < parts.length - 1) kept.push(...runs);
+          else after.push(...runs.map(own));
+        }
+      });
+      out.push(...before);
+      // A paragraph whose words were all taken out goes (an empty one, a gap between lines, stays).
+      const worded = parts.some((l) => l.text.trim());
+      const left = kept.some((runs) => runs.some((r) => r.text.trim()));
+      if (kept.length && (left || !worded)) out.push(own(kept.flatMap((runs, k) => (k && br ? [br, ...runs] : runs))));
+      out.push(...after);
+    }
+    box.shape.text.paragraphs = out.length ? out : [{ ...box.paragraphs[0].para, runs: [] }];
+  }
+  next.text = slideWordsOf(next);
+  return next;
 }
 
 /** The colour as #rrggbb (for colour pickers) and its opacity. */

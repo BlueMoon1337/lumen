@@ -1,3 +1,4 @@
+import { plainText } from './richText';
 import type { Group, Presentation, SequenceEntry, Slide } from './types';
 import { uid } from './util';
 
@@ -174,7 +175,8 @@ export const BLANK_SLIDE = '(blank)';
  * group plays where it's put; with the line gone, every group plays.
  */
 export const NOT_IN_ARRANGEMENT = '--- Not in the arrangement ---';
-const NOT_IN_ARRANGEMENT_LINE = /^-{2,}\s*not in the arrangement\s*-*$/i;
+// Its dashes as typed too: a Mac with Smart Dashes on makes "--" an em dash.
+const NOT_IN_ARRANGEMENT_LINE = /^[-–—]+\s*not in the arrangement\s*[-–—]*$/i;
 
 /** Words that would read back as markup (a header, caption, note or blank) start with a backslash. */
 const needsEscape = (line: string) => {
@@ -386,10 +388,11 @@ export function renameRepeats(text: string, renames: Map<string, string>, at: nu
   lines.forEach((line, i) => {
     const m = line.trim().match(HEADER);
     const name = m && renames.get(m[1].trim().toLowerCase());
-    // Only a repeat: nothing under it before the next header.
+    // Only a repeat: nothing under it before the next header (or the line above the groups left out).
     let next = i + 1;
     while (next < lines.length && !lines[next].trim()) next++;
-    if (m && name && (next === lines.length || HEADER.test(lines[next].trim()))) {
+    const ends = next === lines.length || HEADER.test(lines[next].trim()) || NOT_IN_ARRANGEMENT_LINE.test(lines[next].trim());
+    if (m && name && ends) {
       const now = line.replace(`[${m[1]}]`, () => `[${name}]`);
       const end = start + line.length;
       out.forEach((p, k) => (out[k] = p >= end ? p + now.length - line.length : p > start ? Math.min(p, start + now.length) : p));
@@ -400,6 +403,25 @@ export function renameRepeats(text: string, renames: Map<string, string>, at: nu
   });
   return { text: lines.join('\n'), at: out };
 }
+
+/**
+ * A laid-out slide's words (a ProPresenter slide kept as its boxes, or a PowerPoint slide) as
+ * Reflow shows them: plain, a line each, without the empty lines between its boxes.
+ */
+export function laidOutWords(text: string): string {
+  return plainText(text)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+/**
+ * The words a slide shows, as Reflow writes them: its text, or a laid-out slide's words (or the
+ * new words it's being given, until its boxes have them).
+ */
+export const writtenWords = (s: Pick<Slide, 'text' | 'source'>): string =>
+  s.source ? laidOutWords(s.text.trim() ? s.text : s.source.text) : s.text;
 
 /** Inverse of parseLyrics, used to load a presentation into the text editor. */
 export function presentationToText(p: Presentation): string {
@@ -415,10 +437,11 @@ export function presentationToText(p: Presentation): string {
     }
     seen.add(group.id);
     const slides = group.slides.map((s) => {
+      const words = writtenWords(s);
       // A slide with no words and nothing else written would vanish (and its media move to the next).
-      if (!s.text.trim() && !s.caption && !s.notes) return BLANK_SLIDE;
+      if (!words.trim() && !s.caption && !s.notes) return BLANK_SLIDE;
       // An empty line in the words is a backslash alone: written empty, it would start a new slide.
-      const lines = s.text.trim() ? s.text.split('\n').map((l) => (!l.trim() ? '\\' : needsEscape(l) ? `\\${l.trim()}` : l)) : [];
+      const lines = words.trim() ? words.split('\n').map((l) => (!l.trim() ? '\\' : needsEscape(l) ? `\\${l.trim()}` : l)) : [];
       if (s.caption) lines.push(`~ ${s.caption}`);
       if (s.notes) lines.push(...s.notes.split('\n').map((n) => `> ${n}`));
       return lines.join('\n');

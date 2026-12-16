@@ -286,6 +286,30 @@ function end(outer: boolean) {
   if (outer) current = null;
 }
 
+/** A step on the undo list, for `joinStep`. */
+export type Step = object | null;
+
+/** The step the last edit went into. */
+export const lastStep = (): Step => undoStack.at(-1) ?? null;
+
+/**
+ * Runs `fn` as part of `step` while it's still the last one (nothing done or undone since), so
+ * what an edit finishes later (a laid-out slide's boxes taking the words reflowed into it) is
+ * undone with it. Otherwise, it's a step of its own.
+ */
+export function joinStep<T>(step: Step, label: string, fn: () => T): T {
+  const top = undoStack.at(-1);
+  if (!step || top !== step || redoStack.length || depth > 0) return undoBatch(label, fn);
+  current = { label: top.label, key: null, call: top.call };
+  depth++;
+  try {
+    return fn();
+  } finally {
+    depth--;
+    current = null;
+  }
+}
+
 // ---- What each action is called in Edit ▸ Undo ----------------------------------------------
 
 const keysOf = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x) : []);
