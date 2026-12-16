@@ -22,9 +22,7 @@ const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf
 // the app's own code last changing. A version bump alone (Cargo.toml, Cargo.lock) isn't a change to the app.
 function requires() {
   const changed = git('log', '-1', '--format=%H', '--', 'src-tauri', ':(exclude)src-tauri/Cargo.toml', ':(exclude)src-tauri/Cargo.lock');
-  const releases = git('log', '--reverse', '--format=%s', '-E', '--grep=^Release [0-9]', `${changed}^..HEAD`)
-    .split('\n')
-    .filter(Boolean);
+  const releases = git('log', '--reverse', '--format=%s', '-E', '--grep=^Release [0-9]', `${changed}^..HEAD`).split('\n').filter(Boolean);
   const first = releases[0]?.match(/^Release (\S+)/)?.[1];
   if (!first) {
     console.error(
@@ -44,6 +42,17 @@ if (!key || !fs.existsSync(key)) {
 
 const manifest = { app: 'Lumen', version, requires: process.env.LUMEN_REQUIRES || requires(), notes: process.env.LUMEN_NOTES || null };
 console.log(`Lumen ${version} interface, for Lumen ${manifest.requires} or later`);
+// An interface no newer than the app it needs would have nothing to update there.
+const parts = (v) => v.split(/[.-]/).map((n) => parseInt(n, 10) || 0);
+const newer = (a, b) => {
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+};
+if (!newer(version, manifest.requires)) {
+  console.error(`Lumen ${version} isn’t newer than the app it needs (${manifest.requires}): raise "version" in package.json.`);
+  process.exit(1);
+}
 
 execFileSync('npm', ['run', 'build'], { cwd: root, stdio: 'inherit' });
 const dist = path.join(root, 'dist');
@@ -66,6 +75,12 @@ try {
     cwd: root,
     stdio: ['ignore', 'ignore', 'inherit'],
   });
+  // Signed with the key Lumen trusts (tauri.conf.json's pubkey), or every Lumen would refuse it.
+  const keyId = (b64) => Buffer.from(Buffer.from(b64.trim(), 'base64').toString().split('\n')[1], 'base64').subarray(2, 10).toString('hex');
+  const trusted = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri', 'tauri.conf.json'), 'utf8')).plugins.updater.pubkey;
+  if (keyId(fs.readFileSync(`${inner}.sig`, 'utf8')) !== keyId(trusted)) {
+    throw new Error('That isn’t Lumen’s update key: Lumen would refuse a package signed with it.');
+  }
   const readme = [
     `Lumen ${version} — interface update`,
     '',

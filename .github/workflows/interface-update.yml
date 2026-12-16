@@ -1,0 +1,116 @@
+# Makes an interface update (scripts/interface-package.mjs): Lumen's interface, signed with the
+# update key, as Lumen-<version>-interface.zip. There's no app build, so no Mac: a few minutes on
+# Linux. It's for changes to the interface only: if src-tauri has changed since the last full
+# release, it stops, and that change needs a full release (release.yml).
+#
+# Raise "version" in package.json only, commit that as "Interface update X" and push it, then run
+# this by hand (Actions ▸ Interface update ▸ Run workflow):
+# - "publish" off: the zip goes in a draft release, tagged v<version>-interface and never published,
+#   to hand over and install with Settings ▸ Updates ▸ Install from Zip…. Only the newest such
+#   draft is kept.
+# - "publish" on: it's published as release v<version>, which the Update button installs.
+#
+# It signs with the repository secret TAURI_SIGNING_PRIVATE_KEY, as release.yml does, so the key
+# stays on GitHub.
+
+name: Interface update
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it for the Update button (off, it goes in a draft release, to hand over)
+        type: boolean
+        default: false
+      notes:
+        description: What's new, shown in Settings ▸ Updates (optional)
+        type: string
+        default: ''
+
+# One release at a time, full ones included.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The package works out the oldest app it runs on from the history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Write the signing key to a file
+        # Only this step sees the secret. The file is deleted at the end, and the machine with it.
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::The repository secret TAURI_SIGNING_PRIVATE_KEY isn't set."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$KEY" > "$RUNNER_TEMP/lumen-updater.key"
+      - name: Build and sign the interface
+        env:
+          LUMEN_SIGNING_KEY: ${{ runner.temp }}/lumen-updater.key
+          LUMEN_NOTES: ${{ inputs.notes }}
+        run: npm run interface-package
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/lumen-updater.key"
+      - name: Put it in a release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          api="repos/$GITHUB_REPOSITORY/releases"
+          if [ "$PUBLISH" = "true" ]; then
+            tag="v$version"
+            title="Lumen v$version"
+          else
+            tag="v$version-interface"
+            title="Lumen v$version interface update (draft, to hand over)"
+          fi
+          if gh api "$api/tags/$tag" >/dev/null 2>&1; then
+            echo "::error::$tag is already published. Raise the version in package.json."
+            exit 1
+          fi
+          drafts() { gh api "$api" --paginate --jq ".[] | select(.draft and ($1)) | .id"; }
+          # A draft left by a run before is used again.
+          id="$(drafts ".tag_name == \"$tag\"" | head -n 1)"
+          if [ -z "$id" ]; then
+            previous="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -n 1 || true)"
+            git log --no-merges --pretty='- %s' ${previous:+$previous..}HEAD > notes.md
+            id="$(gh api "$api" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
+              -f name="$title" -F draft=true -F body=@notes.md --jq .id)"
+          fi
+          for file in "release/Lumen-$version-interface.zip" release/lumen-interface.json; do
+            name="$(basename "$file")"
+            old="$(gh api "$api/$id/assets" --paginate --jq ".[] | select(.name == \"$name\") | .id")"
+            [ -z "$old" ] || gh api -X DELETE "$api/assets/$old"
+            curl --fail --silent --show-error -X POST -o /dev/null \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary @"$file" \
+              "https://uploads.github.com/$api/$id/assets?name=$name"
+          done
+          if [ "$PUBLISH" = "true" ]; then
+            gh api -X PATCH "$api/$id" -F draft=false -f make_latest=true >/dev/null
+            echo "Published $tag: the Update button offers it." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Lumen-$version-interface.zip is in the draft release $tag." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # Drafts of zips to hand over from earlier runs (or of this version, now published) aren't needed.
+          for stale in $(drafts ".tag_name != \"$tag\" and (.tag_name | endswith(\"-interface\"))"); do
+            gh api -X DELETE "$api/$stale"
+          done
