@@ -55,14 +55,14 @@ describe('undo and redo', () => {
     undo();
   });
 
-  it('undoes Apply Group Colors in every presentation at once', () => {
+  it('undoes Apply Groups Globally in every presentation at once', () => {
     const a = make('[Chorus]\na');
     const b = make('[Coro]\nb');
     s().updateSettings({ groupPresets: [{ name: 'Chorus', color: '#123456' }] });
     clearHistory();
-    s().applyGroupColors();
+    s().applyGroupsGlobally();
     expect([a().groups[0].color, b().groups[0].color]).toEqual(['#123456', '#123456']);
-    expect(useHistory.getState().undo).toBe('Apply Group Colors');
+    expect(useHistory.getState().undo).toBe('Apply Groups Globally');
     undo();
     expect([a().groups[0].color, b().groups[0].color]).not.toContain('#123456');
     redo();

@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BIBLE_LIVE_ID } from './bibleSlides';
 import { createFromImport } from './commands';
 import type { ImportedPresentation } from './import/propresenter';
-import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, importedGroupColor, presentationLabels, recolorGroups, sameLabel } from './labels';
-import { colorForGroup, getSequence, presetForGroup } from './lyrics';
-import { groupColorChanges, useStore } from './store';
+import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, importedGroupColor, presentationLabels, applyPresets, sameLabel } from './labels';
+import { colorForGroup, getSequence, presentationToText, presetForGroup } from './lyrics';
+import { groupPresetChanges, useStore } from './store';
 import type { ColorLabel, Presentation } from './types';
 
 const s = () => useStore.getState();
@@ -50,7 +50,7 @@ describe('the labels a presentation has', () => {
   });
 });
 
-describe('Apply Colors to Presentations', () => {
+describe('Apply Globally', () => {
   const presets: ColorLabel[] = [
     { name: 'Verse', color: '#111111' },
     { name: 'Verse 2', color: '#222222' },
@@ -96,15 +96,72 @@ describe('Apply Colors to Presentations', () => {
       ['Chorus [Final]', '#bb2750'],
       ['Announcement', '#64748b'],
     ]);
-    const { changed, groups } = recolorGroups([already, mixed], presets);
+    const { changed, groups } = applyPresets([already, mixed], presets);
     expect(groups).toBe(2);
     expect(changed.map((c) => c.id)).toEqual(['Mixed']);
     expect(changed[0].groups.map((g) => g.color)).toEqual(['#111111', '#333333', '#bb2750', '#64748b']);
     // The same color in other letters is no change.
-    expect(recolorGroups([p('Case', [['Chorus', '#333333'.toUpperCase()]])], presets).changed).toEqual([]);
+    expect(applyPresets([p('Case', [['Chorus', '#333333'.toUpperCase()]])], presets).changed).toEqual([]);
     // The others are the same objects, and the originals aren't touched.
     expect(changed[0].groups[2]).toBe(mixed.groups[2]);
     expect(mixed.groups[0].color).toBe('#3375c6');
+  });
+
+  it('gives groups the list’s spelling of their names, keeping other languages and two groups apart', () => {
+    const list: ColorLabel[] = [
+      { name: 'Pre-Chorus', color: '#444444' },
+      { name: 'Chorus', color: '#333333' },
+      { name: 'Verse 1', color: '#111111' },
+    ];
+    const p = (title: string, names: string[], color = '#999999'): Presentation =>
+      ({
+        id: title,
+        title,
+        category: 'song',
+        groups: names.map((name, i) => ({ id: `${title}-${i}`, name, color, slides: [] })),
+        arrangement: [],
+        updatedAt: 0,
+      }) as unknown as Presentation;
+    const names = (ps: Presentation[]) => ps.map((x) => x.groups.map((g) => `${g.name} ${g.color}`));
+    const { changed, groups, renamed } = applyPresets(
+      [
+        p('Song', ['PreChorus', 'chorus', 'Verse1', 'Coro', 'Pre-Coro']),
+        // Already as the list has it: only the color.
+        p('Right', ['Pre-Chorus']),
+        // Two groups that would have one name: the second keeps its own.
+        p('Both', ['PreChorus', 'Pre-Chorus']),
+        p('Twins', ['PreChorus', 'prechorus']),
+      ],
+      list,
+    );
+    expect(names(changed)).toEqual([
+      ['Pre-Chorus #444444', 'Chorus #333333', 'Verse 1 #111111', 'Coro #333333', 'Pre-Coro #444444'],
+      ['Pre-Chorus #444444'],
+      ['PreChorus #444444', 'Pre-Chorus #444444'],
+      ['Pre-Chorus #444444', 'prechorus #444444'],
+    ]);
+    expect({ groups, renamed }).toEqual({ groups: 10, renamed: 4 });
+    // In the right color, only the name changes.
+    const spelled = applyPresets([p('Spelled', ['PreChorus'], '#444444')], list);
+    expect({ names: names(spelled.changed), groups: spelled.groups, renamed: spelled.renamed }).toEqual({
+      names: [['Pre-Chorus #444444']],
+      groups: 1,
+      renamed: 1,
+    });
+  });
+
+  it('renames groups in the library as one step, keeping their slides and order', () => {
+    useStore.setState({ presentations: {} });
+    s().updateSettings({ groupPresets: DEFAULT_GROUPS.map((g) => (g.name === 'PreChorus' ? { ...g, name: 'Pre-Chorus' } : g)) });
+    const id = s().createPresentation({ title: 'Song' }, '[Verse 1]\na\n\n[PreChorus]\nb\n\n[Chorus]\nc\n\n[PreChorus]\n\n[Chorus]');
+    const before = s().presentations[id];
+    s().applyGroupsGlobally();
+    const after = s().presentations[id];
+    expect(after.groups.map((g) => g.name)).toEqual(['Verse 1', 'Pre-Chorus', 'Chorus']);
+    expect(after.arrangement).toEqual(before.arrangement);
+    expect(after.groups.map((g) => g.slides)).toEqual(before.groups.map((g) => g.slides));
+    expect(presentationToText(after)).toContain('[Pre-Chorus]\nb');
+    expect(groupPresetChanges(s()).changed).toEqual([]);
   });
 
   it('applies the saved colors to the library as one step, leaving Bible mode alone', () => {
@@ -115,13 +172,13 @@ describe('Apply Colors to Presentations', () => {
     const b = s().createPresentation({ title: 'B' }, '[Chorus]\nc');
     s().updateSettings({ groupPresets: presets.concat({ name: 'Verse 1', color: '#0000ff' }) });
     const colors = (id: string) => s().presentations[id].groups.map((g) => `${g.name} ${g.color}`);
-    expect(groupColorChanges(s()).groups).toBe(3);
-    s().applyGroupColors();
+    expect(groupPresetChanges(s()).groups).toBe(3);
+    s().applyGroupsGlobally();
     expect(colors(a)).toEqual(['Verse 1 #0000ff', 'Coro #333333']);
     expect(colors(b)).toEqual(['Chorus #333333']);
     expect(colors(BIBLE_LIVE_ID)).not.toContain('Chorus #333333');
     expect(s().presentations[a].arrangement).toHaveLength(3);
-    expect(groupColorChanges(s()).changed).toEqual([]);
+    expect(groupPresetChanges(s()).changed).toEqual([]);
     // Once: a color changed later isn't followed until it's applied again.
     s().updateSettings({ groupPresets: [{ name: 'Chorus', color: '#999999' }] });
     expect(colors(b)).toEqual(['Chorus #333333']);

@@ -10,7 +10,7 @@ import { cssFamilyFor, faceName, FONT_ACCEPT, isFontInstalled } from '../fonts';
 import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
 import { useDisplays } from '../outputs';
 import { notify } from '../notices';
-import { exportLibrary, groupColorChanges, isLibraryData, useStore } from '../store';
+import { exportLibrary, groupPresetChanges, isLibraryData, useStore } from '../store';
 import { count } from '../util';
 import type { ColorLabel } from '../types';
 import { ColorButton } from './ColorPicker';
@@ -871,30 +871,33 @@ export function editGroupsAndLabels(tab: LabelsTab) {
   useStore.getState().setUI({ dialog: 'labels' });
 }
 
-/** Groups & Labels ▸ Apply Colors to Presentations…: asks, saying how much it changes, then changes it as one step. */
-async function applyGroupColors() {
-  const { changed, groups } = groupColorChanges(useStore.getState());
+/** Groups & Labels ▸ Apply Globally…: asks, saying how much it changes, then changes it as one step. */
+async function applyGroupsGlobally() {
+  const { changed, groups, renamed } = groupPresetChanges(useStore.getState());
   if (!changed.length) {
     await alertDialog({
       title: 'Nothing to change',
-      message: 'The groups in your presentations named as these already have their colors.',
+      message: 'The groups in your presentations named as these already have their colors and spellings.',
     });
     return;
   }
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const ok = await confirmDialog({
-    title: `Apply these colors to ${plural(groups, 'group')} in ${plural(changed.length, 'presentation')}?`,
-    message: `Each group named as one in Groups & Labels takes its color. ${undoHint()}`,
-    confirmLabel: 'Apply Colors',
+    title: `Update ${plural(groups, 'group')} in ${plural(changed.length, 'presentation')}?`,
+    message:
+      'Groups named as ones in Groups & Labels take their colors' +
+      (renamed ? `, and ${renamed === 1 ? 'one takes its' : `${renamed} take their`} spelling there (PreChorus becomes Pre-Chorus)` : '') +
+      `. ${undoHint()}`,
+    confirmLabel: 'Apply',
   });
   if (!ok) return;
-  useStore.getState().applyGroupColors();
-  notify(`Applied group colors to ${plural(changed.length, 'presentation')}.`);
+  useStore.getState().applyGroupsGlobally();
+  notify(`Applied the groups to ${plural(changed.length, 'presentation')}.`);
 }
 
 /**
  * The groups and slide labels offered in the right-click menus and the inspector. Changing a
- * preset doesn't change slides that already use it (Apply Colors to Presentations does, once).
+ * preset doesn't change slides that already use it (Apply Globally does, once).
  */
 export function LabelsDialog({ onClose }: { onClose: () => void }) {
   const settings = useStore((s) => s.settings);
@@ -925,16 +928,16 @@ export function LabelsDialog({ onClose }: { onClose: () => void }) {
             noun="Group"
             onChange={(groupPresets) => s.updateSettings({ groupPresets })}
             actions={
-              <button className="btn" onClick={() => void applyGroupColors()}>
-                Apply Colors to Presentations…
+              <button className="btn" onClick={() => void applyGroupsGlobally()}>
+                Apply Globally…
               </button>
             }
           />
           <p className="muted small-print">
             Groups you type in Reflow, make with New Group or import take these colors (a ProPresenter file keeps its own, except for groups
-            you've recolored here). Changing a color doesn't change the groups already in your presentations: Apply Colors to Presentations
-            gives them the colors above, once. Each group named as one of these (or as its section in another language: Coro is Chorus,
-            Verso 2 is Verse 2) takes its color.
+            you've recolored here). Changing a group here doesn't change the groups already in your presentations: Apply Globally gives them
+            the colors above, and the names as written above (PreChorus becomes Pre-Chorus), once. A group named as one of these takes its
+            color; one named as its section in another language (Coro is Chorus, Verso 2 is Verse 2) takes its color and keeps its name.
           </p>
         </>
       ) : (

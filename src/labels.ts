@@ -1,4 +1,4 @@
-import { colorForGroup, presetForGroup, PROPRESENTER_GROUPS } from './lyrics';
+import { colorForGroup, groupKey, presetForGroup, PROPRESENTER_GROUPS } from './lyrics';
 import type { ColorLabel, Presentation, Settings } from './types';
 
 /** The groups offered when assigning slides: ProPresenter's, with its colors. Colors match imported and typed lyrics. */
@@ -51,25 +51,47 @@ export const groupPresets = (settings: Pick<Settings, 'groupPresets'>) => settin
 export const labelPresets = (settings: Pick<Settings, 'labelPresets'>) => settings.labelPresets ?? DEFAULT_LABELS;
 
 /**
- * The saved groups' colors given to presentations' groups (Groups & Labels ▸ Apply Colors to
- * Presentations): each group that's one of them (see presetForGroup) takes its color. The
- * presentations that change, changed, and how many of their groups do.
+ * Groups & Labels ▸ Apply Globally: each of the presentations' groups that's a saved group (see
+ * presetForGroup) takes its color, and its name as the list writes it when that's the same name
+ * written another way ("PreChorus" becomes "Pre-Chorus", "chorus" "Chorus"; Coro stays Coro). A
+ * group keeps its name when another in its presentation has the new one, so the two stay apart.
+ * The presentations that change, changed; how many of their groups change, and how many of those
+ * are renamed.
  */
-export function recolorGroups(presentations: Presentation[], presets: ColorLabel[]): { changed: Presentation[]; groups: number } {
+export function applyPresets(
+  presentations: Presentation[],
+  presets: ColorLabel[],
+): { changed: Presentation[]; groups: number; renamed: number } {
   const changed: Presentation[] = [];
   let groups = 0;
+  let renamed = 0;
+  const lower = (name: string) => name.trim().toLowerCase();
   for (const p of presentations) {
+    // How many of its groups have each name, as they're renamed.
+    const names = new Map<string, number>();
+    const count = (name: string, by: number) => names.set(lower(name), (names.get(lower(name)) ?? 0) + by);
+    for (const g of p.groups) count(g.name, 1);
     let any = false;
     const next = p.groups.map((g) => {
-      const color = presetForGroup(g.name, presets)?.color;
-      if (!color || color.toLowerCase() === g.color.toLowerCase()) return g;
+      const preset = presetForGroup(g.name, presets);
+      if (!preset) return g;
+      const color = preset.color.toLowerCase() === g.color.toLowerCase() ? g.color : preset.color;
+      const written = preset.name.trim();
+      const others = (names.get(lower(written)) ?? 0) - (lower(g.name) === lower(written) ? 1 : 0);
+      const rename = !!written && written !== g.name && groupKey(written) === groupKey(g.name.trim()) && others === 0;
+      if (color === g.color && !rename) return g;
+      if (rename) {
+        count(g.name, -1);
+        count(written, 1);
+        renamed++;
+      }
       any = true;
       groups++;
-      return { ...g, color };
+      return { ...g, color, name: rename ? written : g.name };
     });
     if (any) changed.push({ ...p, groups: next });
   }
-  return { changed, groups };
+  return { changed, groups, renamed };
 }
 
 /**

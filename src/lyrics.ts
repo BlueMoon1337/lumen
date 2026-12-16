@@ -31,7 +31,7 @@ export const PROPRESENTER_GROUPS: { name: string; color: string }[] = [
 ];
 
 /** "Pre-Chorus", "prechorus" and "PreChorus" alike. */
-const groupKey = (name: string) => name.toLowerCase().replace(/[\s-]+/g, '');
+export const groupKey = (name: string) => name.toLowerCase().replace(/[\s-]+/g, '');
 const BY_KEY = new Map(PROPRESENTER_GROUPS.map((g) => [groupKey(g.name), g.color]));
 
 /**

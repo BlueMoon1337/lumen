@@ -3,7 +3,7 @@ import { persist, type PersistStorage, type StorageValue } from 'zustand/middlew
 import { deleteBibleText, type BibleMeta } from './bible';
 import { BIBLE_DRAFT_ID, BIBLE_LIVE_ID } from './bibleSlides';
 import { colorForGroup, getSequence, parseLyrics, textGroupNames, type UnplacedRepeat } from './lyrics';
-import { groupPresets, recolorGroups, upgradeGroupPresets } from './labels';
+import { applyPresets, groupPresets, upgradeGroupPresets } from './labels';
 import { deleteMediaBlob, storeMediaFile } from './media';
 import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScreens } from './screens';
 import { defaultThemes, seedMessages, seedPlaylist, seedPresentations } from './seed';
@@ -98,11 +98,11 @@ export const DEFAULT_LIBRARIES: Library[] = [
  * older version, or an imported backup), so no presentation is left out of the sidebar.
  */
 /**
- * What Apply Colors to Presentations changes: the library's presentations whose groups are saved
- * groups in other colors (not Bible mode's passage), recolored, and how many groups change.
+ * What Groups & Labels ▸ Apply Globally changes: the library's presentations (not Bible mode's
+ * passage) whose groups are saved groups in other colors or spellings, changed (see applyPresets).
  */
-export const groupColorChanges = (s: Pick<AppState, 'presentations' | 'settings'>) =>
-  recolorGroups(
+export const groupPresetChanges = (s: Pick<AppState, 'presentations' | 'settings'>) =>
+  applyPresets(
     Object.values(s.presentations).filter((p) => p.id !== BIBLE_LIVE_ID && p.id !== BIBLE_DRAFT_ID),
     groupPresets(s.settings),
   );
@@ -197,8 +197,8 @@ interface Actions {
   setSlideLabel(presentationId: string, slideId: string, label: ColorLabel | undefined): void;
   /** One label (or none) on several slides, as one step. */
   setSlideLabels(presentationId: string, slideIds: string[], label: ColorLabel | undefined): void;
-  /** Groups & Labels ▸ Apply Colors to Presentations: the saved groups' colors, given once (see groupColorChanges). */
-  applyGroupColors(): void;
+  /** Groups & Labels ▸ Apply Globally: the saved groups' colors and spellings, given once (see groupPresetChanges). */
+  applyGroupsGlobally(): void;
   /** Copies a slide's text formatting, as it looks, for Paste Text Style. */
   copyTextStyle(presentationId: string, slideId: string): void;
   pasteTextStyle(presentationId: string, scope: SlideScope): void;
@@ -1219,8 +1219,8 @@ export const useStore = create<AppState>()(
         duplicateGroup: (pid, groupId) => edit(pid, (p) => ops.duplicateGroup(p, groupId)),
         setSlideLabel: (pid, slideId, label) => edit(pid, (p) => ops.setLabel(p, slideId, label)),
         setSlideLabels: (pid, slideIds, label) => edit(pid, (p) => ops.setLabels(p, slideIds, label)),
-        applyGroupColors: () => {
-          const { changed } = groupColorChanges(get());
+        applyGroupsGlobally: () => {
+          const { changed } = groupPresetChanges(get());
           if (!changed.length) return;
           const now = Date.now();
           set((s) => ({
