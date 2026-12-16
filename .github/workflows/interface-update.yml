@@ -47,6 +47,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Check the version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          # Lumen won't install a version it already has, so a released one is no use, zip or not.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" >/dev/null 2>&1; then
+            echo "::error::v$version is already released. Raise the version in package.json (committed as \"Interface update X\")."
+            exit 1
+          fi
       - run: npm ci
       - name: Write the signing key to a file
         # Only this step sees the secret. The file is deleted at the end, and the machine with it.
@@ -67,7 +77,8 @@ jobs:
       - name: Delete the signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/lumen-updater.key"
-      - name: Put it in a release
+      - id: release
+        name: Put it in a release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLISH: ${{ inputs.publish }}
@@ -81,19 +92,22 @@ jobs:
             tag="v$version-interface"
             title="Lumen v$version interface update (draft, to hand over)"
           fi
-          if gh api "$api/tags/$tag" >/dev/null 2>&1; then
-            echo "::error::$tag is already published. Raise the version in package.json."
-            exit 1
-          fi
           drafts() { gh api "$api" --paginate --jq ".[] | select(.draft and ($1)) | .id"; }
-          # A draft left by a run before is used again.
+          # A draft left by a run before is used again, but not one a full release left (its builds in it).
           id="$(drafts ".tag_name == \"$tag\"" | head -n 1)"
-          if [ -z "$id" ]; then
+          if [ -n "$id" ]; then
+            others="$(gh api "$api/$id/assets" --paginate --jq ".[].name | select(. != \"Lumen-$version-interface.zip\" and . != \"lumen-interface.json\")")"
+            if [ -n "$others" ]; then
+              echo "::error::There's a draft release $tag from a full release that didn't finish. Finish it (Actions ▸ Release) or delete it first."
+              exit 1
+            fi
+          else
             previous="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -n 1 || true)"
             git log --no-merges --pretty='- %s' ${previous:+$previous..}HEAD > notes.md
             id="$(gh api "$api" -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" \
               -f name="$title" -F draft=true -F body=@notes.md --jq .id)"
           fi
+          echo "draft=$id" >> "$GITHUB_OUTPUT"
           for file in "release/Lumen-$version-interface.zip" release/lumen-interface.json; do
             name="$(basename "$file")"
             old="$(gh api "$api/$id/assets" --paginate --jq ".[] | select(.name == \"$name\") | .id")"
@@ -114,3 +128,14 @@ jobs:
           for stale in $(drafts ".tag_name != \"$tag\" and (.tag_name | endswith(\"-interface\"))"); do
             gh api -X DELETE "$api/$stale"
           done
+      - name: Remove the unfinished release
+        # Left as a draft tagged v<version>, it would be taken up by a full release of that version,
+        # interface files and all, and Lumen would install those in place of the new app.
+        if: ${{ (failure() || cancelled()) && inputs.publish && steps.release.outputs.draft != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ID: ${{ steps.release.outputs.draft }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq .draft)" = "true" ]; then
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$ID"
+          fi
