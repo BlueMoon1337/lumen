@@ -40,14 +40,103 @@ const SYMBOLS: Record<string, string> = {
 
 const cp1252 = new TextDecoder('windows-1252');
 
+/** Character sets a font table's \fcharset names, by the encoding their \'xx bytes are in. */
+const CHARSETS: Record<number, string> = {
+  77: 'macintosh',
+  128: 'shift_jis',
+  129: 'euc-kr',
+  134: 'gbk',
+  136: 'big5',
+  161: 'windows-1253',
+  162: 'windows-1254',
+  163: 'windows-1258',
+  177: 'windows-1255',
+  178: 'windows-1256',
+  186: 'windows-1257',
+  204: 'windows-1251',
+  222: 'windows-874',
+  238: 'windows-1250',
+};
+
+/** A Windows code page (\ansicpg, \cpg) as an encoding's name. */
+function codePage(n: number): string | undefined {
+  if (n >= 1250 && n <= 1258) return `windows-${n}`;
+  return ({ 874: 'windows-874', 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 10000: 'macintosh' } as Record<number, string>)[
+    n
+  ];
+}
+
+const decoders = new Map<string, TextDecoder>([['windows-1252', cp1252]]);
+function decoderFor(encoding: string): TextDecoder {
+  let d = decoders.get(encoding);
+  if (!d) {
+    try {
+      d = new TextDecoder(encoding);
+    } catch {
+      d = cp1252;
+    }
+    decoders.set(encoding, d);
+  }
+  return d;
+}
+
+/**
+ * What \'xx bytes are in: the font's character set (Windows writes Russian, Greek, Polish… as
+ * bytes in a font marked Cyrillic, Greek, Central European…), else the document's code page.
+ */
+function byteEncodings(rtf: string): { fallback: string; fonts: Map<number, string>; deff?: number } {
+  const ansi = rtf.match(/\\ansicpg(\d+)/);
+  const fallback = (ansi && codePage(Number(ansi[1]))) || (/^\{\\rtf1\\mac\b/.test(rtf) ? 'macintosh' : 'windows-1252');
+  const fonts = new Map<number, string>();
+  for (const entry of groupText(rtf, 'fonttbl').split(';')) {
+    const n = entry.match(/\\f(\d+)/);
+    if (!n) continue;
+    const cpg = entry.match(/\\cpg(\d+)/);
+    const charset = entry.match(/\\fcharset(\d+)/);
+    const encoding = (cpg && codePage(Number(cpg[1]))) || (charset && CHARSETS[Number(charset[1])]);
+    if (encoding) fonts.set(Number(n[1]), encoding);
+  }
+  const deff = rtf.match(/\\deff(\d+)/);
+  return { fallback, fonts, deff: deff ? Number(deff[1]) : undefined };
+}
+
+/**
+ * \'xx bytes in a row, kept to be decoded together in their font's encoding (in Chinese, Japanese
+ * and Korean two make one character). `flush` gives them out as text before anything else is.
+ */
+function byteRun(rtf: string, emit: (s: string) => void) {
+  const { fallback, fonts, deff } = byteEncodings(rtf);
+  let bytes: number[] = [];
+  let encoding = fallback;
+  const flush = () => {
+    if (!bytes.length) return;
+    const text = decoderFor(encoding).decode(new Uint8Array(bytes));
+    bytes = [];
+    emit(text);
+  };
+  return {
+    flush,
+    add(hex: string, font: number | undefined) {
+      const byte = parseInt(hex, 16);
+      const enc = fonts.get(font ?? deff ?? -1) ?? fallback;
+      if (bytes.length && enc !== encoding) flush();
+      encoding = enc;
+      bytes.push(byte || 0x3f);
+    },
+  };
+}
+
+/** Whether the RTF at `i` is a \'xx byte. */
+const isByte = (rtf: string, i: number) => rtf[i] === '\\' && rtf[i + 1] === "'";
+
 /**
  * Extracts the plain text from RTF, as written by macOS and ProPresenter.
  * Returns one line per paragraph with surrounding whitespace trimmed.
  */
 export function rtfToText(rtf: string): string {
   let out = '';
-  const stack: { skip: boolean; uc: number }[] = [];
-  let state = { skip: false, uc: 1 };
+  const stack: { skip: boolean; uc: number; font?: number }[] = [];
+  let state: { skip: boolean; uc: number; font?: number } = { skip: false, uc: 1 };
   let pendingSkip = 0;
   let i = 0;
 
@@ -61,8 +150,10 @@ export function rtfToText(rtf: string): string {
     }
     out += s;
   };
+  const bytes = byteRun(rtf, emit);
 
   while (i < rtf.length) {
+    if (!isByte(rtf, i)) bytes.flush();
     const ch = rtf[i];
     if (ch === '{') {
       stack.push(state);
@@ -89,11 +180,15 @@ export function rtfToText(rtf: string): string {
         else if (word === 'u' && param != null) {
           emit(String.fromCharCode(param < 0 ? param + 65536 : param));
           if (!state.skip) pendingSkip = state.uc;
-        } else if (SYMBOLS[word]) emit(SYMBOLS[word]);
+        } else if (word === 'f' && param != null) state.font = param;
+        else if (SYMBOLS[word]) emit(SYMBOLS[word]);
       } else if (next === "'") {
         const hex = rtf.slice(i + 2, i + 4);
-        emit(cp1252.decode(new Uint8Array([parseInt(hex, 16) || 0x3f])));
         i += 4;
+        // A byte after \uN is its stand-in for readers without Unicode.
+        if (state.skip) continue;
+        if (pendingSkip > 0) pendingSkip--;
+        else bytes.add(hex, state.font);
       } else {
         // Control symbols.
         if (next === '\n' || next === '\r') emit('\n');
@@ -108,6 +203,7 @@ export function rtfToText(rtf: string): string {
       i++;
     }
   }
+  bytes.flush();
 
   return out
     .replace(/ /g, ' ')
@@ -227,8 +323,10 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
     paragraphs.push({ align, runs });
     runs = [];
   };
+  const bytes = byteRun(rtf, emit);
 
   while (i < rtf.length) {
+    if (!isByte(rtf, i)) bytes.flush();
     const ch = rtf[i];
     if (ch === '{') {
       stack.push(state);
@@ -269,8 +367,11 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
         else if (word === 'qj') align = 'justify';
         else if (SYMBOLS[word]) emit(SYMBOLS[word]);
       } else if (next === "'") {
-        emit(cp1252.decode(new Uint8Array([parseInt(rtf.slice(i + 2, i + 4), 16) || 0x3f])));
+        const hex = rtf.slice(i + 2, i + 4);
         i += 4;
+        if (state.skip) continue;
+        if (pendingSkip > 0) pendingSkip--;
+        else bytes.add(hex, state.fmt.font);
       } else {
         if (next === '\n' || next === '\r') breakParagraph();
         else if (next === '\\' || next === '{' || next === '}') emit(next);
@@ -284,6 +385,7 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
       i++;
     }
   }
+  bytes.flush();
   if (runs.length) paragraphs.push({ align, runs });
   // Trailing spaces, and empty paragraphs at the end, aren't shown.
   for (const p of paragraphs) {

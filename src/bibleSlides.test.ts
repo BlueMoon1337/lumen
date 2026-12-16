@@ -140,6 +140,18 @@ describe('standard versification', () => {
     expect(range('Jude 1-4')).toBe('Jude 1:1-4');
     expect(range('Jude 30')).toBe('Jude 1 has 25 verses.');
   });
+
+  it('reads books written with their number as a word, and Revelations', () => {
+    const range = (ref: string) => {
+      const r = parseReference(ref, STANDARD_BOOKS);
+      return 'error' in r ? r.error : formatRange(r);
+    };
+    expect(range('First John 1:9')).toBe('1 John 1:9');
+    expect(range('2nd Kings 2')).toBe('2 Kings 2');
+    expect(range('Third John 4')).toBe('3 John 1:4');
+    expect(range('Revelations 22:21')).toBe('Revelation 22:21');
+    expect(range('John 3 16')).toBe('John 3:16');
+  });
 });
 
 describe('Bible mode in the store', () => {

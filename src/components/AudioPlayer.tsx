@@ -102,6 +102,15 @@ export function AudioPlayer() {
   const timerCleared = useRef<number | null>(null);
   const startAt = useRef<number | null>(null);
 
+  // Players Lumen paused itself, so a pause from anywhere else (macOS, a keyboard's play/pause key)
+  // can be told apart and shown as one.
+  const ours = useRef(new WeakSet<HTMLAudioElement>());
+  const hold = (a: HTMLAudioElement) => {
+    if (a.paused) return;
+    ours.current.add(a);
+    a.pause();
+  };
+
   const stopRamp = (a: HTMLAudioElement) => {
     const id = ramps.current.get(a);
     if (id !== undefined) window.clearInterval(id);
@@ -127,7 +136,7 @@ export function AudioPlayer() {
     const a = el(i);
     if (a) {
       stopRamp(a);
-      a.pause();
+      hold(a);
     }
     if (i !== curRef.current || clearing.current) setDecks((d) => (i === 0 ? [null, d[1]] : [d[0], null]));
   };
@@ -183,7 +192,7 @@ export function AudioPlayer() {
       const next = el(o);
       if (next) {
         stopRamp(next);
-        next.pause();
+        hold(next);
         next.volume = 0;
         incoming.current = next;
       }
@@ -310,6 +319,8 @@ export function AudioPlayer() {
     // While a crossfade switches players, only the incoming one starts.
     if (!a || !current || !audioId || (incoming.current && incoming.current !== a)) return;
     // From the top, or where music a countdown took away was (brought back by pushing it back).
+    // One that couldn't be played is tried again (its file may have been put right), so it's skipped again if not.
+    if (a.error) a.load();
     a.currentTime = startAt.current ?? 0;
     startAt.current = null;
     if (useStore.getState().live.audioPaused) return;
@@ -321,21 +332,25 @@ export function AudioPlayer() {
     }
   }, [current, restart, audioId, cur]);
 
-  // A track whose file is missing can't play (and so never ends): on to the next, as if it had
-  // ended. Once every one left has been skipped, the layer clears rather than going round again.
-  const missing = useMissingMedia((m) => !!audioId && m.ids.includes(audioId));
+  // A track that can't play (its file missing or damaged, or in a format this computer can't play)
+  // never ends: on to the next, as if it had ended. Once every one left has been skipped, the
+  // layer clears rather than going round again.
   const skipped = useRef(new Set<string>());
-  useEffect(() => {
-    if (!missing || !audioId) return;
+  const skip = (id: string, why: string) => {
     const s = useStore.getState();
-    const name = s.media.find((m) => m.id === audioId)?.name ?? 'A track';
-    notify(`Skipped “${name}”: its file is missing. Right-click it ▸ Reconnect File… to find it.`, 'error', 6000);
-    if (skipped.current.has(audioId)) {
+    if (s.live.audioId !== id) return;
+    const name = s.media.find((m) => m.id === id)?.name ?? 'A track';
+    notify(`Skipped “${name}”: ${why}`, 'error', 6000);
+    if (skipped.current.has(id)) {
       skipped.current.clear();
       return s.clearLayers(['audio']);
     }
-    skipped.current.add(audioId);
+    skipped.current.add(id);
     s.audioEnded();
+  };
+  const missing = useMissingMedia((m) => !!audioId && m.ids.includes(audioId));
+  useEffect(() => {
+    if (missing && audioId) skip(audioId, 'its file is missing. Right-click it ▸ Reconnect File… to find it.');
   }, [missing, audioId, restart]);
 
   // Pausing pauses the track; one fading out stops.
@@ -343,7 +358,7 @@ export function AudioPlayer() {
     const a = el(curRef.current);
     if (!a || !current || !audioId) return;
     if (paused) {
-      a.pause();
+      hold(a);
       const o = 1 - curRef.current;
       if (decksRef.current[o]) release(o);
     } else void a.play().catch(() => {});
@@ -366,6 +381,25 @@ export function AudioPlayer() {
           loop={i === cur && looping}
           preload="auto"
           onPlaying={() => skipped.current.clear()}
+          onError={() => {
+            const id = decksRef.current[i];
+            if (i === curRef.current && id)
+              skip(id, 'it couldn’t be played. Its file may be damaged, or in a format this computer can’t play.');
+          }}
+          // Paused or played from outside Lumen (macOS, a keyboard's play/pause key): the transport shows it.
+          onPause={(e) => {
+            const a = e.currentTarget;
+            if (ours.current.delete(a)) return;
+            const s = useStore.getState();
+            // Not the end of a track, or one starting: its pause is part of playing on.
+            if (a.ended || a.readyState < 2 || clearing.current || i !== curRef.current) return;
+            if (s.live.audioId && !s.live.audioPaused && decksRef.current[i] === s.live.audioId) s.setAudioPaused(true);
+          }}
+          onPlay={() => {
+            const s = useStore.getState();
+            if (i === curRef.current && s.live.audioId && s.live.audioPaused && decksRef.current[i] === s.live.audioId)
+              s.setAudioPaused(false);
+          }}
           onTimeUpdate={() => i === curRef.current && report()}
           onLoadedMetadata={() => i === curRef.current && report()}
           onEnded={() => {

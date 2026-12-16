@@ -323,6 +323,8 @@ fn stage_dir(target: &Path) -> PathBuf {
             return parent;
         }
     }
+    #[cfg(not(unix))]
+    let _ = target;
     temp
 }
 

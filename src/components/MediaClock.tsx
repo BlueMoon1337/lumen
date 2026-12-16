@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { setLiveVideoElement } from '../liveVideo';
 import { useMedia } from '../media';
+import { notify } from '../notices';
 import { useStore } from '../store';
 import { countdownFade, countdownVolume } from '../countdowns';
 import type { VideoClock } from '../types';
@@ -24,6 +25,29 @@ export const useVideoClock = create<VideoClock>(() => ({ endsAt: null, remaining
 export { liveVideoElement } from '../liveVideo';
 
 /**
+ * Whether a video's picture plays here: the clock plays only its sound, so one it can't play may
+ * still show (its sound in a format this computer can't play). Undecided after a while: it plays.
+ */
+function picturePlays(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.preload = 'auto';
+    const done = (plays: boolean) => {
+      window.clearTimeout(timer);
+      v.onloadeddata = v.onerror = null;
+      v.removeAttribute('src');
+      v.load();
+      resolve(plays);
+    };
+    const timer = window.setTimeout(() => done(true), 10000);
+    v.onloadeddata = () => done(true);
+    v.onerror = () => done(false);
+    v.src = url;
+  });
+}
+
+/**
  * Keeps time for the video on the Media layer in the operator window: a copy that starts, pauses
  * and seeks with the screens, so the transport can show where it is and Lumen knows when it ends
  * (to stop, clear or play the next, as the video is set to). It plays the video's sound, from this
@@ -43,6 +67,8 @@ export function MediaClock() {
   useEffect(() => {
     const v = ref.current;
     if (!v || !media) return;
+    // One that couldn't be played is tried again (its file may have been put right).
+    if (v.error) v.load();
     v.currentTime = 0;
     seen.current = useStore.getState().live.mediaSeek.n;
     if (!useStore.getState().live.mediaPaused) void v.play().catch(() => {});
@@ -74,6 +100,28 @@ export function MediaClock() {
       v.load();
     }
   }, [media]);
+
+  // A video that can't be played (its file damaged, or in a format this computer can't play) never
+  // ends: that's said, and it does what it's set to when done (the next one plays, say). Once every
+  // one left has been skipped, the layer clears rather than going round again.
+  const skipped = useRef(new Set<string>());
+  const failed = () => {
+    const id = useStore.getState().live.mediaId;
+    const url = media?.url;
+    if (!id || !url) return;
+    void picturePlays(url).then((plays) => {
+      const s = useStore.getState();
+      if (plays || s.live.mediaId !== id) return;
+      const name = s.media.find((m) => m.id === id)?.name ?? 'A video';
+      notify(`“${name}” couldn’t be played. Its file may be damaged, or in a format this computer can’t play.`, 'error', 6000);
+      if (skipped.current.has(id)) {
+        skipped.current.clear();
+        return s.clearLayers(['media']);
+      }
+      skipped.current.add(id);
+      s.mediaEnded();
+    });
+  };
 
   const report = () => {
     const v = ref.current;
@@ -131,7 +179,11 @@ export function MediaClock() {
       loop={(item?.playback ?? 'loop') === 'loop'}
       onTimeUpdate={report}
       onLoadedMetadata={() => (report(), clock())}
-      onPlaying={clock}
+      onPlaying={() => {
+        skipped.current.clear();
+        clock();
+      }}
+      onError={failed}
       onPause={clock}
       onSeeked={clock}
       onRateChange={clock}

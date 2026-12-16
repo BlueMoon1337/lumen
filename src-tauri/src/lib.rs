@@ -5,6 +5,7 @@
 
 mod camera;
 mod capture;
+mod crashes;
 mod disk_image;
 mod displays;
 mod edit;
@@ -67,7 +68,7 @@ pub fn run() {
     // An interface update, once installed, is served in place of the interface built in.
     let mut context = tauri::generate_context!();
     interface::wrap_assets(&mut context);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         // One Lumen at a time: opening it again (from the Dock, Finder or a disk image) brings the
         // open one to the front instead of starting a second copy.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -182,6 +183,7 @@ pub fn run() {
             fill_work_area(&main);
             camera::enable(&main);
             no_browser_keys(&main);
+            crashes::watch(&main);
 
             startup::refresh();
             displays::watch(handle.clone());
@@ -191,7 +193,9 @@ pub fn run() {
             Ok(())
         })
         .on_menu_event(menu::on_event)
-        .on_window_event(outputs::on_window_event)
-        .run(context)
-        .expect("error while running Lumen");
+        .on_window_event(outputs::on_window_event);
+    // A window whose page crashed is loaded again (see crashes.rs; Windows: crashes::watch).
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(crashes::reload);
+    builder.run(context).expect("error while running Lumen");
 }

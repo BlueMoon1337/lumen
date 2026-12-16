@@ -8,7 +8,10 @@ import type { OutputFrame } from './types';
 
 const CHANNEL = 'lumen-output';
 
-type ChannelMessage = { type: 'frame'; frame: OutputFrame } | { type: 'hello' };
+// Frames are numbered by the control window that sent them (`from`, new each time it opens), so an
+// output window can tell a frame that arrives after a newer one, and keep the newer: the desktop
+// app delivers each event in a task of its own, so two sent together can arrive the other way round.
+type ChannelMessage = { type: 'frame'; frame: OutputFrame; from?: string; n?: number } | { type: 'hello' };
 
 interface Channel {
   post(message: ChannelMessage): void;
@@ -39,21 +42,33 @@ function openChannel(onMessage: (message: ChannelMessage) => void): Channel {
 
 /** Control window: answers new output windows and pushes every change. */
 export function startBroadcasting(getFrame: () => OutputFrame) {
+  const from = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  let n = 0;
   const channel = openChannel((message) => {
-    if (message.type === 'hello') channel.post({ type: 'frame', frame: getFrame() });
+    // The frame showing now: the last one sent.
+    if (message.type === 'hello') channel.post({ type: 'frame', frame: getFrame(), from, n });
   });
   return {
-    send: (frame: OutputFrame) => channel.post({ type: 'frame', frame }),
+    send: (frame: OutputFrame) => channel.post({ type: 'frame', frame, from, n: ++n }),
     close: () => channel.close(),
   };
 }
+
+/** Whether a frame (`n` from the control window `from`) is older than, or the same as, the last one shown. */
+export const newerSeen = (last: { from: string; n: number } | null, from: string, n: number) => !!last && last.from === from && n <= last.n;
 
 /** Output windows: the latest frame from the control window. */
 export function useRemoteFrame(): OutputFrame | null {
   const [frame, setFrame] = useState<OutputFrame | null>(null);
   useEffect(() => {
+    let last: { from: string; n: number } | null = null;
     const channel = openChannel((message) => {
-      if (message.type === 'frame') setFrame(message.frame);
+      if (message.type !== 'frame') return;
+      if (message.from !== undefined && message.n !== undefined) {
+        if (newerSeen(last, message.from, message.n)) return;
+        last = { from: message.from, n: message.n };
+      }
+      setFrame(message.frame);
     });
     channel.post({ type: 'hello' });
     return () => channel.close();

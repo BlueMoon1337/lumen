@@ -4,7 +4,7 @@ import { count } from './util';
 
 /** Books in canonical order with English names and common abbreviations. */
 const ENGLISH =
-  `GEN Genesis,Gen,Ge,Gn|EXO Exodus,Exod,Ex|LEV Leviticus,Lev,Lv|NUM Numbers,Num,Nm|DEU Deuteronomy,Deut,Dt|JOS Joshua,Josh|JDG Judges,Judg,Jdg|RUT Ruth,Ru|1SA 1 Samuel,1 Sam|2SA 2 Samuel,2 Sam|1KI 1 Kings,1 Kgs|2KI 2 Kings,2 Kgs|1CH 1 Chronicles,1 Chr|2CH 2 Chronicles,2 Chr|EZR Ezra|NEH Nehemiah,Neh|EST Esther,Esth|JOB Job|PSA Psalms,Psalm,Ps,Psa|PRO Proverbs,Prov,Pr|ECC Ecclesiastes,Eccl,Ecc|SNG Song of Songs,Song of Solomon,Song|ISA Isaiah,Isa|JER Jeremiah,Jer|LAM Lamentations,Lam|EZK Ezekiel,Ezek|DAN Daniel,Dan|HOS Hosea,Hos|JOL Joel|AMO Amos|OBA Obadiah,Obad|JON Jonah|MIC Micah,Mic|NAM Nahum,Nah|HAB Habakkuk,Hab|ZEP Zephaniah,Zeph|HAG Haggai,Hag|ZEC Zechariah,Zech|MAL Malachi,Mal|MAT Matthew,Matt,Mt|MRK Mark,Mk|LUK Luke,Lk|JHN John,Jn,Jhn|ACT Acts|ROM Romans,Rom|1CO 1 Corinthians,1 Cor|2CO 2 Corinthians,2 Cor|GAL Galatians,Gal|EPH Ephesians,Eph|PHP Philippians,Phil,Php|COL Colossians,Col|1TH 1 Thessalonians,1 Thess|2TH 2 Thessalonians,2 Thess|1TI 1 Timothy,1 Tim|2TI 2 Timothy,2 Tim|TIT Titus|PHM Philemon,Phlm|HEB Hebrews,Heb|JAS James,Jas|1PE 1 Peter,1 Pet|2PE 2 Peter,2 Pet|1JN 1 John|2JN 2 John|3JN 3 John|JUD Jude|REV Revelation,Rev`
+  `GEN Genesis,Gen,Ge,Gn|EXO Exodus,Exod,Ex|LEV Leviticus,Lev,Lv|NUM Numbers,Num,Nm|DEU Deuteronomy,Deut,Dt|JOS Joshua,Josh|JDG Judges,Judg,Jdg|RUT Ruth,Ru|1SA 1 Samuel,1 Sam|2SA 2 Samuel,2 Sam|1KI 1 Kings,1 Kgs|2KI 2 Kings,2 Kgs|1CH 1 Chronicles,1 Chr|2CH 2 Chronicles,2 Chr|EZR Ezra|NEH Nehemiah,Neh|EST Esther,Esth|JOB Job|PSA Psalms,Psalm,Ps,Psa|PRO Proverbs,Prov,Pr|ECC Ecclesiastes,Eccl,Ecc|SNG Song of Songs,Song of Solomon,Song|ISA Isaiah,Isa|JER Jeremiah,Jer|LAM Lamentations,Lam|EZK Ezekiel,Ezek|DAN Daniel,Dan|HOS Hosea,Hos|JOL Joel|AMO Amos|OBA Obadiah,Obad|JON Jonah|MIC Micah,Mic|NAM Nahum,Nah|HAB Habakkuk,Hab|ZEP Zephaniah,Zeph|HAG Haggai,Hag|ZEC Zechariah,Zech|MAL Malachi,Mal|MAT Matthew,Matt,Mt|MRK Mark,Mk|LUK Luke,Lk|JHN John,Jn,Jhn|ACT Acts|ROM Romans,Rom|1CO 1 Corinthians,1 Cor|2CO 2 Corinthians,2 Cor|GAL Galatians,Gal|EPH Ephesians,Eph|PHP Philippians,Phil,Php|COL Colossians,Col|1TH 1 Thessalonians,1 Thess|2TH 2 Thessalonians,2 Thess|1TI 1 Timothy,1 Tim|2TI 2 Timothy,2 Tim|TIT Titus|PHM Philemon,Phlm|HEB Hebrews,Heb|JAS James,Jas|1PE 1 Peter,1 Pet|2PE 2 Peter,2 Pet|1JN 1 John|2JN 2 John|3JN 3 John|JUD Jude|REV Revelation,Revelations,Rev`
     .split('|')
     .map((entry) => {
       const code = entry.slice(0, 3);
@@ -78,11 +78,20 @@ export function loadBibleText(id: string): Promise<BibleText | undefined> {
 
 // ---- References --------------------------------------------------------------
 
+/**
+ * A book's number written as a word or ordinal at the start of its name: "First John", "1st John",
+ * "Primera de Juan", "1ra Juan", "2do Reyes", "Segunda Corintios"… (after accents are taken off).
+ */
+const ORDINAL =
+  /^(?:([123])(?:st|nd|rd|ra|ro|da|do|er|a|o|º|ª)\.?|(first|primera|primero|primer|primeira|primeiro)|(second|segunda|segundo)|(third|tercera|tercero|tercer|terceira|terceiro))\s+(?:(?:de|of)\s+)?/;
+const ordinalNumber = (m: RegExpMatchArray) => m[1] ?? (m[2] ? '1' : m[3] ? '2' : '3');
+
 const norm = (s: string) =>
   s
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
+    .replace(ORDINAL, (...m) => `${ordinalNumber(m as unknown as RegExpMatchArray)} `)
     .replace(/^(iii|ii|i)\s+/, (m) => String(m.trim().length))
     .replace(/[^a-z0-9]/g, '');
 
@@ -103,7 +112,7 @@ function nameForms(names: string[]): string[] {
   const out = new Set<string>();
   for (const name of names) {
     const words = name.trim().split(/\s+/);
-    const start = /^\d+$/.test(words[0]) ? 1 : words.length;
+    const start = /^\d+$/.test(words[0]) || ORDINAL.test(`${words[0].toLowerCase()} `) ? 1 : words.length;
     out.add(norm(name));
     for (let i = 1; i < start; i++) out.add(norm(words.slice(i).join(' ')));
   }
@@ -140,7 +149,9 @@ export interface PassageRange {
   wholeChapters: boolean;
 }
 
-const REF = /^(.*?[\p{L}.])\s*(\d+)\s*(?:[:.,]\s*(\d+))?\s*(?:[-–—]\s*(\d+)\s*(?:[:.]\s*(\d+))?)?\s*$/u;
+// Book, chapter and verse ("John 3:16", "Jn 3.16", "John 3 16"), and where the range ends ("-18",
+// "-4:2"). A verse's part ("16a", "18b") reads as the whole verse.
+const REF = /^(.*?[\p{L}.])\s*(\d+)(?:(?:\s*[:.,]\s*|\s+)(\d+)[a-c]?)?\s*(?:[-–—]\s*(\d+)[a-c]?\s*(?:[:.]\s*(\d+)[a-c]?)?)?\s*$/u;
 
 export const MAX_VERSES = 300;
 

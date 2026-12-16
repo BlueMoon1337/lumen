@@ -220,6 +220,24 @@ describe('RTF', () => {
       { align: 'right', runs: [{ text: 'No faltes', font: 'Helvetica-Bold', size: 99, color: '#ff0007', bold: true, italic: false }] },
     ]);
   });
+
+  it('reads letters written as bytes in their font’s character set, or the document’s', () => {
+    // Windows writes Russian, Greek, Japanese… as bytes, in fonts marked with their character set.
+    const cyrillic = "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fcharset204 Arial;}}\\f0 \\'cf\\'f0\\'e8\\'e2\\'e5\\'f2}";
+    expect(rtfToText(cyrillic)).toBe('Привет');
+    expect(rtfToParagraphs(cyrillic)[0].runs[0].text).toBe('Привет');
+    expect(rtfToText("{\\rtf1\\ansi\\ansicpg1251{\\fonttbl{\\f0\\fcharset0 Arial;}}\\f0 \\'cf\\'f0\\'e8\\'e2\\'e5\\'f2}")).toBe('Привет');
+    const mixed =
+      "{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fcharset0 Arial;}{\\f1\\fcharset161 Arial Greek;}}\\f0 Caf\\'e9 \\f1 \\'c8\\'e5\\'fc\\'f2}";
+    expect(rtfToText(mixed)).toBe('Café Θεός');
+    // Two bytes to a character, kept together.
+    expect(rtfToText("{\\rtf1\\ansi\\ansicpg932{\\fonttbl{\\f0\\fcharset128 MS Gothic;}}\\f0 \\'93\\'fa\\'96\\'7b}")).toBe('日本');
+    expect(rtfToText("{\\rtf1\\mac{\\fonttbl{\\f0\\fcharset77 Helvetica;}}\\f0 caf\\'8e}")).toBe('café');
+    // A byte standing in for the Unicode letter before it is still left out.
+    expect(rtfToText("{\\rtf1\\ansi\\ansicpg1252{\\fonttbl\\f0\\fnil\\fcharset0 Helvetica;}\\f0\\uc1\\u1055\\'3f\\u1088\\'3f \\'e9}")).toBe(
+      'Пр é',
+    );
+  });
 });
 
 describe('ProPresenter text boxes', () => {
@@ -345,6 +363,13 @@ describe('Bible references', () => {
       ['Salmo', 'PSA'],
       ['psalms', 'PSA'],
       ['1 Co', '1CO'],
+      ['Primera de Juan', '1JN'],
+      ['1ra Juan', '1JN'],
+      ['1a. Juan', '1JN'],
+      ['1º Juan', '1JN'],
+      ['First John', '1JN'],
+      ['1st John', '1JN'],
+      ['Primera Corintios', '1CO'],
     ])
       expect(findBook(query, books)?.code, query).toBe(code);
   });
@@ -356,6 +381,14 @@ describe('Bible references', () => {
     expect(ref('Salmos 23')).toBe('Salmos 23');
     expect(ref('juan 2-3')).toBe('San Juan 2-3');
     expect(ref('Jn. 3.16')).toBe('San Juan 3:16');
+    // A space for the colon, and a verse's part (16a), as references are often written.
+    expect(ref('Juan 3 16')).toBe('San Juan 3:16');
+    expect(ref('1 Juan 1 9')).toBe('1 Juan 1:9');
+    expect(ref('Juan 3 16-18')).toBe('San Juan 3:16-18');
+    expect(ref('Juan 3:16a')).toBe('San Juan 3:16');
+    expect(ref('Juan 3:16b-18a')).toBe('San Juan 3:16-18');
+    expect(ref('Primera de Juan 1:9')).toBe('1 Juan 1:9');
+    expect(ref('juan 2 - 3')).toBe('San Juan 2-3');
   });
 
   it('explains bad references', () => {
