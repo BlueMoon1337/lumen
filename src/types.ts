@@ -350,11 +350,7 @@ export interface Message {
   text: string;
 }
 
-/** Lumen's app icon. */
-export type AppIconId = 'star' | 'camera' | 'film' | 'projector';
-
 export interface Settings {
-  /** Chosen on first launch; unset until then. */
   /** How long a look takes to change on the screens, in ms (Edit Looks…); 1000 when unset. */
   lookFadeMs?: number;
   capture?: CaptureSettings;
@@ -368,7 +364,6 @@ export interface Settings {
   favoriteDisplays?: DisplayRef[];
   /** Check Spelling While Typing (Edit ▸ Spelling and Grammar); on when unset. */
   spellcheck?: boolean;
-  appIcon?: AppIconId;
   /** The color of selections and active buttons: ProPresenter's pink (unset) or macOS's blue. */
   highlight?: 'pink' | 'blue';
   /** The slide transition used unless a presentation or slide sets its own. */
@@ -813,8 +808,6 @@ export interface OutputFrame {
   fadeMs: number;
   /** Added fonts, so output windows can load the ones slides use. */
   fonts: FontMeta[];
-  /** For the output windows' own icon. */
-  appIcon: AppIconId;
   /** Screen setup and tools, so each output window can apply its own settings. */
   screens: ScreenSetup;
   screenTools: ScreenTools;

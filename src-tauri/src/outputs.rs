@@ -180,8 +180,7 @@ fn build(
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title(&r.title)
         .background_color(Color(0, 0, 0, 255))
-        .disable_drag_drop_handler()
-        .icon(crate::icon::current(app))?;
+        .disable_drag_drop_handler();
     builder = match target {
         Some(_) => builder.decorations(false).visible(false),
         None => builder.inner_size(960.0, 540.0),

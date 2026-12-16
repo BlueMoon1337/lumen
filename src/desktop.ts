@@ -44,7 +44,6 @@ export function installDesktopBridge() {
     captureWrite: (data) => invoke('capture_write', data),
     captureClose: () => invoke('capture_close'),
     chooseCaptureFolder: () => invoke<string | null>('choose_capture_folder'),
-    setAppIcon: (id) => void invoke('set_app_icon', { id }),
     setFileState: (state) => void invoke('set_file_state', { state }),
     // File contents go as the raw request body; names in headers, encoded so any name survives.
     saveFile: ({ name, data, kind, extensions }) =>

@@ -1,4 +1,3 @@
-import { DEFAULT_APP_ICON } from './appIcons';
 import { BIBLE_LIVE_ID } from './bibleSlides';
 import { getSequence } from './lyrics';
 import { adjacentPlaylistItem, type AppState } from './store';
@@ -197,7 +196,6 @@ export function buildFrame(s: AppState): OutputFrame {
     announcementTransition: effectiveTransition(s.settings, ap, aEntry?.slide),
     fadeMs: transitionDuration(s.settings.transition),
     fonts: s.fonts,
-    appIcon: s.settings.appIcon ?? DEFAULT_APP_ICON,
     screens: s.screens,
     screenTools: s.screenTools,
     timer: s.timer,

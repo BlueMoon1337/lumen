@@ -3,7 +3,7 @@ import { notify } from './notices';
 import { activeOutputs, favoritePluggedIn, hostRoute, launchAudience, planHosts, type DetectedDisplay, type OutputHost } from './screens';
 import { useStore } from './store';
 import type { PairedPlayer, PairPrompt, RemoteRequest, RemoteStatus } from './remote';
-import type { AppIconId, ScreenKind } from './types';
+import type { ScreenKind } from './types';
 
 /** Lumen's media folders, in Documents ▸ Lumen. */
 export type LumenFolder = 'Media/Assets' | 'Media/Audio' | `Libraries/${string}`;
@@ -46,8 +46,6 @@ export interface DesktopBridge {
   chooseCaptureFolder(): Promise<string | null>;
   /** Names Edit ▸ Undo and Redo after the steps they'd take; null turns one off. */
   setUndoState(state: { undo: string | null; redo: string | null }): void;
-  /** Dock (macOS), taskbar and window icons. */
-  setAppIcon(id: AppIconId): void;
   /** Turns File ▸ Export's presentation items on or off. */
   setFileState(state: { presentation: boolean }): void;
   /** Shows the Save panel and writes the file; the path it went to, or null when cancelled. */

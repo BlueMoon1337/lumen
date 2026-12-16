@@ -402,14 +402,22 @@ pub fn restart(app: &AppHandle) {
 /// macOS: opens Lumen again once this copy has quit, the way the Dock or Finder opens it. Tauri's
 /// restart opens a second copy while this one is still quitting (`open -n`), and the Dock gives
 /// that copy an icon of its own beside the one kept in the Dock. False if it can't be arranged.
+///
+/// The helper that waits gets a process group of its own: when an app opened from the Dock or
+/// Finder quits, launchd ends every process left in the app's group, and the helper went with it,
+/// so Lumen didn't open again. It waits two minutes at most, then opens Lumen anyway (which only
+/// brings this copy forward if it's somehow still running).
 #[cfg(target_os = "macos")]
 fn reopen_after_quitting() -> bool {
+    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     let Ok(exe) = std::env::current_exe() else { return false };
     let Some(bundle) = crate::startup::bundle_of(&exe) else {
         return false;
     };
-    let script = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$2\"";
+    let script = "trap '' HUP; n=0; \
+        while kill -0 \"$1\" 2>/dev/null && [ $n -lt 600 ]; do sleep 0.2; n=$((n+1)); done; \
+        exec /usr/bin/open \"$2\"";
     Command::new("/bin/sh")
         .arg("-c")
         .arg(script)
@@ -419,6 +427,7 @@ fn reopen_after_quitting() -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        .process_group(0)
         .spawn()
         .is_ok()
 }

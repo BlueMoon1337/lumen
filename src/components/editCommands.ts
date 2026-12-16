@@ -312,7 +312,7 @@ export function editContext(active: Element | null = document.activeElement): Ed
   if (el) return { kind: 'text', el, saved: saveSelection(el) };
   const s = st();
   // A window or question in front has the commands to itself.
-  if (s.dialog || s.editingThemeId || !s.settings.appIcon || isAsking()) return { kind: 'none' };
+  if (s.dialog || s.editingThemeId || isAsking()) return { kind: 'none' };
   const scope = active instanceof Element ? active.closest('[data-edit-scope]')?.getAttribute('data-edit-scope') : null;
   if (scope === 'library')
     return s.selectedPresentationId && !s.selectedPlaylistItemId

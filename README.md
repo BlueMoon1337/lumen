@@ -23,8 +23,6 @@ npm install
 npm run dev          # operator UI at http://localhost:5173
 ```
 
-The first time Lumen starts, it asks you to choose its icon: the **Projector** (the default, already selected), the blue **Star**, the yellow **Camera** or the black-and-white **Film Camera**. You can change it later in **Settings → App Icon**. The choice applies to the browser tab and, in the desktop app, to the Dock or taskbar.
-
 **Settings → Startup** (desktop app) can open Lumen when you log in to the computer: a login item on macOS, a startup entry on Windows and Linux.
 
 **Settings → Highlight Color** picks the color of selections, the open library or playlist and buttons that are on: ProPresenter's **Pink** (the default) or macOS's **Blue**. Menus highlight in it too. The library icons and the dot on a live library or playlist item are lime with pink and orange with blue; the playlist icons are deep blue with pink and red with blue.
@@ -679,10 +677,9 @@ src-tauri/          the desktop app (Tauri, Rust)
   src/edit.rs      the Edit menu: its items on and off, Undo and Redo named after the next step, macOS's own
                    Spelling and Grammar and Transformations, and Edit's commands for a Save or Open panel in front
   src/files.rs     Open and Save panels, the slide-image folder, and the clipboard, for the File menu
-  src/icon.rs      app icon choice: Dock on macOS, window icons elsewhere, remembered on disk
-  icons/           the packaged app's icon (Projector) and the four choices
-design/icons/      .svg sources of the four icons
-public/icons/      browser tab, home-screen and picker images for each icon
+  icons/           the app's icon (the Projector), in each size the Mac and Windows apps need
+design/icons/      the icon's .svg sources
+public/icons/      the browser tab and home-screen icons
 ```
 
 The operator window owns all state. Every change produces an `OutputFrame`, a self-contained description of what each screen should show, which goes to the output windows (as desktop app events, or over `BroadcastChannel` in a browser). Output windows hold no library data. They render the frame and load media from the IndexedDB they share with the operator window. Every view renders onto the same fixed 1920×1080 canvas and scales it, so text wraps the same way in thumbnails, the monitor and the projector.

@@ -15,7 +15,7 @@ import { useStore, type AppState } from './store';
 import { TAB_NAMES, type Presentation, type Settings, type SpecialTab } from './types';
 import { isTypingTarget } from './util';
 
-/** The settings undo covers; the rest are preferences (pane sizes, grid size, app icon…). */
+/** The settings undo covers; the rest are preferences (pane sizes, grid size…). */
 const SETTING_KEYS = [
   'transition',
   'mediaTransition',

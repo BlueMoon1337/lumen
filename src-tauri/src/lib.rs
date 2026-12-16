@@ -1,7 +1,7 @@
 //! Lumen's desktop app: hosts the operator window and opens output windows on the
 //! connected displays. The interface itself is the web app in src/; this side gives it
-//! the display list, output windows, the menus, Save panels, the clipboard, capture files
-//! and the app icon (see the `DesktopBridge` in src/outputs.ts and src/desktop.ts).
+//! the display list, output windows, the menus, Save panels, the clipboard and capture files
+//! (see the `DesktopBridge` in src/outputs.ts and src/desktop.ts).
 
 mod camera;
 mod capture;
@@ -12,7 +12,6 @@ mod edit;
 mod export_app;
 mod files;
 mod finder;
-mod icon;
 mod interface;
 mod keynote;
 mod media_server;
@@ -135,7 +134,6 @@ pub fn run() {
             files::clipboard_files,
             files::clipboard_image,
             files::write_clipboard_text,
-            icon::set_app_icon,
             capture::capture_open,
             capture::capture_write,
             capture::capture_close,
@@ -153,7 +151,6 @@ pub fn run() {
         ])
         .setup(|app| {
             let handle = app.handle();
-            icon::load(handle);
             let (menu, screens, edit, presentation, view, window, file) = menu::build(handle)?;
             app.set_menu(menu)?;
             #[cfg(target_os = "macos")]
@@ -171,8 +168,7 @@ pub fn run() {
                 .min_inner_size(1000.0, 640.0)
                 .background_color(Color(0x1d, 0x1d, 0x1d, 255))
                 // Files dropped on the window go to the page (import songs, media and Bibles by dragging).
-                .disable_drag_drop_handler()
-                .icon(icon::current(handle))?;
+                .disable_drag_drop_handler();
             // macOS: the window buttons sit inside the toolbar, as in ProPresenter.
             #[cfg(target_os = "macos")]
             let main = main

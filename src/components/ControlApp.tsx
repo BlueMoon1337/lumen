@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
-import { applyAppIcon } from '../appIcons';
 import { registerFonts } from '../fonts';
 import { installHistory, runHistoryCommand, useHistory } from '../history';
 import { startFrameSync, useLiveFrame } from '../liveFrame';
@@ -27,7 +26,6 @@ import { usePresentationKeys, usePresentationMenu } from './presentationCommands
 import { dropFiles, exportTarget, importFileCommand, newPresentationCommand, runFileCommand, useLibraryChoice } from './fileCommands';
 import { AudioLibraryDialog } from './AudioTab';
 import { ExportThemesDialog, ImportLibraryDialog, SlideImagesDialog, TextImportDialog } from './FileDialogs';
-import { WelcomeDialog } from './IconChooser';
 import { LivePanel } from './LivePanel';
 import { LooksDialog } from './LooksDialog';
 import { MediaContent, MediaSidebar, mediaKeys } from './MediaBin';
@@ -425,8 +423,6 @@ export default function ControlApp() {
   const librarySeq = useLibraryChoice((s) => s.seq);
 
   const fonts = useStore((s) => s.fonts);
-  // Unset until the first-launch welcome, which asks for it.
-  const appIcon = useStore((s) => s.settings.appIcon);
 
   useEffect(() => startFrameSync(), []);
   // Settings ▸ Highlight Color.
@@ -481,10 +477,7 @@ export default function ControlApp() {
   useEffect(() => {
     void registerFonts(fonts);
   }, [fonts]);
-  useEffect(() => {
-    if (appIcon) applyAppIcon(appIcon);
-  }, [appIcon]);
-  useShortcuts(dialog === null && !editingTheme && !!appIcon);
+  useShortcuts(dialog === null && !editingTheme);
   useEditKeys();
   useEditMenuState();
   usePresentationKeys();
@@ -553,7 +546,6 @@ export default function ControlApp() {
       {dialog === 'audioLibrary' && <AudioLibraryDialog onClose={() => setDialog(null)} />}
       {dialog === 'importLibrary' && <ImportLibraryDialog key={librarySeq} />}
       {editingTheme && <ThemeEditorDialog />}
-      {!appIcon && <WelcomeDialog />}
       <Notices />
       <ContextMenuHost />
       <AskHost />

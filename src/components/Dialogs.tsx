@@ -4,7 +4,6 @@ import { CROSSFADE_MAX, songCrossfade } from '../countdowns';
 import { inkFor } from '../theme';
 import { SPLIT_COLORS, splitVerseColors } from '../bibleSlides';
 import { checkForUpdates, useUpdates } from '../updates';
-import { DEFAULT_APP_ICON } from '../appIcons';
 import { addFontFiles, importFiles } from '../commands';
 import { cssFamilyFor, faceName, FONT_ACCEPT, isFontInstalled } from '../fonts';
 import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
@@ -14,7 +13,6 @@ import { exportLibrary, groupPresetChanges, isLibraryData, useStore } from '../s
 import { count, localDay } from '../util';
 import type { ColorLabel } from '../types';
 import { ColorButton } from './ColorPicker';
-import { IconPicker } from './IconChooser';
 import { TransitionButton } from './TransitionPicker';
 import { alertDialog, confirmDialog, confirmThen } from './Ask';
 import { deleteBible, deleteFont, undoHint } from './deleting';
@@ -678,13 +676,6 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
           A backup holds every presentation, playlist, theme, message and setting; media files and Bible text stay on this computer. To
           share songs or playlists, use File ▸ Export.
         </p>
-      </section>
-      <section className="settings-section">
-        <h4>App Icon</h4>
-        <IconPicker value={settings.appIcon ?? DEFAULT_APP_ICON} onChange={(appIcon) => s.updateSettings({ appIcon })} />
-        {window.lumenDesktop?.platform === 'darwin' && (
-          <p className="muted small-print">The Dock shows the new icon while Lumen runs; Finder keeps the one Lumen was installed with.</p>
-        )}
       </section>
       <section className="settings-section">
         <h4>Keyboard</h4>
