@@ -12,6 +12,12 @@ export function formatDuration(ms: number): string {
   return negative ? `-${body}` : body;
 }
 
+/** The day as it is here ("2026-12-16"): toISOString gives it in London, a day ahead in an American evening. */
+export function localDay(at = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+
 export function formatClock(date = new Date()): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }

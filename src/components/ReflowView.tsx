@@ -146,6 +146,8 @@ function FormattingHelp() {
         <dd>A backslash keeps a line as words, not a group, caption or note</dd>
         <dt>\</dt>
         <dd>Alone on a line: an empty line in the slide</dd>
+        <dt>--- Not in the arrangement ---</dt>
+        <dd>Groups under it are kept but not played (a ProPresenter arrangement can leave some out). Move one above it to play it there</dd>
       </dl>
       <p className="small-print muted">
         Per-slide layout and backgrounds made in Edit are kept when you reflow, also when a group is renamed or a slide moves to another

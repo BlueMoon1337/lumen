@@ -2,6 +2,7 @@
  * Edit ▸ Paste of pictures and media from other apps: a photo copied in a web browser, Preview or
  * Photos, a screenshot, or image and video files copied in Finder or Explorer.
  */
+import { localDay } from './util';
 
 /** Where the clipboard is read from: the desktop app (a browser can't read it for a menu command). */
 export interface ClipboardSource {
@@ -29,8 +30,7 @@ const isLink = (text: string) => /^(https?|file|data):\S*$/i.test(text);
 /** "Pasted Image 2026-12-14 at 09.41.05.png", as a screenshot is named. */
 export function pastedImageName(at = new Date()): string {
   const two = (n: number) => String(n).padStart(2, '0');
-  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-  return `Pasted Image ${day} at ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}.png`;
+  return `Pasted Image ${localDay(at)} at ${two(at.getHours())}.${two(at.getMinutes())}.${two(at.getSeconds())}.png`;
 }
 
 /**

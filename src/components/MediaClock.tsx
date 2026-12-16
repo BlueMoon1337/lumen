@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { setLiveVideoElement } from '../liveVideo';
-import { useMedia } from '../media';
+import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { useStore } from '../store';
 import { countdownFade, countdownVolume } from '../countdowns';
@@ -101,27 +101,32 @@ export function MediaClock() {
     }
   }, [media]);
 
-  // A video that can't be played (its file damaged, or in a format this computer can't play) never
-  // ends: that's said, and it does what it's set to when done (the next one plays, say). Once every
-  // one left has been skipped, the layer clears rather than going round again.
+  // A video that can't be played (its file missing or damaged, or in a format this computer can't
+  // play) never ends: that's said, and it does what it's set to when done (the next one plays, say).
+  // Once every one left has been skipped, the layer clears rather than going round again.
   const skipped = useRef(new Set<string>());
+  const skip = (id: string, why: string) => {
+    const s = useStore.getState();
+    if (s.live.mediaId !== id) return;
+    const name = s.media.find((m) => m.id === id)?.name ?? 'A video';
+    notify(`“${name}” couldn’t be played. ${why}`, 'error', 6000);
+    if (skipped.current.has(id)) {
+      skipped.current.clear();
+      return s.clearLayers(['media']);
+    }
+    skipped.current.add(id);
+    s.mediaEnded();
+  };
   const failed = () => {
     const id = useStore.getState().live.mediaId;
     const url = media?.url;
     if (!id || !url) return;
-    void picturePlays(url).then((plays) => {
-      const s = useStore.getState();
-      if (plays || s.live.mediaId !== id) return;
-      const name = s.media.find((m) => m.id === id)?.name ?? 'A video';
-      notify(`“${name}” couldn’t be played. Its file may be damaged, or in a format this computer can’t play.`, 'error', 6000);
-      if (skipped.current.has(id)) {
-        skipped.current.clear();
-        return s.clearLayers(['media']);
-      }
-      skipped.current.add(id);
-      s.mediaEnded();
-    });
+    void picturePlays(url).then((plays) => !plays && skip(id, 'Its file may be damaged, or in a format this computer can’t play.'));
   };
+  const missing = useMissingMedia((m) => !!item && m.ids.includes(item.id));
+  useEffect(() => {
+    if (missing && item) skip(item.id, 'Its file is missing: right-click it in the media bin ▸ Reconnect File… to find it.');
+  }, [missing, item?.id, restart]);
 
   const report = () => {
     const v = ref.current;

@@ -168,11 +168,19 @@ export const HEADER = new RegExp(String.raw`^\[(.+?)\]${MARKS}$`, 'iu');
 /** A slide with no words (a blank, or one showing only its media), so it isn't lost in the text. */
 export const BLANK_SLIDE = '(blank)';
 
+/**
+ * The line Reflow writes above the groups a song's arrangement leaves out (a ProPresenter
+ * arrangement can leave out a verse or a tag): they're kept, but not played. Moved above it, a
+ * group plays where it's put; with the line gone, every group plays.
+ */
+export const NOT_IN_ARRANGEMENT = '--- Not in the arrangement ---';
+const NOT_IN_ARRANGEMENT_LINE = /^-{2,}\s*not in the arrangement\s*-*$/i;
+
 /** Words that would read back as markup (a header, caption, note or blank) start with a backslash. */
 const needsEscape = (line: string) => {
   const t = line.trim();
   // A section's name alone ("Chorus") too: a text file read back would take it for a header.
-  return HEADER.test(t) || SECTION_LINE.test(t) || /^[~>\\]/.test(t) || t === BLANK_SLIDE;
+  return HEADER.test(t) || SECTION_LINE.test(t) || NOT_IN_ARRANGEMENT_LINE.test(t) || /^[~>\\]/.test(t) || t === BLANK_SLIDE;
 };
 
 /** A header with no lines under it and no group of its name before it, and where it was in the arrangement. */
@@ -190,6 +198,8 @@ export interface UnplacedRepeat {
  *   > Slow down here   note shown on the stage display only
  *   (blank)            a slide with no words
  *   \[Repeat 2x]       words that would otherwise be read as the above
+ *   --- Not in the arrangement ---
+ *                      groups under it are kept but not played
  *
  * A header that repeats an earlier group name with no lines of its own
  * repeats that group in the arrangement. One naming a group the text doesn't have (a [Chorus] left
@@ -208,6 +218,8 @@ export function parseLyrics(
   let current: { name: string; slides: Slide[] } | null = null;
   let slide: Slide | null = null;
   let blank = false;
+  // Under the "Not in the arrangement" line, groups are kept but not played.
+  let listed = true;
   // The slide's lines of words, empty ones (a backslash alone) included.
   let words: string[] = [];
 
@@ -224,7 +236,7 @@ export function parseLyrics(
     const key = current.name.toLowerCase();
     const existing = byName.get(key);
     if (existing && current.slides.length === 0) {
-      arrangement.push(existing.id);
+      if (listed) arrangement.push(existing.id);
     } else if (current.slides.length > 0) {
       let name = current.name;
       if (existing) {
@@ -235,13 +247,18 @@ export function parseLyrics(
       const group: Group = { id: uid(), name, color: colorForGroup(name, presets), slides: current.slides };
       groups.push(group);
       byName.set(name.toLowerCase(), group);
-      arrangement.push(group.id);
-    } else unplaced?.push({ name: current.name, at: arrangement.length });
+      if (listed) arrangement.push(group.id);
+    } else if (listed) unplaced?.push({ name: current.name, at: arrangement.length });
     current = null;
   };
 
   for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
     const line = raw.trimEnd();
+    if (NOT_IN_ARRANGEMENT_LINE.test(line.trim())) {
+      closeGroup();
+      listed = false;
+      continue;
+    }
     const header = line.trim().match(HEADER);
     if (header) {
       closeGroup();
@@ -281,7 +298,7 @@ export function slidesEvery(text: string, n: number): string {
   let lines = 0;
   for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
     const line = raw.trim();
-    if (!line || HEADER.test(line)) {
+    if (!line || HEADER.test(line) || NOT_IN_ARRANGEMENT_LINE.test(line)) {
       if (out.length && out[out.length - 1] !== '') out.push('');
       if (line) out.push(line);
       lines = 0;
@@ -412,8 +429,10 @@ export function presentationToText(p: Presentation): string {
     const group = p.groups.find((g) => g.id === id);
     if (group) emit(group);
   }
-  // Groups left out of the arrangement still round-trip.
-  for (const group of p.groups) if (!seen.has(group.id)) emit(group);
+  // Groups left out of the arrangement still round-trip, under a line that says they aren't played.
+  const leftOut = p.groups.filter((g) => !seen.has(g.id));
+  if (leftOut.length) blocks.push(NOT_IN_ARRANGEMENT);
+  leftOut.forEach(emit);
   return blocks.join('\n\n');
 }
 

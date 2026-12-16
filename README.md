@@ -537,13 +537,14 @@ Was blind, but now I see.
 [Chorus]
 ```
 
-| Syntax                         | Meaning                                                |
-| ------------------------------ | ------------------------------------------------------ |
-| `[Name]`                       | Starts a group. Its color comes from the name.         |
-| blank line                     | Starts a new slide                                     |
-| `[Name]` with nothing under it | Repeats an earlier group in the arrangement            |
-| `~ text`                       | Caption under the slide, such as a scripture reference |
-| `> text`                       | Note shown only on the stage display                   |
+| Syntax                           | Meaning                                                                                                                                            |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[Name]`                         | Starts a group. Its color comes from the name.                                                                                                     |
+| blank line                       | Starts a new slide                                                                                                                                 |
+| `[Name]` with nothing under it   | Repeats an earlier group in the arrangement                                                                                                        |
+| `~ text`                         | Caption under the slide, such as a scripture reference                                                                                             |
+| `> text`                         | Note shown only on the stage display                                                                                                               |
+| `--- Not in the arrangement ---` | Groups under it are kept but not played. Reflow writes it above the groups a ProPresenter arrangement left out; move one above it to play it there |
 
 ## Keyboard
 

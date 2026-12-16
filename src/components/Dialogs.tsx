@@ -11,7 +11,7 @@ import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPres
 import { useDisplays } from '../outputs';
 import { notify } from '../notices';
 import { exportLibrary, groupPresetChanges, isLibraryData, useStore } from '../store';
-import { count } from '../util';
+import { count, localDay } from '../util';
 import type { ColorLabel } from '../types';
 import { ColorButton } from './ColorPicker';
 import { IconPicker } from './IconChooser';
@@ -640,7 +640,7 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
             className="btn"
             onClick={() =>
               void saveBytes(
-                `Lumen Backup ${new Date().toISOString().slice(0, 10)}.json`,
+                `Lumen Backup ${localDay()}.json`,
                 new TextEncoder().encode(JSON.stringify(exportLibrary(), null, 2)),
                 'Lumen Backup',
                 ['json'],

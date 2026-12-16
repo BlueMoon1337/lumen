@@ -35,6 +35,44 @@ describe('slide editing', () => {
     expect(get().groups[1].color).toBe('#00ff00');
   });
 
+  it('keeps groups the arrangement leaves out of it through a reflow, under a line that says so', () => {
+    const get = make('[Verse 1]\nOne\n\n[Chorus]\nTwo\n\n[Verse 2]\nThree\n\n[Tag]\nFour');
+    const s = useStore.getState();
+    const [v1, ch, v2, tag] = get().groups;
+    // As a ProPresenter arrangement can: Verse 2 and the Tag left out.
+    s.updatePresentation(get().id, { arrangement: [v1.id, ch.id, ch.id] });
+    const order = () => getSequence(get()).map((e) => e.group.name);
+    const text = presentationToText(get());
+    expect(text).toBe('[Verse 1]\nOne\n\n[Chorus]\nTwo\n\n[Chorus]\n\n--- Not in the arrangement ---\n\n[Verse 2]\nThree\n\n[Tag]\nFour');
+
+    // A word fixed: the order is as it was, and every group is kept.
+    s.setPresentationText(get().id, text.replace('One', 'One!'));
+    expect(order()).toEqual(['Verse 1', 'Chorus', 'Chorus']);
+    expect(get().groups.map((g) => g.id)).toEqual([v1.id, ch.id, v2.id, tag.id]);
+
+    // A group typed in above the line plays, and typing on still leaves the others out.
+    s.setPresentationText(get().id, presentationToText(get()).replace('\n\n---', '\n\n[Bridge]\nFive\n\n---'));
+    s.setPresentationText(get().id, presentationToText(get()).replace('Five', 'Five!'));
+    expect(order()).toEqual(['Verse 1', 'Chorus', 'Chorus', 'Bridge']);
+
+    // Moved above the line, Verse 2 plays there.
+    s.setPresentationText(
+      get().id,
+      presentationToText(get()).replace('[Verse 2]\nThree\n\n', '').replace('[Bridge]', '[Verse 2]\nThree\n\n[Bridge]'),
+    );
+    expect(order()).toEqual(['Verse 1', 'Chorus', 'Chorus', 'Verse 2', 'Bridge']);
+    expect(get().groups.find((g) => g.name === 'Verse 2')?.id).toBe(v2.id);
+
+    // With the line taken out, every group plays.
+    s.setPresentationText(get().id, presentationToText(get()).replace('--- Not in the arrangement ---\n\n', ''));
+    expect(order()).toEqual(['Verse 1', 'Chorus', 'Chorus', 'Verse 2', 'Bridge', 'Tag']);
+
+    // Words that read like the line stay words.
+    const words = make('[Verse 1]\n\\--- Not in the arrangement ---\nLine');
+    expect(words().groups[0].slides[0].text).toBe('--- Not in the arrangement ---\nLine');
+    expect(presentationToText(words())).toBe('[Verse 1]\n\\--- Not in the arrangement ---\nLine');
+  });
+
   it('keeps each slide’s look, and the slide on screen, with its words when slides are added or removed in a reflow', () => {
     const get = make('[Verse 1]\na\n\nb\n\nc');
     const s = useStore.getState();
