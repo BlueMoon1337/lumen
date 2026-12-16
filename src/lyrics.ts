@@ -133,6 +133,28 @@ export function colorForGroup(name: string): string {
 }
 
 /**
+ * The saved group (Settings ▸ Groups & Labels) a group of this name is, for its color: the one of
+ * its name ("Pre-Chorus" is PreChorus), or else its family's, as `colorForGroup` finds it: Coro 2
+ * is Chorus 2, and Verse 7 is Verse when there's no Verse 7. A name that's more than a section's
+ * name and a number ("Chorus [Final]", "Introduction to the Offering") is none of them.
+ */
+export function presetForGroup<T extends { name: string }>(name: string, presets: T[]): T | undefined {
+  const byKey = (key: string) => presets.find((p) => groupKey(p.name.trim()) === key);
+  const n = name.trim();
+  const exact = byKey(groupKey(n));
+  if (exact) return exact;
+  for (const [re, family] of FAMILIES) {
+    const m = re.exec(n);
+    if (!m) continue;
+    const rest = n.slice(m[0].length);
+    if (!/^\s*\d*$/.test(rest)) return undefined;
+    const number = rest.trim();
+    return (number ? byKey(groupKey(`${family} ${number}`)) : undefined) ?? byKey(groupKey(family));
+  }
+  return undefined;
+}
+
+/**
  * A [Group] line: its name, and nothing after it but marks for the band ("[Coro] ( 2x )", "[Coro] [Final]").
  * The name can have brackets of its own: "[Chorus [Final]]" is the group "Chorus [Final]".
  */

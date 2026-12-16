@@ -353,6 +353,7 @@ const LABELS: Record<string, string | ((args: unknown[]) => string)> = {
   duplicateGroup: 'Duplicate Group',
   setSlideLabel: 'Label',
   setSlideLabels: 'Label',
+  applyGroupColors: 'Apply Group Colors',
   pasteTextStyle: 'Paste Text Style',
   clearTextStyle: 'Clear Text Style',
   setTransition: 'Transition',

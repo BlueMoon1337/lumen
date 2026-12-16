@@ -1,4 +1,4 @@
-import { PROPRESENTER_GROUPS } from './lyrics';
+import { presetForGroup, PROPRESENTER_GROUPS } from './lyrics';
 import type { ColorLabel, Presentation, Settings } from './types';
 
 /** The groups offered when assigning slides: ProPresenter's, with its colors. Colors match imported and typed lyrics. */
@@ -49,6 +49,28 @@ export const DEFAULT_LABELS: ColorLabel[] = [
 
 export const groupPresets = (settings: Pick<Settings, 'groupPresets'>) => settings.groupPresets ?? DEFAULT_GROUPS;
 export const labelPresets = (settings: Pick<Settings, 'labelPresets'>) => settings.labelPresets ?? DEFAULT_LABELS;
+
+/**
+ * The saved groups' colors given to presentations' groups (Groups & Labels ▸ Apply Colors to
+ * Presentations): each group that's one of them (see presetForGroup) takes its color. The
+ * presentations that change, changed, and how many of their groups do.
+ */
+export function recolorGroups(presentations: Presentation[], presets: ColorLabel[]): { changed: Presentation[]; groups: number } {
+  const changed: Presentation[] = [];
+  let groups = 0;
+  for (const p of presentations) {
+    let any = false;
+    const next = p.groups.map((g) => {
+      const color = presetForGroup(g.name, presets)?.color;
+      if (!color || color.toLowerCase() === g.color.toLowerCase()) return g;
+      any = true;
+      groups++;
+      return { ...g, color };
+    });
+    if (any) changed.push({ ...p, groups: next });
+  }
+  return { changed, groups };
+}
 
 /** The same label: the same name and color. */
 export const sameLabel = (a: ColorLabel | undefined, b: ColorLabel | undefined) => !!a && !!b && a.name === b.name && a.color === b.color;

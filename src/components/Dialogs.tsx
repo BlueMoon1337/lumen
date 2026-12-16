@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { CROSSFADE_MAX, songCrossfade } from '../countdowns';
 import { inkFor } from '../theme';
@@ -9,7 +9,8 @@ import { addFontFiles, importFiles } from '../commands';
 import { cssFamilyFor, faceName, FONT_ACCEPT, isFontInstalled } from '../fonts';
 import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
 import { useDisplays } from '../outputs';
-import { exportLibrary, isLibraryData, useStore } from '../store';
+import { notify } from '../notices';
+import { exportLibrary, groupColorChanges, isLibraryData, useStore } from '../store';
 import { count } from '../util';
 import type { ColorLabel } from '../types';
 import { ColorButton } from './ColorPicker';
@@ -798,11 +799,14 @@ function PresetList({
   defaults,
   noun,
   onChange,
+  actions,
 }: {
   items: ColorLabel[];
   defaults: ColorLabel[];
   noun: string;
   onChange: (items: ColorLabel[] | undefined) => void;
+  /** More buttons, after Add and Restore Defaults. */
+  actions?: ReactNode;
 }) {
   const update = (i: number, patch: Partial<ColorLabel>) => onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)));
   const move = (i: number, d: -1 | 1) => {
@@ -851,6 +855,7 @@ function PresetList({
         >
           Restore Defaults
         </button>
+        {actions}
       </div>
     </div>
   );
@@ -866,9 +871,30 @@ export function editGroupsAndLabels(tab: LabelsTab) {
   useStore.getState().setUI({ dialog: 'labels' });
 }
 
+/** Groups & Labels ▸ Apply Colors to Presentations…: asks, saying how much it changes, then changes it as one step. */
+async function applyGroupColors() {
+  const { changed, groups } = groupColorChanges(useStore.getState());
+  if (!changed.length) {
+    await alertDialog({
+      title: 'Nothing to change',
+      message: 'The groups in your presentations named as these already have their colors.',
+    });
+    return;
+  }
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const ok = await confirmDialog({
+    title: `Apply these colors to ${plural(groups, 'group')} in ${plural(changed.length, 'presentation')}?`,
+    message: `Each group named as one in Groups & Labels takes its color. ${undoHint()}`,
+    confirmLabel: 'Apply Colors',
+  });
+  if (!ok) return;
+  useStore.getState().applyGroupColors();
+  notify(`Applied group colors to ${plural(changed.length, 'presentation')}.`);
+}
+
 /**
  * The groups and slide labels offered in the right-click menus and the inspector. Changing a
- * preset doesn't change slides that already use it.
+ * preset doesn't change slides that already use it (Apply Colors to Presentations does, once).
  */
 export function LabelsDialog({ onClose }: { onClose: () => void }) {
   const settings = useStore((s) => s.settings);
@@ -898,7 +924,17 @@ export function LabelsDialog({ onClose }: { onClose: () => void }) {
             defaults={DEFAULT_GROUPS}
             noun="Group"
             onChange={(groupPresets) => s.updateSettings({ groupPresets })}
+            actions={
+              <button className="btn" onClick={() => void applyGroupColors()}>
+                Apply Colors to Presentations…
+              </button>
+            }
           />
+          <p className="muted small-print">
+            Changing a color here doesn't change the groups already in your presentations. Apply Colors to Presentations gives them the
+            colors above, once: each group named as one of these (or as its section in another language: Coro is Chorus, Verso 2 is Verse 2)
+            takes its color.
+          </p>
         </>
       ) : (
         <>
