@@ -15,7 +15,7 @@ import { plainText } from './richText';
 import type { AppState } from './store';
 import { ownFiles, withoutMissingFiles } from './slideshows';
 import type { Category, MediaItem, Playlist, PlaylistItem, Presentation, Slide, Theme } from './types';
-import { uid } from './util';
+import { uid, windowsSafeName } from './util';
 
 export interface LumenFile {
   format: 'lumen';
@@ -233,5 +233,5 @@ export function safeFileName(title: string, fallback = 'Untitled'): string {
     .replace(/^\.+/, '')
     .slice(0, 120)
     .trim();
-  return name || fallback;
+  return windowsSafeName(name) || fallback;
 }

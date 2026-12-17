@@ -8,6 +8,7 @@ import { toggleCapture, useCapture } from '../capture';
 import { setScreensEnabled } from '../outputs';
 import { useStore } from '../store';
 import type { ScreenKind } from '../types';
+import { typesCharacter } from '../util';
 import type { ContextEntries } from './ContextMenu';
 import { shortcut } from './ui';
 
@@ -33,10 +34,12 @@ export function runScreensCommand(id: string): boolean {
 }
 
 /** The command for a key press: ⌘1, ⌘2, ⌥⌘1, ⇧⌘1, ⌘4. */
-export function screensCommandFor(e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>): string | null {
+export function screensCommandFor(
+  e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> & { key?: string },
+): string | null {
   if (!(e.metaKey || e.ctrlKey)) return null;
-  // e.code, because ⌥1 types "¡" on a Mac and ⇧1 "!".
-  if (e.altKey) return !e.shiftKey && e.code === 'Digit1' ? 'configure-screens' : null;
+  // e.code, because ⌥1 types "¡" on a Mac and ⇧1 "!". AltGr+1 types "|" on Windows.
+  if (e.altKey) return !e.shiftKey && e.code === 'Digit1' && !typesCharacter(e) ? 'configure-screens' : null;
   if (e.shiftKey) return e.code === 'Digit1' ? 'edit-looks' : null;
   return ({ Digit1: 'toggle-audience', Digit2: 'toggle-stage', Digit4: 'edit-layouts' } as Record<string, string>)[e.code] ?? null;
 }
@@ -68,11 +71,14 @@ export function useScreensCommands() {
       };
       sync();
       // A menu shortcut of Shift and a digit doesn't always reach the menu (the key types "!"),
-      // so the page opens the Looks window too. Opening it twice is opening it once.
+      // so the page opens the Looks window too. Opening it twice is opening it once. On Windows
+      // the menu leaves Ctrl+Alt to the page (src-tauri/src/menu.rs `shortcut`), for AltGr.
+      const pageKeys = bridge.platform === 'win32' ? ['edit-looks', 'configure-screens'] : ['edit-looks'];
       const onKey = (e: KeyboardEvent) => {
-        if (screensCommandFor(e) !== 'edit-looks') return;
+        const id = screensCommandFor(e);
+        if (!id || !pageKeys.includes(id)) return;
         e.preventDefault();
-        runScreensCommand('edit-looks');
+        runScreensCommand(id);
       };
       window.addEventListener('keydown', onKey);
       // A check item the menu flipped by itself (choosing the live look again, say) is put right

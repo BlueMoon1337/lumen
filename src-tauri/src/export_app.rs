@@ -44,7 +44,7 @@ fn installed() -> Result<PathBuf, String> {
 }
 
 /// Runs a tool, with what it printed as the error if it fails.
-#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn run(command: &mut Command) -> Result<(), String> {
     let out = command.output().map_err(|e| e.to_string())?;
     if out.status.success() {
@@ -156,28 +156,33 @@ fn zip(app: &Path, package: Option<&Path>, out: &Path) -> Result<(), String> {
                 .arg(&app)
                 .arg(out))
         }
-        #[cfg(target_os = "windows")]
-        {
-            // Windows 10 and later come with tar, which writes zips.
-            let name = app.file_name().ok_or("Couldn’t find Lumen’s folder.")?;
-            run(Command::new("tar")
-                .arg("-a")
-                .arg("-c")
-                .arg("-f")
-                .arg(out)
-                .arg("-C")
-                .arg(stage)
-                .arg(name))
-        }
-        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        // Elsewhere Lumen zips the folder itself. (Windows's own tar, used before, is a console
+        // program: started from Lumen it flashed a black window up while it worked.)
+        #[cfg(not(target_os = "macos"))]
         {
             zip_folder(&app, out)
         }
     })
 }
 
-/// Linux: zips a folder of files, keeping the program runnable (`zip` isn't on every Linux).
-#[cfg_attr(any(target_os = "macos", target_os = "windows"), allow(dead_code))]
+/// The files in a folder and the folders in it, in name order.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)?.flatten().map(|e| e.path()).collect();
+    entries.sort();
+    for path in entries {
+        if path.is_dir() {
+            files_under(&path, out)?;
+        } else if path.is_file() {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Windows and Linux: zips a folder (with the folders in it), keeping the program runnable on Linux
+/// (`zip` isn't on every Linux).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn zip_folder(dir: &Path, out: &Path) -> Result<(), String> {
     use zip::write::SimpleFileOptions;
     let folder = dir
@@ -185,13 +190,8 @@ fn zip_folder(dir: &Path, out: &Path) -> Result<(), String> {
         .ok_or("Couldn’t find Lumen’s folder.")?
         .to_string_lossy()
         .into_owned();
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| e.to_string())?
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file())
-        .collect();
-    files.sort();
+    let mut files = Vec::new();
+    files_under(dir, &mut files).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipWriter::new(std::fs::File::create(out).map_err(|e| e.to_string())?);
     for path in files {
         let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
@@ -203,7 +203,14 @@ fn zip_folder(dir: &Path, out: &Path) -> Result<(), String> {
             use std::os::unix::fs::PermissionsExt;
             options.unix_permissions(meta.permissions().mode())
         };
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        // Zip names use "/" between folders, on Windows too.
+        let name = path
+            .strip_prefix(dir)
+            .map_err(|e| e.to_string())?
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
         zip.start_file(format!("{folder}/{name}"), options).map_err(|e| e.to_string())?;
         std::io::copy(&mut std::fs::File::open(&path).map_err(|e| e.to_string())?, &mut zip).map_err(|e| e.to_string())?;
     }
@@ -271,12 +278,14 @@ mod tests {
         std::fs::write(dir.join("lumen"), b"#!/bin/sh\n").unwrap();
         std::fs::set_permissions(dir.join("lumen"), std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(dir.join("interface-update.zip"), b"package").unwrap();
+        std::fs::create_dir_all(dir.join("resources")).unwrap();
+        std::fs::write(dir.join("resources/readme.txt"), b"in a folder").unwrap();
         let out = base.join("Lumen.zip");
         zip_folder(&dir, &out).unwrap();
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
         let mut names: Vec<String> = archive.file_names().map(String::from).collect();
         names.sort();
-        assert_eq!(names, ["Lumen/interface-update.zip", "Lumen/lumen"]);
+        assert_eq!(names, ["Lumen/interface-update.zip", "Lumen/lumen", "Lumen/resources/readme.txt"]);
         let mut program = archive.by_name("Lumen/lumen").unwrap();
         assert_eq!(program.unix_mode().unwrap() & 0o777, 0o755);
         let mut text = String::new();

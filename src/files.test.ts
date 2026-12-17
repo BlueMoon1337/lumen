@@ -270,6 +270,8 @@ describe('Lumen files', () => {
     expect(safeFileName('AC/DC: Live? "Best"')).toBe('AC DC Live Best');
     expect(safeFileName('...hidden')).toBe('hidden');
     expect(safeFileName('  ')).toBe('Untitled');
+    expect(safeFileName('CON')).toBe('CON_');
+    expect(safeFileName('Amazing Grace...')).toBe('Amazing Grace');
   });
 });
 

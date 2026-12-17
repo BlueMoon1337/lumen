@@ -13,6 +13,7 @@ import { getMediaBlob, keepsFiles, loadMedia, mediaFileOf, storeMediaFile, useMi
 import { dismiss, notify, renotify } from './notices';
 import { extensionForMime, mimeFromName, useStore } from './store';
 import type { MediaItem } from './types';
+import { windowsSafeName } from './util';
 
 const PLATFORM = typeof navigator === 'undefined' ? '' : navigator.platform;
 
@@ -25,10 +26,12 @@ export const canShowInFinder = () => !!window.lumenDesktop?.finderFile && keepsF
 /** The item's file name: its name, with the extension its type has (unless the name has it). */
 export function finderName(m: Pick<MediaItem, 'name' | 'mime'>): string {
   const name =
-    m.name
-      .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
-      .replace(/^\.+/, '')
-      .trim() || 'Untitled';
+    windowsSafeName(
+      m.name
+        .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
+        .replace(/^\.+/, '')
+        .trim(),
+    ) || 'Untitled';
   const ext = extensionForMime(m.mime);
   return !ext || mimeFromName(name) === m.mime.toLowerCase() ? name : `${name}.${ext}`;
 }

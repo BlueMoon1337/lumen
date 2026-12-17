@@ -1,6 +1,6 @@
 //! The displays the computer can see, named the way the operator knows them
-//! ("Built-in Retina Display", "E65-E0"), and a watcher that reports when one
-//! is plugged in, unplugged or rearranged.
+//! ("Built-in Retina Display", "E65-E0", "DELL U2720Q"), and a watcher that reports
+//! when one is plugged in, unplugged or rearranged.
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -28,6 +28,10 @@ pub struct Display {
     pub left: f64,
     pub top: f64,
     pub scale: f64,
+    /// The name Lumen gave it before it read Windows' names ("Display 2"), so screens and
+    /// favorites saved under that name still find it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy_label: Option<String>,
 }
 
 /// A stable id for a monitor from its name and where it sits, so it survives a resolution change.
@@ -37,7 +41,7 @@ pub fn monitor_id(m: &Monitor) -> u32 {
     (h.finish() & 0x7fff_ffff) as u32
 }
 
-/// What the operating system can add about a display, keyed by its position in device pixels.
+/// What the operating system can add about a display, keyed by `native_key`.
 #[derive(Default, Clone)]
 struct Native {
     name: Option<String>,
@@ -57,9 +61,11 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<Display> {
         .enumerate()
         .map(|(i, m)| {
             let pos = m.position();
-            let extra = native.get(&(pos.x, pos.y)).cloned().unwrap_or_default();
+            let extra = native.get(&native_key(m)).cloned().unwrap_or_default();
+            let fallback = fallback_name(m.name(), i);
+            let legacy_label = (cfg!(windows) && extra.name.as_ref().is_some_and(|n| *n != fallback)).then(|| fallback.clone());
             // Two displays with the same name still need telling apart.
-            let mut label = extra.name.unwrap_or_else(|| fallback_name(m.name(), i));
+            let mut label = extra.name.unwrap_or(fallback);
             let n = seen.entry(label.clone()).or_default();
             *n += 1;
             if *n > 1 {
@@ -78,6 +84,7 @@ pub fn list<R: Runtime>(app: &AppHandle<R>) -> Vec<Display> {
                 left: pos.x as f64 / scale,
                 top: pos.y as f64 / scale,
                 scale,
+                legacy_label,
             }
         })
         .collect()
@@ -92,8 +99,18 @@ fn fallback_name(name: Option<&String>, index: usize) -> String {
     }
 }
 
+/// How `native_info` finds a monitor: on macOS by where it sits, in device pixels; on Windows by
+/// its device name ("\\.\DISPLAY2").
+fn native_key(m: &Monitor) -> String {
+    if cfg!(target_os = "macos") {
+        format!("{},{}", m.position().x, m.position().y)
+    } else {
+        m.name().cloned().unwrap_or_default()
+    }
+}
+
 #[cfg(target_os = "macos")]
-fn native_info<R: Runtime>(app: &AppHandle<R>) -> HashMap<(i32, i32), Native> {
+fn native_info<R: Runtime>(app: &AppHandle<R>) -> HashMap<String, Native> {
     // AppKit is only usable on the main thread.
     if let Some(mtm) = objc2::MainThreadMarker::new() {
         return macos::screens(mtm);
@@ -110,9 +127,115 @@ fn native_info<R: Runtime>(app: &AppHandle<R>) -> HashMap<(i32, i32), Native> {
     rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default()
 }
 
-#[cfg(not(target_os = "macos"))]
-fn native_info<R: Runtime>(_app: &AppHandle<R>) -> HashMap<(i32, i32), Native> {
+#[cfg(target_os = "windows")]
+fn native_info<R: Runtime>(_app: &AppHandle<R>) -> HashMap<String, Native> {
+    win::screens()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn native_info<R: Runtime>(_app: &AppHandle<R>) -> HashMap<String, Native> {
     HashMap::new()
+}
+
+#[cfg(target_os = "windows")]
+mod win {
+    use super::Native;
+    use std::collections::HashMap;
+    use windows::Win32::Devices::Display::{
+        DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, DISPLAYCONFIG_MODE_INFO,
+        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
+        DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED, DISPLAYCONFIG_PATH_INFO, DISPLAYCONFIG_SOURCE_DEVICE_NAME,
+        DISPLAYCONFIG_TARGET_DEVICE_NAME, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
+        QueryDisplayConfig,
+    };
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+
+    fn text(wide: &[u16]) -> String {
+        let end = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
+        String::from_utf16_lossy(&wide[..end]).trim().to_string()
+    }
+
+    /// The names Windows' Display settings show ("DELL U2720Q"), whether each display is the
+    /// laptop's own, and its refresh rate, keyed by the device name Tauri gives the monitor.
+    pub fn screens() -> HashMap<String, Native> {
+        let mut out = HashMap::new();
+        let mut paths = Vec::new();
+        // The displays can change between asking how many and asking which: then ask again.
+        for _ in 0..3 {
+            let (mut path_count, mut mode_count) = (0u32, 0u32);
+            if unsafe { GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count) } != ERROR_SUCCESS {
+                return out;
+            }
+            paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count as usize];
+            let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); mode_count as usize];
+            let asked = unsafe {
+                QueryDisplayConfig(
+                    QDC_ONLY_ACTIVE_PATHS,
+                    &mut path_count,
+                    paths.as_mut_ptr(),
+                    &mut mode_count,
+                    modes.as_mut_ptr(),
+                    None,
+                )
+            };
+            if asked == ERROR_SUCCESS {
+                paths.truncate(path_count as usize);
+                break;
+            }
+            paths.clear();
+        }
+        for path in &paths {
+            let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
+            source.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            source.header.size = std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
+            source.header.adapterId = path.sourceInfo.adapterId;
+            source.header.id = path.sourceInfo.id;
+            if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0 {
+                continue;
+            }
+            let device = text(&source.viewGdiDeviceName);
+            // A mirrored display shares its source with another: the first one names it.
+            if device.is_empty() || out.contains_key(&device) {
+                continue;
+            }
+            let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME::default();
+            target.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+            target.header.size = std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32;
+            target.header.adapterId = path.targetInfo.adapterId;
+            target.header.id = path.targetInfo.id;
+            let named = unsafe { DisplayConfigGetDeviceInfo(&mut target.header) } == 0;
+            let tech = if named {
+                target.outputTechnology
+            } else {
+                path.targetInfo.outputTechnology
+            };
+            let internal = [
+                DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL,
+                DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED,
+                DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED,
+            ]
+            .contains(&tech);
+            let name = Some(if named {
+                text(&target.monitorFriendlyDeviceName)
+            } else {
+                String::new()
+            })
+            .filter(|n| !n.is_empty())
+            // A laptop's own panel often has no name of its own.
+            .or_else(|| internal.then(|| "Built-in Display".to_string()));
+            let rate = path.targetInfo.refreshRate;
+            let refresh = (rate.Denominator > 0 && rate.Numerator > 0).then(|| rate.Numerator as f64 / rate.Denominator as f64);
+            out.insert(
+                device,
+                Native {
+                    name,
+                    internal: Some(internal),
+                    refresh,
+                },
+            );
+        }
+        out
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -156,7 +279,7 @@ mod macos {
 
     /// The names System Settings shows, whether each display is built in, and its refresh rate.
     /// Keyed the way Tauri positions monitors on macOS: the display's origin in points, times its scale.
-    pub fn screens(mtm: MainThreadMarker) -> HashMap<(i32, i32), Native> {
+    pub fn screens(mtm: MainThreadMarker) -> HashMap<String, Native> {
         let mut out = HashMap::new();
         for screen in NSScreen::screens(mtm).iter() {
             let Some(number) = screen.deviceDescription().objectForKey(ns_string!("NSScreenNumber")) else {
@@ -168,7 +291,11 @@ mod macos {
             let id = number.unsignedIntValue();
             let scale = screen.backingScaleFactor();
             let bounds = unsafe { CGDisplayBounds(id) };
-            let key = ((bounds.origin.x * scale).round() as i32, (bounds.origin.y * scale).round() as i32);
+            let key = format!(
+                "{},{}",
+                (bounds.origin.x * scale).round() as i32,
+                (bounds.origin.y * scale).round() as i32
+            );
             let refresh = unsafe {
                 let mode = CGDisplayCopyDisplayMode(id);
                 if mode.is_null() {

@@ -215,17 +215,25 @@ export interface DetectedDisplay {
   top?: number;
   /** Device pixels per desktop unit (2 on a Retina display); width and height are in device pixels. */
   scale?: number;
+  /**
+   * On Windows, the name Lumen gave the display before it read Windows' names ("Display 2"), so
+   * screens and favorites saved under that name still find it.
+   */
+  legacyLabel?: string;
 }
 
 export const toDisplayRef = (d: DetectedDisplay): DisplayRef => ({ id: d.id, label: d.label, width: d.width, height: d.height });
 
-/** Finds a remembered display among the connected ones: same id and name, else same name and size, else same name. */
-export function findDisplay<T extends DisplayRef>(ref: DisplayRef, displays: T[]): T | undefined {
-  return (
-    displays.find((d) => ref.id != null && d.id === ref.id && d.label === ref.label) ??
-    displays.find((d) => d.label === ref.label && d.width === ref.width && d.height === ref.height) ??
-    displays.find((d) => d.label === ref.label)
-  );
+/**
+ * Finds a remembered display among the connected ones: same id and name, else same name and size,
+ * else same name; then the same again by the name it had before (`legacyLabel`).
+ */
+export function findDisplay<T extends DisplayRef & { legacyLabel?: string }>(ref: DisplayRef, displays: T[]): T | undefined {
+  const by = (name: (d: T) => string | undefined) =>
+    displays.find((d) => ref.id != null && d.id === ref.id && name(d) === ref.label) ??
+    displays.find((d) => name(d) === ref.label && d.width === ref.width && d.height === ref.height) ??
+    displays.find((d) => name(d) === ref.label);
+  return by((d) => d.label) ?? by((d) => d.legacyLabel);
 }
 
 export interface PlannedOutput {

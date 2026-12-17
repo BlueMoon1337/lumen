@@ -44,7 +44,10 @@ struct Live {
 const LIVE_AT: usize = 2;
 
 pub fn build(app: &AppHandle) -> tauri::Result<(Submenu<Wry>, ScreensMenu)> {
-    let item = |id: &str, text: &str, accelerator: Option<&str>| MenuItem::with_id(app, id, text, true, accelerator);
+    let item = |id: &str, text: &str, accelerator: Option<&str>| {
+        let (text, accelerator) = crate::menu::shortcut(text, accelerator);
+        MenuItem::with_id(app, id, text, true, accelerator)
+    };
     // The section headers are plain, greyed-out items.
     let header = |text: &str| MenuItem::new(app, text, false, None::<&str>);
     let audience = CheckMenuItem::with_id(app, "toggle-audience", "Enable", true, false, Some("CmdOrCtrl+1"))?;

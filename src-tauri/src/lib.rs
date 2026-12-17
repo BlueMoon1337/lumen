@@ -31,6 +31,9 @@ use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 /// Opens the window filling the main screen (the one with the menu bar), as ProPresenter's does: all
 /// of it but the menu bar and the Dock, which stay showing (a maximized window covered them on macOS).
 /// Never the projector or TV, which the outputs use.
+///
+/// On Windows it's maximized there, which fills the screen above the taskbar exactly: sizing it to
+/// the screen sized only its inside, so the title bar pushed the bottom of Lumen under the taskbar.
 fn fill_work_area(window: &tauri::WebviewWindow) {
     let monitor = window
         .primary_monitor()
@@ -40,7 +43,11 @@ fn fill_work_area(window: &tauri::WebviewWindow) {
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
         let _ = window.set_position(area.position);
-        let _ = window.set_size(area.size);
+        if cfg!(windows) {
+            let _ = window.maximize();
+        } else {
+            let _ = window.set_size(area.size);
+        }
     }
 }
 

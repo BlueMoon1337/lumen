@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { idbRequest } from './idb';
 import type { LumenFolder } from './outputs';
+import { windowsSafeName } from './util';
 
 const request = <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) => idbRequest('blobs', mode, run);
 
@@ -120,10 +121,12 @@ export async function storeMediaFile(
   await lumenBase();
   const folder: LumenFolder = kind === 'audio' ? 'Media/Audio' : 'Media/Assets';
   const name =
-    fileName
-      .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
-      .replace(/^\.+/, '')
-      .trim() || 'Untitled';
+    windowsSafeName(
+      fileName
+        .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
+        .replace(/^\.+/, '')
+        .trim(),
+    ) || 'Untitled';
   // Its first and last 64 KB, so a different file of the same name and size isn't taken for it.
   const SAMPLE = 64 * 1024;
   const head = new Uint8Array(await blob.slice(0, Math.min(SAMPLE, blob.size)).arrayBuffer());

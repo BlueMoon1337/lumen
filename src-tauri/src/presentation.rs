@@ -52,7 +52,10 @@ const BACKGROUND_KEYS: [Option<&str>; 2] = [Some("CmdOrCtrl+Right"), Some("CmdOr
 const BACKGROUND_KEYS: [Option<&str>; 2] = [None, None];
 
 pub fn build(app: &AppHandle) -> tauri::Result<(Submenu<Wry>, PresentationMenu)> {
-    let item = |id: &'static str, text: &str, accelerator: Option<&str>| MenuItem::with_id(app, id, text, true, accelerator);
+    let item = |id: &'static str, text: &str, accelerator: Option<&str>| {
+        let (text, accelerator) = crate::menu::shortcut(text, accelerator);
+        MenuItem::with_id(app, id, text, true, accelerator)
+    };
     // The arrow keys have no shortcut here: a menu would take them from text fields. The page handles them.
     let items = vec![
         ("new-slide", item("new-slide", "New Slide", Some("Shift+CmdOrCtrl+N"))?),

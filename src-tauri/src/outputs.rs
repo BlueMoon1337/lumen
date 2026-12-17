@@ -142,6 +142,14 @@ pub async fn set_outputs(app: AppHandle, outputs: Vec<OutputRequest>) -> Result<
             }
         }
     }
+    // Showing an output takes the keyboard (Windows activates a window as it goes fullscreen, macOS
+    // makes a window key as it shows it), so the arrows and Space stopped changing slides until the
+    // operator clicked back in. Outputs filling their displays give it back; a window opened on the
+    // operator's own screen keeps it, to come up in front.
+    let main = app.get_webview_window("main");
+    let operator_had_keys = main.as_ref().is_some_and(|w| w.is_focused().unwrap_or(false));
+    let mut filled = false;
+    let mut windowed = false;
     for (r, display) in create {
         // New labels each time: a closing window may not be gone yet.
         let label = format!("out-{}", state.next.fetch_add(1, Ordering::Relaxed));
@@ -149,6 +157,8 @@ pub async fn set_outputs(app: AppHandle, outputs: Vec<OutputRequest>) -> Result<
         match build(&app, &label, r, monitor, operator) {
             Ok(_) => {
                 let fills = display.is_some() && display != operator;
+                filled |= fills;
+                windowed |= !fills;
                 state.open.lock().unwrap().insert(
                     r.key.clone(),
                     Open {
@@ -161,6 +171,13 @@ pub async fn set_outputs(app: AppHandle, outputs: Vec<OutputRequest>) -> Result<
             }
             Err(e) => eprintln!("Lumen: couldn't open output window: {e}"),
         }
+    }
+    if operator_had_keys
+        && filled
+        && !windowed
+        && let Some(main) = main
+    {
+        let _ = main.set_focus();
     }
     tell_operator(&app);
     crate::window::refresh_windows(&app);

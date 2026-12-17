@@ -333,7 +333,7 @@ const READ_ONLY: &str = "This Lumen is running from somewhere it can’t be repl
 
 /// Whether `target` is somewhere it could be replaced, if only by an administrator: not on a disk
 /// image or anything else read-only.
-fn replaceable(target: &Path) -> Result<(), String> {
+pub(crate) fn replaceable(target: &Path) -> Result<(), String> {
     match target.parent() {
         Some(parent) if writable(parent).is_err_and(|e| e.kind() == std::io::ErrorKind::ReadOnlyFilesystem) => Err(READ_ONLY.into()),
         _ => Ok(()),

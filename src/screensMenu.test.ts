@@ -125,6 +125,13 @@ describe('The Screens menu', () => {
     expect(screensCommandFor({ code: 'Digit1', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false })).toBeNull();
   });
 
+  it('leaves AltGr+1 to type "|" on a Spanish keyboard on Windows', () => {
+    const ctrlAlt = (key: string) =>
+      screensCommandFor({ code: 'Digit1', key, metaKey: false, ctrlKey: true, altKey: true, shiftKey: false });
+    expect(ctrlAlt('1')).toBe('configure-screens');
+    expect(ctrlAlt('|')).toBeNull();
+  });
+
   it('opens the looks, the layout editor, the screens and capture settings', () => {
     runScreensCommand('edit-looks');
     expect(s().dialog).toBe('looks');

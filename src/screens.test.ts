@@ -392,4 +392,19 @@ describe('favorite screens', () => {
     expect(isFavorite(laptop, favs)).toBe(false);
     expect(setFavorite(favs, at4k, false)).toEqual([fav(projector)]);
   });
+
+  it('still finds a Windows display saved under the name Lumen used to give it ("Display 2")', () => {
+    const dell: DetectedDisplay = { ...projector, id: 21, label: 'DELL U2720Q', legacyLabel: 'Display 2', internal: false };
+    const panel: DetectedDisplay = { ...laptop, id: 20, label: 'Built-in Display', legacyLabel: 'Display 1' };
+    const displays = [panel, dell];
+    const saved: DisplayRef = { id: 21, label: 'Display 2', width: dell.width, height: dell.height };
+    expect(isFavorite(dell, [saved])).toBe(true);
+    expect(isFavorite(panel, [saved])).toBe(false);
+    const sc = structuredClone(off());
+    sc.screens[0].outputs[0].display = saved;
+    expect(planOutputs(sc, displays)[0].display?.label).toBe('DELL U2720Q');
+    // A display named "Display 2" now (one Windows has no name for) comes first.
+    const unnamed: DetectedDisplay = { ...tv, id: 22, label: 'Display 2' };
+    expect(planOutputs(sc, [panel, unnamed, { ...dell, legacyLabel: 'Display 3' }])[0].display?.label).toBe('Display 2');
+  });
 });

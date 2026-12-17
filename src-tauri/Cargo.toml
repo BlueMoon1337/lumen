@@ -48,10 +48,12 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSDictionary", "NSString", "NSValue"] }
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder", "NSGraphics", "NSMenu", "NSMenuItem", "NSScreen", "objc2-core-foundation"] }
 
-# Windows: WebView2's settings (lib.rs turns its browser keys off). Same versions wry uses.
+# Windows: WebView2's settings (lib.rs turns its browser keys off) and the displays' names
+# (displays.rs). Same versions wry and tao use.
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
+windows = { version = "0.62", features = ["Win32_Devices_Display", "Win32_Foundation"] }
 
 # Linux: lets the web view open cameras (the Video Input layer). Same version wry uses.
 [target.'cfg(target_os = "linux")'.dependencies]

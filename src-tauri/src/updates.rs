@@ -351,6 +351,15 @@ pub async fn install_update(app: AppHandle, updates: tauri::State<'_, Updates>) 
                 .into(),
         );
     }
+    // A Mac running Lumen straight from its disk image can't put a new app there: say so now, not
+    // after the download. (An interface update goes in Lumen's settings folder, so it still can.)
+    #[cfg(target_os = "macos")]
+    {
+        let full = matches!(*updates.0.lock().unwrap(), Some(Pending::App(_)));
+        if full && let Some(bundle) = std::env::current_exe().ok().and_then(|exe| crate::startup::bundle_of(&exe)) {
+            crate::disk_image::replaceable(&bundle)?;
+        }
+    }
     let pending = updates.0.lock().unwrap().take().ok_or("Check for updates first.")?;
     let update = match pending {
         Pending::App(update) => update,

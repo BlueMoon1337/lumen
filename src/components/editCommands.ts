@@ -17,6 +17,7 @@ import { useLibrarySelection, useMediaSelection, usePlaylistSelection } from '..
 import { useStore, type AppState } from '../store';
 import { isSlideshow, slideWords } from '../slideshows';
 import { TAB_NAMES, type Presentation, type SpecialTab } from '../types';
+import { typesCharacter } from '../util';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
 import {
@@ -565,6 +566,8 @@ export function runEditCommand(cmd: EditCommand, source: 'menu' | 'key') {
 function commandFor(e: KeyboardEvent): EditCommand | null {
   const mod = e.metaKey || e.ctrlKey;
   if (!mod) return !e.altKey && !e.shiftKey && (e.key === 'Delete' || e.key === 'Backspace') ? 'delete' : null;
+  // AltGr+V types "@" on a Hungarian keyboard, AltGr+C "ć" on a Polish one.
+  if (e.altKey && typesCharacter(e)) return null;
   const keys: Record<string, EditCommand> = e.altKey
     ? e.shiftKey
       ? { KeyV: 'paste-plain' }
@@ -576,16 +579,21 @@ function commandFor(e: KeyboardEvent): EditCommand | null {
   return keys[e.code] ?? null;
 }
 
+/** The text style commands, whose Ctrl+Alt keys Windows' Edit menu leaves to the page (for AltGr). */
+const STYLE_COMMANDS = new Set<EditCommand>(['copy-style', 'paste-style', 'paste-plain']);
+
 /**
- * Edit's keys outside text fields (in them, the field and the Edit menu handle them). In the
- * desktop app the menu's keys come here first on macOS; on Linux the menu takes them.
+ * Edit's keys outside text fields (in them, the field and the Edit menu handle them, but for the
+ * text style keys on Windows, which the menu leaves to the page). In the desktop app the menu's
+ * keys come here first on macOS; on Linux the menu takes them.
  */
 export function useEditKeys() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const cmd = commandFor(e);
       if (!cmd || e.defaultPrevented) return;
-      if (cmd !== 'search' && textField(e.target as Element)) return;
+      const inField = cmd !== 'search' && textField(e.target as Element);
+      if (inField && !(STYLE_COMMANDS.has(cmd) && window.lumenDesktop?.platform === 'win32')) return;
       const ctx = editContext();
       if (!enabledCommands(ctx).has(cmd)) return;
       e.preventDefault();

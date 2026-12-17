@@ -44,7 +44,10 @@ pub struct EditMenu {
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<(Submenu<Wry>, EditMenu)> {
-    let item = |id: &'static str, text: &str, accelerator: Option<&str>| MenuItem::with_id(app, id, text, false, accelerator);
+    let item = |id: &'static str, text: &str, accelerator: Option<&str>| {
+        let (text, accelerator) = crate::menu::shortcut(text, accelerator);
+        MenuItem::with_id(app, id, text, false, accelerator)
+    };
     let undo = item("undo", "Undo", Some("CmdOrCtrl+Z"))?;
     let redo = item("redo", "Redo", Some("Shift+CmdOrCtrl+Z"))?;
     let items = vec![

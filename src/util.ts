@@ -56,6 +56,19 @@ export const foldText = (text: string) =>
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 
+/**
+ * Whether a key press with Ctrl and Alt is AltGr typing a character. On Windows AltGr is Ctrl+Alt,
+ * and on many keyboards it types "|", "@", "€", "ł" or "ç" (AltGr+1 on a Spanish keyboard is
+ * "|"), so a Ctrl+Alt shortcut leaves those alone. A plain letter or digit is the shortcut:
+ * Ctrl+Alt+C reports "c" where AltGr+C types nothing. (A Mac's ⌥ types characters too, but
+ * Lumen's ⌥ shortcuts go with ⌘, not Ctrl.)
+ */
+export function typesCharacter(e: { key?: string; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
+  if (!e.ctrlKey || !e.altKey || e.metaKey) return false;
+  const key = e.key ?? '';
+  return key === 'Dead' || ([...key].length === 1 && !/[a-z0-9]/i.test(key));
+}
+
 export function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
@@ -74,4 +87,14 @@ export async function readTextFile(file: Blob): Promise<string> {
   } catch {
     return new TextDecoder('windows-1252').decode(bytes);
   }
+}
+
+/**
+ * A name Windows can save under. It keeps CON, PRN, AUX, NUL, COM1 to COM9 and LPT1 to LPT9 for
+ * devices, even with an extension ("nul.mp4"), so those get a "_" ("CON_.lumen"); and it drops
+ * a dot or space at the end, so a folder named "Worship." would be "Worship". Mac files are named
+ * the same way, so a library copied to a Windows PC still opens.
+ */
+export function windowsSafeName(name: string): string {
+  return name.replace(/[. ]+$/, '').replace(/^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?=\.|$)/i, '$1_');
 }

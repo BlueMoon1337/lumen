@@ -35,6 +35,31 @@ const COMMANDS: [&str; 18] = [
     "export-app-zip",
 ];
 
+/// A menu item's text and shortcut. On Windows Ctrl+Alt is also AltGr, which types "|", "@", "€"
+/// or "ł" on many keyboards (Spanish, German, Polish…), so a menu shortcut with Ctrl+Alt took
+/// those keys and they couldn't be typed. There the item only shows its keys, and the page takes
+/// them itself, leaving typed characters alone (`typesCharacter` in src/util.ts).
+pub fn shortcut<'a>(text: &str, accelerator: Option<&'a str>) -> (String, Option<&'a str>) {
+    shortcut_on(text, accelerator, cfg!(windows))
+}
+
+fn shortcut_on<'a>(text: &str, accelerator: Option<&'a str>, windows: bool) -> (String, Option<&'a str>) {
+    match accelerator {
+        Some(keys) if windows && keys.contains("Alt+") && keys.contains("CmdOrCtrl+") => {
+            let parts: Vec<&str> = keys.split('+').collect();
+            let key = parts.last().copied().unwrap_or_default();
+            let mods = [("CmdOrCtrl", "Ctrl"), ("Alt", "Alt"), ("Shift", "Shift")]
+                .into_iter()
+                .filter(|(m, _)| parts.contains(m))
+                .map(|(_, shown)| shown);
+            let shown: Vec<&str> = mods.chain([key]).collect();
+            // Text after a tab is what a Windows menu shows at the right, where the keys go.
+            (format!("{text}\t{}", shown.join("+")), None)
+        }
+        _ => (text.to_string(), accelerator),
+    }
+}
+
 /// File ▸ Export's items, on only when there's a presentation selected to export.
 pub struct FileMenu {
     presentation: [MenuItem<Wry>; 4],
@@ -231,5 +256,35 @@ pub struct FileState {
 pub fn set_file_state(menu: tauri::State<'_, FileMenu>, state: FileState) {
     for item in &menu.presentation {
         let _ = item.set_enabled(state.presentation);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shortcut_on;
+
+    #[test]
+    fn leaves_ctrl_alt_to_the_page_on_windows() {
+        assert_eq!(
+            shortcut_on("Configure Screens…", Some("Alt+CmdOrCtrl+1"), true),
+            ("Configure Screens…\tCtrl+Alt+1".to_string(), None)
+        );
+        assert_eq!(
+            shortcut_on("Paste and Match Style", Some("Alt+Shift+CmdOrCtrl+V"), true),
+            ("Paste and Match Style\tCtrl+Alt+Shift+V".to_string(), None)
+        );
+        // Other shortcuts, and every shortcut elsewhere, stay the menu's.
+        assert_eq!(
+            shortcut_on("Copy", Some("CmdOrCtrl+C"), true),
+            ("Copy".to_string(), Some("CmdOrCtrl+C"))
+        );
+        assert_eq!(
+            shortcut_on("Configure Screens…", Some("Alt+CmdOrCtrl+1"), false),
+            ("Configure Screens…".to_string(), Some("Alt+CmdOrCtrl+1"))
+        );
+        assert_eq!(
+            shortcut_on("Capture Settings…", None, true),
+            ("Capture Settings…".to_string(), None)
+        );
     }
 }
