@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { picturesInTurn } from './pictures';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { canvasBlob, picturesInTurn } from './pictures';
 
 describe('pictures for slides drawn one after another', () => {
   const picture = (name: string) => ({ name }) as unknown as CanvasImageSource;
@@ -35,5 +35,49 @@ describe('pictures for slides drawn one after another', () => {
     await pictures.ready(1);
     expect(pictures.images.get('emf')).toBeNull();
     expect(tries).toBe(1);
+  });
+});
+
+describe('a canvas as a picture file', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A page where nothing changes: a frame comes only when it's asked for. */
+  const quietPage = () => {
+    let asked: (() => void)[] = [];
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) => asked.push(run));
+    return {
+      waiting: () => asked.length,
+      frame: () => {
+        const now = asked;
+        asked = [];
+        for (const run of now) run();
+      },
+    };
+  };
+
+  it('gets frames until it’s made, however many that takes, and none after', async () => {
+    const page = quietPage();
+    let made: (blob: Blob | null) => void = () => {};
+    const toBlob = vi.fn((done: (blob: Blob | null) => void) => (made = done));
+    const file = canvasBlob({ toBlob } as unknown as HTMLCanvasElement, 'image/jpeg', 0.9);
+    expect(toBlob).toHaveBeenCalledWith(expect.any(Function), 'image/jpeg', 0.9);
+    // Chromium makes a part of it after each frame, so there has to be a next one every time.
+    for (let i = 0; i < 12; i++) {
+      expect(page.waiting()).toBe(1);
+      page.frame();
+    }
+    const blob = new Blob(['picture']);
+    made(blob);
+    expect(await file).toBe(blob);
+    page.frame();
+    expect(page.waiting()).toBe(0);
+  });
+
+  it('that can’t be made is said to be missing, and stops asking for frames', async () => {
+    const page = quietPage();
+    const canvas = { toBlob: (done: (blob: null) => void) => done(null) } as unknown as HTMLCanvasElement;
+    expect(await canvasBlob(canvas, 'image/png')).toBeNull();
+    page.frame();
+    expect(page.waiting()).toBe(0);
   });
 });
