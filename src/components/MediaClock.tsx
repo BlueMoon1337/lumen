@@ -6,6 +6,7 @@ import { notify } from '../notices';
 import { useStore } from '../store';
 import { countdownFade, countdownVolume } from '../countdowns';
 import type { VideoClock } from '../types';
+import { setVolume } from '../volume';
 
 /** Where the live video is, for the transport. */
 export const useMediaStatus = create<{ time: number; duration: number }>(() => ({ time: 0, duration: 0 }));
@@ -156,11 +157,11 @@ export function MediaClock() {
     const v = ref.current;
     if (!v || !fadeOut || !media) return;
     const tick = window.setInterval(() => {
-      if (Number.isFinite(v.duration) && v.duration > 0) v.volume = countdownVolume(v.duration - v.currentTime, fadeOut);
+      if (Number.isFinite(v.duration) && v.duration > 0) setVolume(v, countdownVolume(v.duration - v.currentTime, fadeOut));
     }, 50);
     return () => {
       window.clearInterval(tick);
-      v.volume = 1;
+      setVolume(v, 1);
     };
   }, [fadeOut, media]);
 

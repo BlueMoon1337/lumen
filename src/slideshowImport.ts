@@ -1,9 +1,10 @@
 /** Importing PowerPoint and Keynote files: see src/slideshows.ts. */
 import type { Deck } from './deck';
-import { loadDeckImages, renderDeckSlide } from './deckRender';
+import { deckImagePaths, fileImage, renderDeckSlide } from './deckRender';
 import { parsePptx } from './import/pptx';
 import { readZip } from './import/zip';
 import { putMediaBlob } from './media';
+import { decodeImage, picturesInTurn } from './pictures';
 import { SLIDESHOW_LIBRARY_ID, SLIDESHOW_LIBRARY_NAME } from './slideshows';
 import { useStore } from './store';
 import type { Category, Group, PresentationSource, Slide } from './types';
@@ -106,15 +107,21 @@ const PICTURE_H = 1080;
 export async function readPowerPoint(file: File, progress?: (done: number, total: number) => void): Promise<ImportedSlideshow> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const deck = parsePptx(bytes);
-  const images = await loadDeckImages(
-    deck,
-    readZip(bytes, (n) => n.startsWith('ppt/media/')),
-  );
+  const files = readZip(bytes, (n) => n.startsWith('ppt/media/'));
   const shown = deck.slides.map((s, i) => ({ s, number: i + 1 })).filter(({ s }) => !s.hidden);
   if (!shown.length) throw new Error('it has no slides to show');
+  const pictures = picturesInTurn(
+    shown.map(({ s }) => [...deckImagePaths([s])]),
+    async (path) => {
+      const blob = fileImage(path, files);
+      return blob ? decodeImage(blob) : null;
+    },
+  );
   const slides: ImportedSlide[] = [];
-  for (const { s, number } of shown) {
-    slides.push({ picture: await renderDeckSlide(deck, s, images, PICTURE_W, PICTURE_H), text: s.text, notes: s.notes, number });
+  for (const [i, { s, number }] of shown.entries()) {
+    await pictures.ready(i);
+    slides.push({ picture: await renderDeckSlide(deck, s, pictures.images, PICTURE_W, PICTURE_H), text: s.text, notes: s.notes, number });
+    pictures.done(i);
     progress?.(slides.length, shown.length);
   }
   return {

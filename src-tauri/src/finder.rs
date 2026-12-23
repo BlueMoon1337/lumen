@@ -95,10 +95,11 @@ pub async fn read_lumen_file(app: AppHandle, folder: String, name: String) -> Re
     Ok(Response::new(data))
 }
 
-/// Where media files are played from: the media server on this computer (src/media_server.rs).
+/// Where media files are played from: the media server's addresses on this computer, a file being
+/// at the same place on each (src/media_server.rs).
 #[tauri::command]
-pub fn media_server(app: AppHandle) -> Result<String, String> {
-    crate::media_server::address(base(&app)?)
+pub fn media_servers(app: AppHandle) -> Result<Vec<String>, String> {
+    crate::media_server::addresses(base(&app)?)
 }
 
 /// Whether a media file is still where Lumen put it.

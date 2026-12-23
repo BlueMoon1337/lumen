@@ -133,7 +133,7 @@ pub fn run() {
             finder::lumen_folder,
             finder::lumen_file_exists,
             finder::lumen_file_stamps,
-            finder::media_server,
+            finder::media_servers,
             finder::read_lumen_file,
             finder::remove_lumen_file,
             finder::reveal_lumen_folder,

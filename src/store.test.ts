@@ -124,6 +124,31 @@ describe('live control', () => {
     expect(frame.stage.currentLabel).toBe('Doxology · Tag');
   });
 
+  it('jumps in the presentation on view, not in one picked before that isn’t', () => {
+    const s = useStore.getState();
+    const outside = s.createPresentation({ title: 'Not In The Set' }, '[Tag]\nOne\n\n[Verse]\nTwo');
+    s.updateSettings({ continuousPlaylist: true });
+    useStore.setState({ sidebar: 'library', activePlaylistId: s.playlists[0].id });
+    s.select(outside);
+    useStore.setState({ sidebar: 'playlist' });
+    try {
+      // Nothing on view is picked, and nothing's live: nothing to jump in.
+      s.jumpToGroup('t');
+      expect(useStore.getState().live.slide).toBeNull();
+      // It goes on in the song that's live, as the arrow keys do.
+      const doxology = playlistItem('Doxology');
+      s.goLive(titled('Doxology').id, 0, doxology.id);
+      useStore.setState({ selectedPresentationId: outside, selectedPlaylistItemId: null });
+      s.jumpToGroup('t');
+      expect(useStore.getState().live.slide).toMatchObject({ presentationId: titled('Doxology').id, playlistItemId: doxology.id });
+      expect(buildFrame(useStore.getState()).stage.currentLabel).toBe('Doxology · Tag');
+    } finally {
+      useStore.setState({ sidebar: 'library' });
+      s.updateSettings({ continuousPlaylist: undefined });
+      s.deletePresentation(outside);
+    }
+  });
+
   it('shows the next slide on the stage display, across items', () => {
     const s = useStore.getState();
     const holy = playlistItem('Holy, Holy, Holy');
@@ -275,6 +300,26 @@ describe('timer', () => {
     }
   });
 
+  it('waits out a countdown longer than a browser’s timers can', () => {
+    vi.useFakeTimers();
+    const waits = vi.spyOn(globalThis, 'setTimeout');
+    try {
+      const s = useStore.getState();
+      // 1000 hours: a wait past 2³¹ ms fires at once, over and over.
+      s.setTimer({ mode: 'duration', durationMs: 1000 * 3_600_000 });
+      s.startTimer();
+      vi.advanceTimersByTime(999 * 3_600_000);
+      expect(useStore.getState().timer.running).toBe(true);
+      expect(Math.max(...waits.mock.calls.map((c) => Number(c[1] ?? 0)))).toBeLessThan(2 ** 31);
+      vi.advanceTimersByTime(3_600_000);
+      expect(useStore.getState().timer.running).toBe(false);
+    } finally {
+      waits.mockRestore();
+      vi.useRealTimers();
+      useStore.getState().setTimer({ durationMs: 300_000 });
+    }
+  });
+
   it('show a countdown video’s 0:00 on the stage for five seconds after it ends, then nothing', () => {
     const t = 1_000_000;
     expect(shownVideoClock({ endsAt: t + 4_200, remainingMs: null }, t)).toBe(4_200);
@@ -318,6 +363,21 @@ describe('restoring a backup', () => {
     s().createLibrary('Made after the backup');
     s().importLibrary(backup);
     expect(s().libraries.map((l) => l.id)).toContain(s().libraryCategory);
+  });
+
+  it('brings back the countdown it was made with, unless one is running', () => {
+    const s = () => useStore.getState();
+    const { presentations, themes, playlists, media, messages, activePlaylistId, settings } = s();
+    const backup = structuredClone({ presentations, themes, playlists, media, messages, activePlaylistId, settings }) as LibraryData;
+    backup.settings.countdown = { mode: 'duration', durationMs: 90_000, targetTime: '09:30' };
+    s().setTimer({ durationMs: 300_000 });
+    s().importLibrary(structuredClone(backup));
+    expect(s().timer).toMatchObject({ durationMs: 90_000, remainingMs: 90_000, targetTime: '09:30', running: false });
+    s().setTimer({ durationMs: 300_000 });
+    s().startTimer();
+    s().importLibrary(structuredClone(backup));
+    expect(s().timer).toMatchObject({ durationMs: 300_000, running: true });
+    s().resetTimer();
   });
 
   it('keeps the Bibles, fonts and screens of this computer when the backup has none', () => {

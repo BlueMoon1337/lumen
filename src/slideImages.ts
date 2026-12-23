@@ -4,8 +4,10 @@
  */
 import { captionBoxTheme, CANVAS_H, CANVAS_W } from './components/Canvas';
 import { safeFileName } from './fileFormats';
+import { linePieces, startsWord, wordEnd } from './lineBreaks';
 import { getSequence } from './lyrics';
-import { getMediaBlob } from './media';
+import { getMediaBlob, loadMedia } from './media';
+import { decodeImage, picturesInTurn } from './pictures';
 import type { AppState } from './store';
 import { resolveTheme, slideTheme } from './theme';
 import { bolder, parseRich, type Run } from './richText';
@@ -36,10 +38,8 @@ const fontOf = (t: Theme, size: number, weight = t.fontWeight) =>
 export function wrapLines(text: string, maxWidth: number, measure: (s: string) => number): string[] {
   const lines: string[] = [];
   for (const paragraph of text.split('\n')) {
-    const words = paragraph.split(/(\s+)/);
     let line = '';
-    for (const part of words) {
-      if (!part) continue;
+    for (const part of linePieces(paragraph)) {
       const next = line + part;
       if (line.trim() && /\S/.test(part) && measure(next.trimEnd()) > maxWidth) {
         lines.push(line.trimEnd());
@@ -90,18 +90,18 @@ export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => num
   for (const r of runs)
     r.text.split('\n').forEach((part, k) => {
       if (k > 0) paragraphs.push([]);
-      for (const piece of part.split(/(\s+)/)) if (piece) paragraphs[paragraphs.length - 1].push({ ...r, text: piece });
+      for (const text of linePieces(part)) paragraphs[paragraphs.length - 1].push({ ...r, text });
     });
   const lines: Run[][] = [];
   for (const words of paragraphs) {
     let line: Run[] = [];
-    for (const part of words) {
+    words.forEach((part, i) => {
       const filled = line.some((r) => r.text.trim());
-      if (filled && /\S/.test(part.text) && width(trimEnd([...line, part])) > maxWidth) {
+      if (filled && startsWord(words, i) && width([...line, ...words.slice(i, wordEnd(words, i))]) > maxWidth) {
         lines.push(trimEnd(line));
         line = [part];
       } else line.push(part);
-    }
+    });
     lines.push(trimEnd(line));
     if (ends) {
       while (ends.length < lines.length - 1) ends.push(false);
@@ -293,20 +293,29 @@ function drawText(ctx: Ctx, t: Theme, words: string, caption?: string, scrolledM
   ctx.restore();
 }
 
+/** How long a video may take to open before a slide is drawn without it. */
+const VIDEO_WAIT_MS = 20_000;
+
 /** An image or a frame half a second into a video, ready to draw. */
 async function mediaImage(id: string): Promise<CanvasImageSource | null> {
-  const blob = await getMediaBlob(id);
-  if (!blob) return null;
-  if (!blob.type.startsWith('video/')) return createImageBitmap(blob).catch(() => null);
-  const url = URL.createObjectURL(blob);
+  const media = await loadMedia(id);
+  if (!media) return null;
+  if (!media.isVideo) {
+    const blob = await getMediaBlob(id);
+    return blob ? decodeImage(blob) : null;
+  }
+  // Played from where it is, not read whole: a video can be gigabytes.
+  const video = document.createElement('video');
+  // A file from Documents ▸ Lumen comes from Lumen's media server; it mustn't taint the picture.
+  if (!media.url.startsWith('blob:')) video.crossOrigin = 'anonymous';
+  video.muted = true;
+  video.preload = 'auto';
   try {
-    const video = document.createElement('video');
-    video.muted = true;
-    video.preload = 'auto';
-    video.src = url;
     await new Promise<void>((resolve, reject) => {
       video.onloadeddata = () => resolve();
-      video.onerror = () => reject(new Error('video'));
+      video.onerror = () => reject(new Error('It couldn’t be opened.'));
+      setTimeout(() => reject(new Error('It took too long to open.')), VIDEO_WAIT_MS);
+      video.src = media.url;
     });
     video.currentTime = Math.min(0.5, (video.duration || 1) / 2);
     await new Promise<void>((resolve) => {
@@ -317,7 +326,10 @@ async function mediaImage(id: string): Promise<CanvasImageSource | null> {
   } catch {
     return null;
   } finally {
-    URL.revokeObjectURL(url);
+    // Lets go of the file.
+    video.onerror = null;
+    video.removeAttribute('src');
+    video.load();
   }
 }
 
@@ -332,17 +344,20 @@ export function drawCover(ctx: Ctx, image: CanvasImageSource) {
   ctx.drawImage(image, (CANVAS_W - w) / 2, (CANVAS_H - h) / 2, w, h);
 }
 
-const imageOf = async (images: Map<string, CanvasImageSource | null>, id: string) => {
-  if (!images.has(id)) images.set(id, await mediaImage(id));
-  return images.get(id) ?? null;
-};
+type Images = Map<string, CanvasImageSource | null>;
+type Drawn = Pick<Slide, 'text' | 'caption' | 'background' | 'media' | 'source'>;
 
-async function drawBackground(ctx: Ctx, bg: ThemeBackground, media: string | undefined, images: Map<string, CanvasImageSource | null>) {
-  const image = (id: string) => imageOf(images, id);
-  // A slide's media cue shows behind it, as in its thumbnail.
-  const mediaId = media ?? (bg.type === 'media' ? bg.mediaId : undefined);
+/** What shows behind a slide's words: its media cue, as in its thumbnail, else the media its background is. */
+const backgroundMedia = (bg: ThemeBackground, media?: string) => media ?? (bg.type === 'media' ? bg.mediaId : undefined);
+
+/** The pictures a slide is drawn with: what's behind it, and its own if it was imported. */
+const picturesOf = (theme: Theme, slide: Drawn) =>
+  [backgroundMedia(slide.background ?? theme.background, slide.media), slide.source?.picture].filter((id): id is string => !!id);
+
+function drawBackground(ctx: Ctx, bg: ThemeBackground, media: string | undefined, images: Images) {
+  const mediaId = backgroundMedia(bg, media);
   if (mediaId) {
-    const img = await image(mediaId);
+    const img = images.get(mediaId);
     if (img) drawCover(ctx, img);
   } else if (bg.type === 'color') {
     ctx.fillStyle = bg.color;
@@ -375,16 +390,12 @@ export async function loadFonts(themes: Theme[]) {
   await Promise.all([...wanted].map((f) => document.fonts.load(f).catch(() => [])));
 }
 
-export async function drawSlide(
-  ctx: Ctx,
-  theme: Theme,
-  slide: Pick<Slide, 'text' | 'caption' | 'background' | 'media' | 'source'>,
-  images = new Map<string, CanvasImageSource | null>(),
-) {
+/** Draws a slide, with its pictures (picturesOf) in `images`. */
+function drawSlide(ctx: Ctx, theme: Theme, slide: Drawn, images: Images) {
   ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-  await drawBackground(ctx, slide.background ?? theme.background, slide.media, images);
+  drawBackground(ctx, slide.background ?? theme.background, slide.media, images);
   // An imported slide is its picture.
-  const picture = slide.source && (await imageOf(images, slide.source.picture));
+  const picture = slide.source && images.get(slide.source.picture);
   if (picture) drawCover(ctx, picture);
   else drawWords(ctx, theme, slide.text, slide.caption);
 }
@@ -416,7 +427,10 @@ export async function slideImages(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('No canvas to draw on.');
   ctx.scale(width / CANVAS_W, width / CANVAS_W);
-  const images = new Map<string, CanvasImageSource | null>();
+  const pictures = picturesInTurn(
+    sequence.map((e, i) => picturesOf(themes[i], e.slide)),
+    mediaImage,
+  );
   const digits = Math.max(2, String(sequence.length).length);
   const title = safeFileName(p.title);
   const out: { name: string; data: Uint8Array }[] = [];
@@ -425,7 +439,9 @@ export async function slideImages(
       // JPEG has no transparency: a slide without a background is on black.
       ctx.fillStyle = '#000';
     }
-    await drawSlide(ctx, themes[i], entry.slide, images);
+    await pictures.ready(i);
+    drawSlide(ctx, themes[i], entry.slide, pictures.images);
+    pictures.done(i);
     if (format === 'jpeg') {
       ctx.globalCompositeOperation = 'destination-over';
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);

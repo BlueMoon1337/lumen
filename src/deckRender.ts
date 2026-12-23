@@ -5,6 +5,7 @@
  * slides show as these pictures.
  */
 import type { Deck, DeckElement, DeckFill, DeckGeometry, DeckParagraph, DeckPath, DeckRun, DeckSlide, DeckStroke, DeckText } from './deck';
+import { isSpace, linePieces, startsWord, wordEnd } from './lineBreaks';
 
 type Ctx = CanvasRenderingContext2D;
 export type Images = Map<string, CanvasImageSource | null>;
@@ -17,6 +18,9 @@ const MIME: Record<string, string> = {
   bmp: 'image/bmp',
   svg: 'image/svg+xml',
   webp: 'image/webp',
+  // A Mac's web view shows these.
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
 };
 
 /** The paths of the pictures slides use (pictures, picture fills, picture backgrounds). */
@@ -35,44 +39,11 @@ export function deckImagePaths(slides: DeckSlide[]): Set<string> {
   return paths;
 }
 
-/** A picture decoded for drawing, or null if it can't be (EMF, say). */
-export async function decodeImage(blob: Blob): Promise<CanvasImageSource | null> {
-  try {
-    if (blob.type === 'image/svg+xml') {
-      const url = URL.createObjectURL(blob);
-      const img = new Image();
-      img.src = url;
-      try {
-        await img.decode();
-      } finally {
-        // The decoded picture stays drawable; only the blob's address goes.
-        URL.revokeObjectURL(url);
-      }
-      return img;
-    }
-    return await createImageBitmap(blob);
-  } catch {
-    return null;
-  }
-}
-
 /** A picture in the file, by its path, as a typed Blob; null for a kind that can't be drawn. */
 export function fileImage(path: string, files: Map<string, Uint8Array>): Blob | null {
   const bytes = files.get(path);
   const type = MIME[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
   return bytes && type ? new Blob([bytes as BlobPart], { type }) : null;
-}
-
-/** The pictures a deck uses, decoded (those that can't be, such as EMF, are null). */
-export async function loadDeckImages(deck: Deck, files: Map<string, Uint8Array>): Promise<Images> {
-  const images: Images = new Map();
-  await Promise.all(
-    [...deckImagePaths(deck.slides)].map(async (p) => {
-      const blob = fileImage(p, files);
-      images.set(p, blob ? await decodeImage(blob) : null);
-    }),
-  );
-  return images;
 }
 
 // ---- Geometry ---------------------------------------------------------------------------------
@@ -346,10 +317,7 @@ function layoutParagraph(
     const size = run.size * scale;
     ctx.font = fontOf(run, size);
     const text = run.caps ? run.text.toUpperCase() : run.text;
-    for (const part of text.split(/(\s+)/)) {
-      if (!part) continue;
-      tokens.push({ run, text: part, width: ctx.measureText(part).width, size, space: /^\s+$/.test(part) });
-    }
+    for (const part of linePieces(text)) tokens.push({ run, text: part, width: ctx.measureText(part).width, size, space: isSpace(part) });
   }
   const lines: Line[] = [];
   const newLine = (): Line => {
@@ -366,10 +334,17 @@ function layoutParagraph(
   const breakLines = (at: number) => {
     for (let k = breaks.get(at) ?? 0; k > 0; k--) push();
   };
+  // A word can run on in another style (PowerPoint puts the comma after a word it doesn't know in one
+  // of its own): the line breaks before it, not in it.
+  const widthNeeded = (i: number) => {
+    let end = startsWord(tokens, i) ? wordEnd(tokens, i) : i + 1;
+    for (let j = i + 1; j < end; j++) if (breaks.has(j)) end = j;
+    return tokens.slice(i, end).reduce((sum, t) => sum + t.width, 0);
+  };
   tokens.forEach((t, i) => {
     breakLines(i);
     if (t.space && !line.pieces.length && lines.length) return;
-    if (wrap && !t.space && line.pieces.length && line.width + t.width > line.avail + 0.5) push();
+    if (wrap && !t.space && line.pieces.length && line.width + widthNeeded(i) > line.avail + 0.5) push();
     // A word longer than the line breaks between letters.
     if (wrap && !t.space && t.width > line.avail && !line.pieces.length) {
       ctx.font = fontOf(t.run, t.size);

@@ -9,7 +9,7 @@ import { isSlideshow, REFLOW_NOTICE } from '../slideshows';
 import { useStore, type AppState, type Mode } from '../store';
 import type { Settings } from '../types';
 import { boldFromMenu } from '../richText';
-import { isTypingTarget } from '../util';
+import { isTypingTarget, shortcutKey } from '../util';
 import type { ContextEntries } from './ContextMenu';
 import { enterEditMode } from './editCommands';
 
@@ -46,11 +46,12 @@ export function runViewCommand(id: string): boolean {
 
 /** ⌃S, ⌃E, ⌃R, ⌃B: the Control key on a Mac, as in ProPresenter; Ctrl elsewhere. */
 export function viewCommandFor(
-  e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+  e: Pick<KeyboardEvent, 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'> & { key?: string },
   mac = IS_MAC,
 ): string | null {
   if (!e.ctrlKey || e.altKey || e.shiftKey || (mac && e.metaKey)) return null;
-  return ({ KeyS: 'view-show', KeyE: 'view-edit', KeyR: 'view-reflow', KeyB: 'view-bibles' } as Record<string, string>)[e.code] ?? null;
+  const keys: Record<string, string> = { KeyS: 'view-show', KeyE: 'view-edit', KeyR: 'view-reflow', KeyB: 'view-bibles' };
+  return keys[shortcutKey(e)] ?? null;
 }
 
 /**

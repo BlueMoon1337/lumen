@@ -20,7 +20,12 @@ interface Saved {
   stamp?: string;
 }
 
-const WIDTH = 384;
+/** How wide each is: for a tile in the media bin, and for a video behind a slide's thumbnail (those go up to 420, twice that on a sharp screen). */
+const WIDTHS = { tile: 384, slide: 960 };
+export type ThumbnailSize = keyof typeof WIDTHS;
+const SIZES = Object.keys(WIDTHS) as ThumbnailSize[];
+const keyOf = (id: string, size: ThumbnailSize) => (size === 'tile' ? id : `${id}@${size}`);
+
 const DB = 'lumen-thumbnails';
 const STORE = 'thumbs';
 
@@ -43,6 +48,7 @@ async function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBR
   });
 }
 
+/** By keyOf. */
 const ready = new Map<string, Thumbnail>();
 const making = new Map<string, Promise<Thumbnail | null>>();
 /** How many times each item's file has changed: a thumbnail begun before a change is thrown away. */
@@ -51,16 +57,18 @@ const generation = new Map<string, number>();
 // A reconnected file gets a new thumbnail.
 mediaChangeListeners.add((id) => {
   generation.set(id, (generation.get(id) ?? 0) + 1);
-  const t = ready.get(id);
-  if (t) URL.revokeObjectURL(t.url);
-  ready.delete(id);
-  making.delete(id);
-  void idb('readwrite', (s) => s.delete(id)).catch(() => {});
+  for (const key of SIZES.map((size) => keyOf(id, size))) {
+    const t = ready.get(key);
+    if (t) URL.revokeObjectURL(t.url);
+    ready.delete(key);
+    making.delete(key);
+    void idb('readwrite', (s) => s.delete(key)).catch(() => {});
+  }
 });
 
 /** Draws a picture into a small JPEG, keeping its shape. */
-function shrink(source: CanvasImageSource, w: number, h: number): Promise<Blob> {
-  const scale = Math.min(1, WIDTH / w);
+function shrink(source: CanvasImageSource, w: number, h: number, width: number): Promise<Blob> {
+  const scale = Math.min(1, width / w);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
@@ -68,19 +76,19 @@ function shrink(source: CanvasImageSource, w: number, h: number): Promise<Blob> 
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('No thumbnail'))), 'image/jpeg', 0.8));
 }
 
-function fromImage(url: string): Promise<Saved> {
+function fromImage(url: string, width: number): Promise<Saved> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.decoding = 'async';
-    img.onload = () => shrink(img, img.naturalWidth, img.naturalHeight).then((blob) => resolve({ blob }), reject);
+    img.onload = () => shrink(img, img.naturalWidth, img.naturalHeight, width).then((blob) => resolve({ blob }), reject);
     img.onerror = () => reject(new Error('Image didn’t load'));
     img.src = url;
   });
 }
 
 /** A frame half a second in (past a fade from black), and the video's length. */
-function fromVideo(url: string): Promise<Saved> {
+function fromVideo(url: string, width: number): Promise<Saved> {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video');
     v.crossOrigin = 'anonymous';
@@ -97,7 +105,7 @@ function fromVideo(url: string): Promise<Saved> {
     v.onseeked = () => {
       window.clearTimeout(timer);
       const duration = Number.isFinite(v.duration) ? v.duration : undefined;
-      shrink(v, v.videoWidth, v.videoHeight)
+      shrink(v, v.videoWidth, v.videoHeight, width)
         .then((blob) => resolve({ blob, duration }), reject)
         .finally(done);
     };
@@ -122,15 +130,16 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-function thumbnail(id: string): Promise<Thumbnail | null> {
-  const have = ready.get(id);
+function thumbnail(id: string, size: ThumbnailSize): Promise<Thumbnail | null> {
+  const key = keyOf(id, size);
+  const have = ready.get(key);
   if (have) return Promise.resolve(have);
-  let p = making.get(id);
+  let p = making.get(key);
   if (p) return p;
   const gen = generation.get(id) ?? 0;
   const current = () => (generation.get(id) ?? 0) === gen;
   p = (async () => {
-    let saved = await idb<Saved | undefined>('readonly', (s) => s.get(id)).catch(() => undefined);
+    let saved = await idb<Saved | undefined>('readonly', (s) => s.get(key)).catch(() => undefined);
     if (saved) {
       // Made from the file as it was: another file put in its place since (in Finder, while
       // Lumen was closed) gets a new one. One made before files were told apart takes this file's.
@@ -140,30 +149,28 @@ function thumbnail(id: string): Promise<Thumbnail | null> {
       else if (stamp && !saved.stamp) {
         const adopted: Saved = { ...saved, stamp };
         saved = adopted;
-        void idb('readwrite', (s) => s.put(adopted, id)).catch(() => {});
+        void idb('readwrite', (s) => s.put(adopted, key)).catch(() => {});
       }
     }
     if (!saved) {
       const media = await loadMedia(id);
       if (!media) return null;
-      const made: Saved = {
-        ...(await inTurn(() => (media.isVideo ? fromVideo(media.url) : fromImage(media.url)))),
-        stamp: fileStampOf(id),
-      };
+      const make = media.isVideo ? fromVideo : fromImage;
+      const made: Saved = { ...(await inTurn(() => make(media.url, WIDTHS[size]))), stamp: fileStampOf(id) };
       if (!current()) return null;
       saved = made;
-      void idb('readwrite', (s) => s.put(made, id)).catch(() => {});
+      void idb('readwrite', (s) => s.put(made, key)).catch(() => {});
     }
     if (!current()) return null;
     const t = { url: URL.createObjectURL(saved.blob), duration: saved.duration };
-    ready.set(id, t);
+    ready.set(key, t);
     return t;
   })().catch(() => null);
-  making.set(id, p);
+  making.set(key, p);
   // Only a made thumbnail is kept: one that couldn't be made (a video too slow to open, say) is
   // tried again the next time it's asked for.
   void p.then((t) => {
-    if (!t && making.get(id) === p) making.delete(id);
+    if (!t && making.get(key) === p) making.delete(key);
   });
   return p;
 }
@@ -172,15 +179,15 @@ function thumbnail(id: string): Promise<Thumbnail | null> {
  * An item's thumbnail: undefined while it's being found or made, null if it can't be made
  * (then show the file itself).
  */
-export function useThumbnail(id: string, version: unknown): Thumbnail | null | undefined {
-  const [t, setT] = useState<Thumbnail | null | undefined>(() => ready.get(id));
+export function useThumbnail(id: string, version: unknown, size: ThumbnailSize = 'tile'): Thumbnail | null | undefined {
+  const [t, setT] = useState<Thumbnail | null | undefined>(() => ready.get(keyOf(id, size)));
   useEffect(() => {
     let alive = true;
-    setT(ready.get(id));
-    void thumbnail(id).then((x) => alive && setT(x));
+    setT(ready.get(keyOf(id, size)));
+    void thumbnail(id, size).then((x) => alive && setT(x));
     return () => {
       alive = false;
     };
-  }, [id, version]);
+  }, [id, version, size]);
   return t;
 }

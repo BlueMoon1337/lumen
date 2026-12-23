@@ -327,6 +327,29 @@ describe('Lumen files dropped on Lumen', () => {
     expect(first.type === 'presentation' && s().presentations[first.presentationId].title).toBe('Lanterns D');
   });
 
+  it('go in the playlist they’re dropped on, which stays open, also with a playlist file among them', async () => {
+    const playlist = s().playlists[0];
+    const names = () =>
+      s()
+        .playlists.find((p) => p.id === playlist.id)!
+        .items.map((it) => (it.type === 'presentation' ? s().presentations[it.presentationId].title : it.label));
+    const inOther = s().createPresentation({ title: 'Lanterns F' }, 'Lanterns');
+    const other = zipFile(
+      playlistFile(s(), { id: 'other', name: 'Evening', items: [{ id: 'x', type: 'presentation', presentationId: inOther }] }),
+      new Map(),
+    );
+    const text = (title: string) => new File([`${title} words`], `${title}.txt`);
+    await importFiles([text('Lanterns G'), new File([other as BlobPart], 'Evening.lumenplaylist'), text('Lanterns H')], 'song', {
+      playlistId: playlist.id,
+      index: 0,
+    });
+    expect(names().slice(0, 2)).toEqual(['Lanterns G', 'Lanterns H']);
+    expect(s().playlists.map((p) => p.name)).toContain('Evening');
+    // The playlist they were dropped on stays open, with the first of them selected.
+    expect(s().activePlaylistId).toBe(playlist.id);
+    expect(s().selectedPlaylistItemId).toBe(s().playlists.find((p) => p.id === playlist.id)!.items[0].id);
+  });
+
   it('don’t ask for songs from elsewhere, or for themes', async () => {
     const themes = new File([encodeJson(themesFile(s(), [theme('extra')]))], 'Extra.lumenthemes');
     await dropFiles([new File(['Lanterns low\n\nLanterns high'], 'Lanterns E.txt'), themes]);
@@ -573,9 +596,55 @@ describe('importing themes already in Lumen', () => {
 });
 
 describe('importing a theme by a name already used', () => {
+  const { name } = startThemes[0];
+
   it('gives it a name of its own', () => {
-    const name = s().themes[0].name;
-    const file = themesFile(s(), [theme('from-another-mac', { name })]);
+    const file = themesFile(s(), [theme('from-another-mac', { name, fontSize: 91 })]);
     expect(planImport(s(), file, new Map(), 'song').themes.map((t) => t.name)).toEqual([`${name} 2`]);
+  });
+
+  it('shares the copy an earlier import made, rather than adding “2”, “3” and so on', () => {
+    // Another church's version of a theme every Lumen starts with, with a background that didn't come along.
+    const background = { type: 'media' as const, color: '#000', color2: '#000', mediaId: 'not-here' };
+    const file = structuredClone(themesFile(s(), [{ ...startThemes[0], fontSize: 91, background }]));
+    const first = planImport(s(), file, new Map(), 'song');
+    expect(first.themes.map((t) => t.name)).toEqual([`${name} 2`]);
+    useStore.setState({ themes: [...s().themes, ...first.themes] });
+    const second = planImport(s(), file, new Map(), 'song');
+    expect(second.themes).toEqual([]);
+    expect(second.themeIds.get(startThemes[0].id)).toBe(first.themes[0].id);
+    // One changed here since is left alone, and the file's comes in beside it.
+    s().updateTheme(first.themes[0].id, { fontSize: 92 });
+    expect(planImport(s(), file, new Map(), 'song').themes.map((t) => t.name)).toEqual([`${name} 3`]);
+  });
+});
+
+describe('copies of a presentation', () => {
+  it('have slides and groups of their own, in the same order', () => {
+    const id = s().createPresentation({ title: 'Song' }, '[V]\na\n\nb\n\n[C]\nc\n\n[V]');
+    const p = s().presentations[id];
+    const file = presentationFile(s(), id);
+    const [imported] = planImport(s(), file, new Map(), 'song').presentations;
+    const copyId = s().duplicatePresentation(id)!;
+    const copy = s().presentations[copyId];
+    const idsOf = (x: typeof p) => x.groups.flatMap((g) => [g.id, ...g.slides.map((sl) => sl.id)]);
+    for (const other of [imported, copy]) {
+      expect(idsOf(other).filter((x) => idsOf(p).includes(x))).toEqual([]);
+      expect(getSequence(other).map((e) => e.slide.text)).toEqual(['a', 'b', 'c', 'a', 'b']);
+    }
+  });
+});
+
+describe('names for files', () => {
+  it('fit on a disk in any alphabet, without cutting a character in half', () => {
+    const bytes = (x: string) => new TextEncoder().encode(x).length;
+    expect(safeFileName('Amazing Grace: the long version')).toBe('Amazing Grace the long version');
+    expect(safeFileName('… . And Can It Be')).toBe('… . And Can It Be');
+    expect(safeFileName('. . . And Can It Be')).toBe('And Can It Be');
+    const chinese = safeFileName('奇异恩典'.repeat(60));
+    expect(bytes(chinese)).toBeLessThanOrEqual(200);
+    expect(chinese.length).toBeGreaterThan(60);
+    // 119 letters, then an emoji that's two units long.
+    expect(safeFileName(`${'a'.repeat(119)}🙏 more`)).toBe(`${'a'.repeat(119)}🙏`);
   });
 });

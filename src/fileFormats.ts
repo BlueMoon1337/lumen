@@ -15,7 +15,8 @@ import { plainText } from './richText';
 import type { AppState } from './store';
 import { ownFiles, withoutMissingFiles } from './slideshows';
 import type { Category, MediaItem, Playlist, PlaylistItem, Presentation, Slide, Theme } from './types';
-import { uid, windowsSafeName } from './util';
+import { cloneGroups } from './slideOps';
+import { fitBytes, NAME_BYTES, uid, windowsSafeName } from './util';
 
 export interface LumenFile {
   format: 'lumen';
@@ -159,18 +160,36 @@ function freeName(name: string, taken: string[]): string {
   return `${name} ${n}`;
 }
 
+/** Whether `name` is `base`, or `base` numbered by freeName ("Worship 2"). */
+const isNamed = (name: string, base: string) =>
+  name.toLowerCase() === base.toLowerCase() ||
+  (name.toLowerCase().startsWith(`${base.toLowerCase()} `) && /^\d+$/.test(name.slice(base.length + 1)));
+
+/** What a theme looks like, whatever its name and id. */
+const lookOf = (t: Theme) => JSON.stringify({ ...t, id: '', name: '' });
+
 /**
  * Works out what importing a Lumen file adds to a library. Presentations always come in as
- * new ones in `category`. A theme the library already has (same id and contents) is shared;
- * one that differs comes in as a copy (named "Name 2"). Media the library already has is shared too; media the
- * file has no file for, and the library doesn't have, is left off the slides.
+ * new ones in `category`. A theme the library already has (the same, or the copy an earlier
+ * import made of it) is shared; one that differs comes in as a copy (named "Name 2"). Media the
+ * library already has is shared too; media the file has no file for, and the library doesn't have,
+ * is left off the slides.
  */
 export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8Array>, category: Category): ImportPlan {
+  const media = file.media.filter((m) => !s.media.some((x) => x.id === m.id) && blobs.has(m.id));
+  const known = new Set([...s.media.map((m) => m.id), ...media.map((m) => m.id)]);
+  const keep = (id: string | undefined) => (id && known.has(id) ? id : undefined);
+
   const themes: Theme[] = [];
   const themeIds = new Map<string, string>();
-  for (const t of file.themes) {
+  for (const inFile of file.themes) {
+    const t = keep(inFile.background.mediaId) ? inFile : { ...inFile, background: { ...inFile.background, mediaId: undefined } };
     const mine = s.themes.find((x) => x.id === t.id);
-    if (mine && JSON.stringify(mine) === JSON.stringify(t)) themeIds.set(t.id, t.id);
+    const same =
+      mine && (JSON.stringify(mine) === JSON.stringify(inFile) || lookOf(mine) === lookOf(t))
+        ? mine
+        : s.themes.find((x) => isNamed(x.name, t.name) && lookOf(x) === lookOf(t));
+    if (same) themeIds.set(t.id, same.id);
     else {
       // A changed copy of one the library has, or another theme by a name it uses, gets a name of its own ("Worship 2").
       const name = freeName(
@@ -182,10 +201,6 @@ export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8
       themeIds.set(t.id, theme.id);
     }
   }
-  const media = file.media.filter((m) => !s.media.some((x) => x.id === m.id) && blobs.has(m.id));
-  const known = new Set([...s.media.map((m) => m.id), ...media.map((m) => m.id)]);
-  const keep = (id: string | undefined) => (id && known.has(id) ? id : undefined);
-  for (const t of themes) if (t.background.mediaId && !keep(t.background.mediaId)) t.background = { ...t.background, mediaId: undefined };
 
   // Presentations' own files: those in the bundle, or already kept by the library's.
   const files = (file.files ?? []).filter((f) => blobs.has(f.id));
@@ -202,14 +217,18 @@ export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8
       id,
       category,
       themeId: p.themeId && themeIds.get(p.themeId),
-      groups: p.groups.map((g) => ({
-        ...g,
-        slides: g.slides.map((sl) => ({
-          ...sl,
-          media: keep(sl.media),
-          background: sl.background?.mediaId && !keep(sl.background.mediaId) ? undefined : sl.background,
+      // Slides and groups of its own, as one file imported twice makes two presentations.
+      ...cloneGroups({
+        groups: p.groups.map((g) => ({
+          ...g,
+          slides: g.slides.map((sl) => ({
+            ...sl,
+            media: keep(sl.media),
+            background: sl.background?.mediaId && !keep(sl.background.mediaId) ? undefined : sl.background,
+          })),
         })),
-      })),
+        arrangement: p.arrangement ?? [],
+      }),
       updatedAt: Date.now(),
     };
   });
@@ -229,9 +248,6 @@ export function safeFileName(title: string, fallback = 'Untitled'): string {
   const name = title
     .replace(/[/\\:*?"<>|\u0000-\u001f]+/g, ' ')
     .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^\.+/, '')
-    .slice(0, 120)
-    .trim();
-  return windowsSafeName(name) || fallback;
+    .replace(/^[. ]+/, '');
+  return windowsSafeName(fitBytes([...name].slice(0, 120).join(''), NAME_BYTES).trim()) || fallback;
 }

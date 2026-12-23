@@ -87,18 +87,21 @@ export function startUpdateChecks(): () => void {
   const bridge = window.lumenDesktop;
   if (!bridge) return () => {};
   let alive = true;
-  void Promise.all([bridge.appVersion(), bridge.hasUpdateToken(), bridge.updateBlocker()]).then(([version, hasToken, blocker]) => {
-    if (!alive) return;
-    useUpdates.setState({ version, hasToken, blocker });
-    // A copy macOS runs from a temporary place gets a Dock icon of its own (beside the one kept in
-    // the Dock) and can't update itself: say how to fix it.
-    if (blocker === 'translocated')
-      notify(
-        'macOS is running Lumen from a temporary copy, so it has a second Dock icon and can’t update. Quit Lumen, make sure it’s in Applications, run “xattr -dr com.apple.quarantine /Applications/Lumen.app” in Terminal, and open it from Applications.',
-        'info',
-        20_000,
-      );
-  });
+  const started = Promise.all([bridge.appVersion(), bridge.hasUpdateToken(), bridge.updateBlocker()]).then(
+    ([version, hasToken, blocker]) => {
+      if (!alive) return;
+      useUpdates.setState({ version, hasToken, blocker });
+      // A copy macOS runs from a temporary place gets a Dock icon of its own (beside the one kept in
+      // the Dock) and can't update itself: say how to fix it.
+      if (blocker === 'translocated')
+        notify(
+          'macOS is running Lumen from a temporary copy, so it has a second Dock icon and can’t update. Quit Lumen, make sure it’s in Applications, run “xattr -dr com.apple.quarantine /Applications/Lumen.app” in Terminal, and open it from Applications.',
+          'info',
+          20_000,
+        );
+    },
+  );
+  started.catch(() => {});
   const first = window.setTimeout(() => void checkForUpdates({ quiet: true }), 15_000);
   const every = window.setInterval(() => void checkForUpdates({ quiet: true }), CHECK_EVERY_MS);
   return () => {

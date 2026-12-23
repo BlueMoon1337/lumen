@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { buildFrame } from './frame';
 import { removeFromTab } from './components/deleting';
+import { extensionsOf } from './components/ui';
 import { isBackgroundName, isLogoName, isOutroName } from './countdowns';
-import { mimeFromName, moveBefore, nextMedia, useStore } from './store';
+import { extensionForMime, mimeFromName, moveBefore, nextMedia, useStore } from './store';
 import type { MediaItem } from './types';
 
 const s = () => useStore.getState();
@@ -21,6 +22,17 @@ describe('importing', () => {
     expect(mimeFromName('Countdown.MP4')).toBe('video/mp4');
     expect(mimeFromName('intro.mov')).toBe('video/quicktime');
     expect(mimeFromName('notes.txt')).toBe('');
+  });
+
+  it('knows every kind of file its Open panels offer', () => {
+    for (const [accept, kind] of [
+      ['image/*', 'image/'],
+      ['video/*', 'video/'],
+      ['audio/*', 'audio/'],
+    ])
+      for (const ext of extensionsOf(accept)) expect(mimeFromName(`file.${ext}`), ext).toMatch(new RegExp(`^${kind}`));
+    expect(mimeFromName('Church Logo.svg')).toBe('image/svg+xml');
+    expect(extensionForMime('image/svg+xml')).toBe('svg');
   });
 });
 

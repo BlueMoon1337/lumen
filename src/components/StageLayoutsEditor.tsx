@@ -10,7 +10,7 @@ import { notify } from '../notices';
 import { defaultThemes } from '../seed';
 import { adjustBox, copyLayout, LAYOUT_SIZES, layoutTemplates, newStageObject, STAGE_KINDS, STAGE_MENUS, type Box } from '../stageLayouts';
 import { useStore } from '../store';
-import { isTypingTarget } from '../util';
+import { followPointer, isTypingTarget, shortcutKey } from '../util';
 import type { StageLayout, StageObject, StageObjectKind } from '../types';
 import { NamePopup, openContextMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { undoHint } from './deleting';
@@ -220,15 +220,11 @@ function LayoutCanvas({ layout }: { layout: StageLayout }) {
       moved = true;
       setDraft({ id: o.id, box: adjustBox(start.box, handle, (ev.clientX - start.x) / scale, (ev.clientY - start.y) / scale, layout) });
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    followPointer(onMove, () => {
       const d = draftRef.current;
       if (moved && d) s.updateStageObject(layout.id, d.id, d.box);
       setDraft(null);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    });
   };
 
   const onKeyDown = (e: ReactKeyboardEvent) => {
@@ -249,7 +245,7 @@ function LayoutCanvas({ layout }: { layout: StageLayout }) {
       s.deleteStageObject(layout.id, selected.id);
     } else if (e.key === 'Escape') {
       s.setUI({ stageObjectId: null });
-    } else if ((e.metaKey || e.ctrlKey) && e.code === 'KeyD') {
+    } else if ((e.metaKey || e.ctrlKey) && shortcutKey(e) === 'KeyD') {
       e.preventDefault();
       duplicateObject(layout, selected);
     }

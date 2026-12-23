@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { idbRequest } from './idb';
 import type { LumenFolder } from './outputs';
-import { windowsSafeName } from './util';
+import { diskFileName } from './util';
 
 const request = <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) => idbRequest('blobs', mode, run);
 
@@ -29,22 +29,32 @@ let base: Promise<string> | null = null;
 /** Documents ▸ Lumen, made if it isn't there. */
 const lumenBase = () => (base ??= window.lumenDesktop!.lumenFolder());
 
-let server: Promise<string | null> | null = null;
+let servers: Promise<string[]> | null = null;
+/**
+ * The address the next item plays from. Each window starts from one of its own, so the video on
+ * every screen doesn't come through the same one.
+ */
+let nextServer = Math.floor(Math.random() * 1000);
 
 /**
  * What a file is played from: Lumen's media server on this computer, which streams it as macOS's
  * player expects (src-tauri/src/media_server.rs); or, failing that, the asset protocol, which
  * hands over 1 MB a request and so can stutter on a 4K video's busiest seconds.
+ *
+ * The server has several addresses, and items take them in turn: a web view opens six connections
+ * at most to one address, for all of Lumen's windows, and with one address the seventh video or
+ * track to play waited for another to stop.
  */
 const fileUrl = async (f: MediaFile) => {
   // A server that couldn't start is asked again next time, rather than stuttering until a restart.
-  server ??= (window.lumenDesktop?.mediaServer?.() ?? Promise.resolve(null)).catch(() => {
-    server = null;
-    return null;
+  servers ??= (window.lumenDesktop?.mediaServers?.() ?? Promise.resolve([])).catch(() => {
+    servers = null;
+    return [];
   });
-  const address = await server;
+  const addresses = await servers;
   const path = `${f.folder}/${f.name}`;
-  return address ? `${address}/${path.split('/').map(encodeURIComponent).join('/')}` : convertFileSrc(`${await lumenBase()}/${path}`);
+  if (!addresses.length) return convertFileSrc(`${await lumenBase()}/${path}`);
+  return `${addresses[nextServer++ % addresses.length]}/${path.split('/').map(encodeURIComponent).join('/')}`;
 };
 
 /** Items whose file isn't there: moved or deleted in Finder, or missing from what was imported. */
@@ -120,13 +130,7 @@ export async function storeMediaFile(
   }
   await lumenBase();
   const folder: LumenFolder = kind === 'audio' ? 'Media/Audio' : 'Media/Assets';
-  const name =
-    windowsSafeName(
-      fileName
-        .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
-        .replace(/^\.+/, '')
-        .trim(),
-    ) || 'Untitled';
+  const name = diskFileName(fileName);
   // Its first and last 64 KB, so a different file of the same name and size isn't taken for it.
   const SAMPLE = 64 * 1024;
   const head = new Uint8Array(await blob.slice(0, Math.min(SAMPLE, blob.size)).arrayBuffer());

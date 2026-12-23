@@ -17,7 +17,7 @@ import { useLibrarySelection, useMediaSelection, usePlaylistSelection } from '..
 import { useStore, type AppState } from '../store';
 import { isSlideshow, slideWords } from '../slideshows';
 import { TAB_NAMES, type Presentation, type SpecialTab } from '../types';
-import { typesCharacter } from '../util';
+import { shortcutKey, typesCharacter } from '../util';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
 import {
@@ -575,8 +575,7 @@ function commandFor(e: KeyboardEvent): EditCommand | null {
     : e.shiftKey
       ? { KeyA: 'deselect-all' }
       : { KeyX: 'cut', KeyC: 'copy', KeyV: 'paste', KeyD: 'duplicate', KeyA: 'select-all', KeyF: 'search' };
-  // e.code, because ⌥C types "ç" on a Mac.
-  return keys[e.code] ?? null;
+  return keys[shortcutKey(e)] ?? null;
 }
 
 /** The text style commands, whose Ctrl+Alt keys Windows' Edit menu leaves to the page (for AltGr). */

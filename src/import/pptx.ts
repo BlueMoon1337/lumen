@@ -626,9 +626,18 @@ interface Placeholder {
   idx?: string;
 }
 
+/** A shape's own names and settings (p:nvSpPr, p:nvPicPr…). */
+const ownPr = (el: XmlElement) => el.children.find((c) => /^nv.*Pr$/.test(local(c.name)));
+
+/** Hidden in PowerPoint's Selection pane: it isn't on the slide. */
+const isHidden = (el: XmlElement) => isOn(child(ownPr(el), 'cNvPr')?.attrs.hidden);
+
+/** Shapes without the hidden ones, also inside groups. */
+const shownShapes = (els: XmlElement[]): XmlElement[] =>
+  els.filter((el) => !isHidden(el)).map((el) => (local(el.name) === 'grpSp' ? { ...el, children: shownShapes(el.children) } : el));
+
 function placeholderOf(el: XmlElement): Placeholder | undefined {
-  const nv = el.children.find((c) => /^nv.*Pr$/.test(local(c.name)));
-  const ph = path(nv, 'nvPr', 'ph');
+  const ph = path(ownPr(el), 'nvPr', 'ph');
   if (!ph) return undefined;
   return { type: ph.attrs.type ?? 'body', idx: ph.attrs.idx };
 }
@@ -811,6 +820,7 @@ function elementsOf(ctx: Ctx, part: Part, tree: XmlElement | undefined, inherit:
   const out: DeckElement[] = [];
   for (const el of tree?.children ?? []) {
     const n = local(el.name);
+    if (isHidden(el)) continue;
     if (skipPlaceholders && (n === 'sp' || n === 'pic') && placeholderOf(el)) continue;
     let made: DeckElement | undefined;
     if (n === 'sp' || n === 'cxnSp') made = shapeOf(ctx, part, el, inherit);
@@ -972,7 +982,7 @@ export function parsePptx(bytes: Uint8Array): Deck {
       const off = child(xfrm, 'off');
       return { y: numAttr(off, 'y') ?? 0, x: numAttr(off, 'x') ?? 0 };
     };
-    const text = (tree?.children ?? [])
+    const text = shownShapes(tree?.children ?? [])
       .filter((el) => ['sp', 'grpSp', 'graphicFrame'].includes(local(el.name)))
       .filter((el) => !['sldNum', 'dt', 'ftr'].includes(placeholderOf(el)?.type ?? ''))
       .map((el) => ({ el, ...at(el) }))

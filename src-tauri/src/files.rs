@@ -4,6 +4,7 @@
 //! panels run here; files opened come back as bytes, and exports come here as bytes.
 
 use std::collections::HashSet;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -193,6 +194,29 @@ pub async fn read_opened_file(opened: tauri::State<'_, OpenedFiles>, path: Strin
     Ok(Response::new(read_opened(&opened, &path)?))
 }
 
+/// Writes a file. When it replaces one and the disk is too full for it, the old one is left as it
+/// was: the room it needs is taken first, and only then is the old one written over. (Writing it
+/// beside the old one and swapping them would do too, but macOS asks the operator before Lumen may
+/// touch any file in the folder besides the one chosen in the Save panel.)
+pub(crate) fn write_over(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let new = !path.exists();
+    let mut file = std::fs::File::options().write(true).create(true).truncate(false).open(path)?;
+    let old = file.metadata()?.len();
+    let shared = bytes.len().min(usize::try_from(old).unwrap_or(usize::MAX));
+    let (start, rest) = bytes.split_at(shared);
+    if let Err(e) = file.seek(SeekFrom::Start(shared as u64)).and_then(|_| file.write_all(rest)) {
+        let _ = file.set_len(old);
+        drop(file);
+        if new {
+            let _ = std::fs::remove_file(path);
+        }
+        return Err(e);
+    }
+    file.rewind()?;
+    file.write_all(start)?;
+    file.set_len(bytes.len() as u64)
+}
+
 /// Shows the Save panel for a file (named, and filtered to its type, as the front end says) and
 /// writes it. Returns where it went, or nothing when the operator cancelled.
 #[tauri::command]
@@ -210,7 +234,7 @@ pub async fn save_file(app: AppHandle, request: Request<'_>) -> Result<Option<St
         return Ok(None);
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
-    std::fs::write(&path, data).map_err(|e| format!("Couldn’t save {}: {e}", path.display()))?;
+    write_over(&path, &data).map_err(|e| format!("Couldn’t save {}: {e}", path.display()))?;
     Ok(Some(path.display().to_string()))
 }
 
@@ -238,7 +262,7 @@ pub async fn write_export_file(folder: tauri::State<'_, ExportFolder>, request: 
     }
     let dir = folder.0.lock().map_err(|e| e.to_string())?.clone().ok_or("No folder was chosen.")?;
     let path = dir.join(&name);
-    std::fs::write(&path, body(&request)?).map_err(|e| format!("Couldn’t save {}: {e}", path.display()))
+    write_over(&path, &body(&request)?).map_err(|e| format!("Couldn’t save {}: {e}", path.display()))
 }
 
 /// The text on the clipboard, if there is any.
@@ -302,7 +326,38 @@ pub fn write_clipboard_text(app: AppHandle, text: String) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, png_of};
+    use super::{decode, png_of, write_over};
+
+    #[test]
+    fn writes_over_a_file() {
+        let dir = std::env::temp_dir().join(format!("lumen-write-over-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Service.lumenbundle");
+        // A new one, a longer one, a shorter one, an empty one.
+        for text in ["Amazing", "Amazing Grace, how sweet", "Holy", "", "Again"] {
+            write_over(&path, text.as_bytes()).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        }
+        // A folder by that name is an error, and stays.
+        std::fs::create_dir_all(dir.join("Folder")).unwrap();
+        assert!(write_over(&dir.join("Folder"), b"x").is_err());
+        assert!(dir.join("Folder").is_dir());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Set LUMEN_FULL_DISK to a folder on a small, nearly full disk.
+    #[test]
+    #[ignore]
+    fn keeps_the_old_file_when_the_disk_is_full() {
+        let dir = std::path::PathBuf::from(std::env::var("LUMEN_FULL_DISK").unwrap());
+        let old = dir.join("Old.lumen");
+        std::fs::write(&old, "the old one").unwrap();
+        let big = vec![b'x'; 64 << 20];
+        assert!(write_over(&old, &big).is_err());
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "the old one");
+        assert!(write_over(&dir.join("New.lumen"), &big).is_err());
+        assert!(!dir.join("New.lumen").exists());
+    }
 
     #[test]
     fn makes_a_png_of_a_pasted_picture() {

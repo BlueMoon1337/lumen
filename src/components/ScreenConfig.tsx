@@ -31,6 +31,7 @@ import type {
   ScreenOutput,
   TestPattern,
 } from '../types';
+import { followPointer } from '../util';
 import { confirmThen } from './Ask';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { Dialog, IconButton, NumberField, Popover, NameInput } from './ui';
@@ -967,12 +968,7 @@ function CornerPinTab({ pin, width, height, update }: { pin: CornerPin; width: n
       const y = clamp((p.y - pad) / H);
       update({ ...pin, [corner]: { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 } });
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    followPointer(move, () => {});
   };
   const pt = (k: keyof CornerPin) => `${pad + pin[k].x * W},${pad + pin[k].y * H}`;
 

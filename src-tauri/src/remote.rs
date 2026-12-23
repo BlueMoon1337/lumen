@@ -586,7 +586,11 @@ pub fn start(app: AppHandle) {
         let name = computer_name();
         let mut buf = [0u8; 2048];
         loop {
-            let Ok((n, from)) = socket.recv_from(&mut buf) else { continue };
+            let Ok((n, from)) = socket.recv_from(&mut buf) else {
+                // An error that doesn't go away mustn't keep a processor busy.
+                std::thread::sleep(Duration::from_millis(250));
+                continue;
+            };
             if let Some(reply) = answer(&app, &buf[..n], &name, from.ip()) {
                 let _ = socket.send_to(reply.to_string().as_bytes(), from);
             }

@@ -8,6 +8,7 @@ import { useMedia } from '../media';
 import { toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
 import { maskClip } from '../looks';
+import { useThumbnail, type ThumbnailSize } from '../thumbnails';
 import type { FrameBackground, OutputFrame, ScreenLook, SlideTransition, Theme, ThemeBackground, ThemeTextBox } from '../types';
 import { formatClock, formatDuration } from '../util';
 import { capitalizationOf, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shapeText, textShadowCss, ticks } from '../textEffects';
@@ -737,7 +738,8 @@ export function OutputView({
 /**
  * A static slide preview, used for thumbnails and theme swatches. A slide
  * with no background shows a checkerboard, as in ProPresenter, so it reads as
- * transparent over whatever media is playing.
+ * transparent over whatever media is playing. `sharp`: big, as on a stage screen,
+ * so a video behind it is a frame of the video itself, not its thumbnail.
  */
 export function SlidePreview({
   text,
@@ -746,6 +748,7 @@ export function SlidePreview({
   background,
   media,
   picture,
+  sharp,
 }: {
   text: string;
   caption?: string;
@@ -755,18 +758,14 @@ export function SlidePreview({
   media?: string;
   /** An imported slide's picture. */
   picture?: string;
+  sharp?: boolean;
 }) {
   const fill = toFrameBackground(background ?? theme.background);
+  const Still = sharp ? MediaStill : SlideStill;
   return (
     <ScaledCanvas>
       <div className={fill || media ? 'fill' : 'fill checker'} />
-      {media ? (
-        <MediaStill mediaId={media} />
-      ) : fill?.kind === 'media' ? (
-        <MediaStill mediaId={fill.mediaId} />
-      ) : (
-        fill && <BackgroundFill bg={fill} />
-      )}
+      {media ? <Still mediaId={media} /> : fill?.kind === 'media' ? <Still mediaId={fill.mediaId} /> : fill && <BackgroundFill bg={fill} />}
       <SlideText text={text} caption={caption} theme={theme} picture={picture} />
     </ScaledCanvas>
   );
@@ -787,4 +786,23 @@ export function MediaStill({ mediaId }: { mediaId: string }) {
   ) : (
     <img className="media-fill" src={media.url} alt="" draggable={false} />
   );
+}
+
+/**
+ * What's behind a slide in its thumbnail. A video is a small picture of it, made once: a video
+ * player for each slide with one took a lot of memory (a song over a moving background has dozens)
+ * and connections the live video needs.
+ */
+function SlideStill({ mediaId }: { mediaId: string }) {
+  const media = useMedia(mediaId);
+  return media?.isVideo ? <MediaThumb mediaId={mediaId} size="slide" className="media-fill" /> : <MediaStill mediaId={mediaId} />;
+}
+
+/** A small picture of an image or video; the file itself when one can't be made. */
+export function MediaThumb({ mediaId, size, className }: { mediaId: string; size?: ThumbnailSize; className?: string }) {
+  const media = useMedia(mediaId);
+  const thumb = useThumbnail(mediaId, media, size);
+  if (!media || thumb === undefined) return null;
+  if (!thumb && media.isVideo) return <video className={className} src={`${media.url}#t=0.5`} muted preload="metadata" playsInline />;
+  return <img className={className} src={thumb?.url ?? media.url} alt="" decoding="async" draggable={false} />;
 }

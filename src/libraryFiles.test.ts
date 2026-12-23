@@ -79,6 +79,46 @@ describe('keeping the Libraries folder in step', () => {
     expect(files.size).toBe(0);
   });
 
+  const titleIn = (path: string) => JSON.parse(files.get(path) ?? '{"presentations":[{}]}').presentations[0].title as string | undefined;
+
+  it('keeps the file of a presentation that takes the place of another', async () => {
+    await syncLibraryFiles();
+    // A backup brought back: the same song, under another id.
+    useStore.setState({ presentations: { z: pres('z', 'Oceans') } });
+    await syncLibraryFiles();
+    expect([...files.keys()]).toEqual(['Libraries/Songs/Oceans.lumen']);
+    // Deleted, and another renamed to its title, before the files were brought up to date.
+    useStore.setState({ presentations: { z: pres('z', 'Oceans'), y: pres('y', 'New Song') } });
+    await syncLibraryFiles();
+    useStore.setState({ presentations: { y: { ...pres('y', 'Oceans'), updatedAt: 2 } } });
+    await syncLibraryFiles();
+    expect([...files.keys()]).toEqual(['Libraries/Songs/Oceans.lumen']);
+    expect(titleIn('Libraries/Songs/Oceans.lumen')).toBe('Oceans');
+  });
+
+  it('keeps both files when two presentations swap titles', async () => {
+    useStore.setState({ presentations: { a: pres('a', 'Morning'), b: pres('b', 'Evening') } });
+    await syncLibraryFiles();
+    useStore.setState({ presentations: { a: { ...pres('a', 'Evening'), updatedAt: 2 }, b: { ...pres('b', 'Morning'), updatedAt: 2 } } });
+    await syncLibraryFiles();
+    expect([...files.keys()].sort()).toEqual(['Libraries/Songs/Evening.lumen', 'Libraries/Songs/Morning.lumen']);
+    expect(titleIn('Libraries/Songs/Evening.lumen')).toBe('Evening');
+    expect(titleIn('Libraries/Songs/Morning.lumen')).toBe('Morning');
+  });
+
+  it('writes again, once a session, the files that have gone missing', async () => {
+    await syncLibraryFiles();
+    files.clear();
+    // Nothing changed, so nothing is written, until the files are looked for.
+    await syncLibraryFiles();
+    expect(files.size).toBe(0);
+    Object.assign(window.lumenDesktop!, {
+      lumenFileStamps: async (folder: string, names: string[]) => names.map((n) => (files.has(`${folder}/${n}`) ? '1-1' : null)),
+    });
+    await syncLibraryFiles();
+    expect([...files.keys()]).toEqual(['Libraries/Songs/Oceans.lumen']);
+  });
+
   it('keep the file when only the letter case of the name changes, on a disk that ignores case', async () => {
     // As on a Mac or Windows: names differing only in case are the same file.
     const key = (folder: string, name: string) => `${folder}/${name}`.toLowerCase();

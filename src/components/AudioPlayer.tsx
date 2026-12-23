@@ -5,6 +5,7 @@ import { countdownFade, countdownVolume, songCrossfade } from '../countdowns';
 import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { nextAudio, useStore } from '../store';
+import { setVolume, volumeOf } from '../volume';
 import { liveVideoElement } from './MediaClock';
 
 /** Where the playing audio is, for the transport. */
@@ -118,11 +119,11 @@ export function AudioPlayer() {
   };
   const ramp = (a: HTMLAudioElement, rising: boolean, ms: number, done?: () => void) => {
     stopRamp(a);
-    const start = a.volume;
+    const start = volumeOf(a);
     const began = performance.now();
     const step = () => {
       const t = Math.min(1, (performance.now() - began) / Math.max(1, ms));
-      a.volume = rising ? Math.max(start, fadeIn(t)) : start * fadeOut(t);
+      setVolume(a, rising ? Math.max(start, fadeIn(t)) : start * fadeOut(t));
       if (t >= 1) {
         stopRamp(a);
         done?.();
@@ -153,6 +154,12 @@ export function AudioPlayer() {
     },
     [],
   );
+
+  // An emptied player lets go of its file, and with it a connection to Lumen's media server (there
+  // are only so many): losing its address doesn't do that by itself.
+  const [urlA, urlB] = [mediaA?.url, mediaB?.url];
+  useEffect(() => void (urlA || el(0)?.load()), [urlA]);
+  useEffect(() => void (urlB || el(1)?.load()), [urlB]);
 
   // A new track: in the same player, or, crossfading, in the other one as this one fades out.
   useEffect(() => {
@@ -193,7 +200,7 @@ export function AudioPlayer() {
       if (next) {
         stopRamp(next);
         hold(next);
-        next.volume = 0;
+        setVolume(next, 0);
         incoming.current = next;
       }
       const left = Number.isFinite(a.duration) ? (a.duration - a.currentTime) * 1000 : Infinity;
@@ -208,7 +215,7 @@ export function AudioPlayer() {
     if (o && !o.paused) release(1 - i);
     if (a) {
       stopRamp(a);
-      a.volume = 1;
+      setVolume(a, 1);
     }
     if (incoming.current === a) incoming.current = null;
     setDecks((d) => (i === 0 ? [audioId, d[1]] : [d[0], audioId]));
@@ -244,7 +251,7 @@ export function AudioPlayer() {
     const a = el(cur);
     if (!a || !audioId) return;
     if (!videoCountdown && !timerRunning) {
-      if (!clearing.current && !ramps.current.has(a) && incoming.current !== a) a.volume = 1;
+      if (!clearing.current && !ramps.current.has(a) && incoming.current !== a) setVolume(a, 1);
       return;
     }
     const step = () => {
@@ -260,7 +267,7 @@ export function AudioPlayer() {
       if (!left.length) return;
       const remaining = Math.min(...left);
       const p = el(curRef.current);
-      if (p && !ramps.current.has(p) && incoming.current !== p) p.volume = countdownVolume(remaining, fadeSettings.seconds);
+      if (p && !ramps.current.has(p) && incoming.current !== p) setVolume(p, countdownVolume(remaining, fadeSettings.seconds));
       if (remaining <= 0.1) {
         const live = useStore.getState().live;
         // The video's end (not the timer's) keeps the music's place, in case it's pushed back.
@@ -380,6 +387,8 @@ export function AudioPlayer() {
           src={media[i]?.url}
           loop={i === cur && looping}
           preload="auto"
+          // The pause of a player emptied right after goes unsaid, so it isn't waited for.
+          onEmptied={(e) => ours.current.delete(e.currentTarget)}
           onPlaying={() => skipped.current.clear()}
           onError={() => {
             const id = decksRef.current[i];

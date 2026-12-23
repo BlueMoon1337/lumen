@@ -415,24 +415,24 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
   }
 
   if (working) dismiss(working);
-  if (openPlaylist) {
+  if (into && brought.length) {
+    // Dropped on a playlist: they go in it, where they were dropped, and it stays open (also when a
+    // playlist file, which makes a playlist of its own, was dropped with them).
+    const st = useStore.getState();
+    st.addManyToPlaylist(brought, into.index, into.playlistId);
+    st.setActivePlaylist(into.playlistId);
+    st.setUI({ sidebar: 'playlist', mode: 'show' });
+    const items = useStore.getState().playlists.find((p) => p.id === into.playlistId)?.items ?? [];
+    // The one just put there, of a song that's in the playlist twice now.
+    const item = [items[into.index], ...items].find((it) => it?.type === 'presentation' && it.presentationId === brought[0]);
+    if (item) st.select(brought[0], item.id);
+  } else if (openPlaylist) {
     // Show the imported playlist with its first song selected, ready to run.
     const st = useStore.getState();
     const first = st.playlists.find((p) => p.id === openPlaylist)?.items.find((it) => it.type === 'presentation');
     st.setActivePlaylist(openPlaylist);
     st.setUI({ sidebar: 'playlist', mode: 'show' });
     if (first?.type === 'presentation') st.select(first.presentationId, first.id);
-  } else if (into && brought.length) {
-    // Dropped on a playlist: they go in it, where they were dropped, and it stays open.
-    const st = useStore.getState();
-    st.addManyToPlaylist(brought, into.index, into.playlistId);
-    st.setActivePlaylist(into.playlistId);
-    st.setUI({ sidebar: 'playlist', mode: 'show' });
-    const item = useStore
-      .getState()
-      .playlists.find((p) => p.id === into.playlistId)
-      ?.items.find((it) => it.type === 'presentation' && it.presentationId === brought[0]);
-    if (item) st.select(brought[0], item.id);
   } else if (lastId) {
     s.select(lastId);
     // The library it's in: a song already kept elsewhere is shown where it is.

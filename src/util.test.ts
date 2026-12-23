@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byName, count, localDay, typesCharacter, windowsSafeName } from './util';
+import { byName, count, diskFileName, isComposing, localDay, shortcutKey, typesCharacter, windowsSafeName } from './util';
 
 describe('names and counts', () => {
   it('lists names as a person would: numbers by value, letter case aside', () => {
@@ -42,6 +42,55 @@ describe('AltGr', () => {
     expect(press('1')).toBe(false);
     expect(press('¡', { meta: true })).toBe(false);
     expect(typesCharacter({ key: '|', ctrlKey: true, altKey: false, metaKey: false })).toBe(false);
+  });
+});
+
+describe('shortcut keys', () => {
+  it('go by the letter typed, not by where the key is', () => {
+    // German: Z and Y have changed places. French: Q is at A, W at Z.
+    expect(shortcutKey({ key: 'z', code: 'KeyY' })).toBe('KeyZ');
+    expect(shortcutKey({ key: 'Y', code: 'KeyZ' })).toBe('KeyY');
+    expect(shortcutKey({ key: 'q', code: 'KeyA' })).toBe('KeyQ');
+    expect(shortcutKey({ key: 'm', code: 'Semicolon' })).toBe('KeyM');
+    // Dvorak: "," is where an American keyboard has W, and S is at its semicolon.
+    expect(shortcutKey({ key: ',', code: 'KeyW' })).toBe('');
+    expect(shortcutKey({ key: 's', code: 'Semicolon' })).toBe('KeyS');
+  });
+
+  it('go by the place when the key types no Latin letter', () => {
+    expect(shortcutKey({ key: 'я', code: 'KeyZ' })).toBe('KeyZ');
+    expect(shortcutKey({ key: 'ζ', code: 'KeyZ' })).toBe('KeyZ');
+    expect(shortcutKey({ key: 'ç', code: 'KeyC', altKey: true })).toBe('KeyC');
+    expect(shortcutKey({ key: '@', code: 'KeyL', altKey: true })).toBe('KeyL');
+    expect(shortcutKey({ key: 'Dead', code: 'KeyE', altKey: true })).toBe('KeyE');
+    // Digits (typed with Shift on a French keyboard) and the other keys.
+    expect(shortcutKey({ key: '&', code: 'Digit1' })).toBe('Digit1');
+    expect(shortcutKey({ key: 'ArrowLeft', code: 'ArrowLeft' })).toBe('ArrowLeft');
+    expect(shortcutKey({ code: 'KeyS' })).toBe('KeyS');
+  });
+});
+
+describe('typing with an input method', () => {
+  it('keeps the keys that choose a word, on Windows and in the Mac’s web view', () => {
+    expect(isComposing({ isComposing: true, keyCode: 13 })).toBe(true);
+    // WebKit has already ended the word by then: only the key code says the Return was for it.
+    expect(isComposing({ isComposing: false, keyCode: 229 })).toBe(true);
+    expect(isComposing({ isComposing: false, keyCode: 13 })).toBe(false);
+  });
+});
+
+describe('names media files are saved under', () => {
+  it('are their own, without what a disk refuses', () => {
+    expect(diskFileName('Walk In.mp4')).toBe('Walk In.mp4');
+    expect(diskFileName(' .Intro: part 1/2 .mov')).toBe('Intro- part 1-2 .mov');
+    expect(diskFileName('nul.mp4')).toBe('nul_.mp4');
+    expect(diskFileName('...')).toBe('Untitled');
+  });
+
+  it('keep the extension when they’re too long', () => {
+    const name = diskFileName(`${'Приветствие '.repeat(30)}.mp4`);
+    expect(name.endsWith('.mp4')).toBe(true);
+    expect(new TextEncoder().encode(name).length).toBeLessThanOrEqual(204);
   });
 });
 

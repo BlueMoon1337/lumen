@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 use serde::{Deserialize, Serialize};
@@ -158,11 +159,26 @@ fn github_error(code: u16, token: Option<&str>) -> String {
     }
 }
 
-/// Asks GitHub's API for `path` (under the repository) and reads the JSON answer.
-async fn api_json<T: serde::de::DeserializeOwned>(token: Option<&str>, path: &str) -> Result<T, String> {
+/// Gives up on a network that takes a connection and then says nothing (a venue's Wi-Fi waiting for
+/// a sign-in, or gone mid-download): without this, a check or a download would go on for ever, and
+/// another couldn't be started.
+fn time_limits(client: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    client
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(45))
+}
+
+fn client() -> Result<reqwest::Client, String> {
     // The updater sets up the same TLS; whichever runs first does it.
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let res = reqwest::Client::new()
+    time_limits(reqwest::Client::builder())
+        .build()
+        .map_err(|e| format!("Couldn’t reach GitHub: {e}"))
+}
+
+/// Asks GitHub's API for `path` (under the repository) and reads the JSON answer.
+async fn api_json<T: serde::de::DeserializeOwned>(token: Option<&str>, path: &str) -> Result<T, String> {
+    let res = client()?
         .get(format!("{}/repos/{REPOSITORY}/{path}", api()))
         .headers(headers(token, "application/vnd.github+json")?)
         .send()
@@ -189,7 +205,7 @@ async fn newest_app_release(token: Option<&str>) -> Result<Option<Release>, Stri
 
 /// Downloads a release file through GitHub's API.
 async fn download(token: Option<&str>, url: &str) -> Result<Vec<u8>, String> {
-    let res = reqwest::Client::new()
+    let res = client()?
         .get(url)
         .headers(headers(token, "application/octet-stream")?)
         .send()
@@ -280,6 +296,7 @@ pub async fn check_update(app: AppHandle, updates: tauri::State<'_, Updates>) ->
     let in_use = crate::interface::effective_version(&app);
     let updater = app
         .updater_builder()
+        .configure_client(time_limits)
         .version_comparator(move |_, remote| crate::interface::compare(&remote.version.to_string(), &in_use).is_gt())
         .endpoints(vec![endpoint])
         .map_err(|e| e.to_string())?

@@ -231,10 +231,8 @@ function AngleDial({ value, onChange }: { value: number; onChange: (degrees: num
     at(e);
     el.setPointerCapture(e.pointerId);
     el.onpointermove = at;
-    el.onpointerup = () => {
-      el.onpointermove = null;
-      el.onpointerup = null;
-    };
+    // However it's let go of: a pointer taken away (pointercancel) loses its capture too.
+    el.onlostpointercapture = () => (el.onpointermove = null);
   };
   const a = (value * Math.PI) / 180;
   return (

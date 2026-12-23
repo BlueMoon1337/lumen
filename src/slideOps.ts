@@ -40,6 +40,17 @@ export function assignGroup(p: Presentation, slideId: string, preset: ColorLabel
   return { groups, arrangement };
 }
 
+/** A presentation's groups and slides with ids of their own, for a copy of them. */
+export function cloneGroups(p: Pick<Presentation, 'groups' | 'arrangement'>): Pick<Presentation, 'groups' | 'arrangement'> {
+  const ids = new Map<string, string>();
+  const groups = p.groups.map((g) => {
+    const id = uid();
+    ids.set(g.id, id);
+    return { ...g, id, slides: g.slides.map((sl) => ({ ...structuredClone(sl), id: uid() })) };
+  });
+  return { groups, arrangement: p.arrangement.map((id) => ids.get(id)).filter((id): id is string => !!id) };
+}
+
 /** The look of slides in no group: no name, grey. */
 export const NO_GROUP: ColorLabel = { name: '', color: '#5f6368' };
 

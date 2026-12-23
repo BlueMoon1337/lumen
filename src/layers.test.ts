@@ -59,6 +59,27 @@ describe('layers', () => {
     expect(s().live.stageSlide).toBeNull();
   });
 
+  it('keep a slide on the stage screens only when another presentation, live, is deleted', () => {
+    const song = make('[V]\na\n\nb');
+    const other = make('[V]\nc');
+    s().goLive(song().id, 0);
+    s().showOnStage(other().id, 0);
+    s().deletePresentation(song().id);
+    expect(s().live.slide).toBeNull();
+    expect(s().live.stageSlide).toEqual({ presentationId: other().id, index: 0 });
+  });
+
+  it('take the logo down for a camera, as for media, and leave it when the camera goes', () => {
+    useStore.setState({ media: [{ id: 'logo', name: 'Logo', kind: 'image', mime: 'image/png' }] });
+    s().setActiveMedia('logo', 'logo');
+    s().pressLogo();
+    s().setVideoInput({ deviceId: 'cam', label: 'Camera' });
+    expect(s().live.logo).toBe(false);
+    s().pressLogo();
+    s().setVideoInput(null);
+    expect(s().live.logo).toBe(true);
+  });
+
   it('has clear groups the operator can replace', () => {
     expect(clearGroupsOf({}).map((g) => g.name)).toEqual(['Clear Text', 'Clear All but Audio', 'Clear Media & Audio']);
     expect(clearGroupsOf({}).find((g) => g.name === 'Clear All but Audio')?.layers).not.toContain('audio');

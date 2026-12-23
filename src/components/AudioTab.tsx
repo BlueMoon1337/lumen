@@ -251,7 +251,7 @@ function PlaylistTrack({ playlist, m, index }: { playlist: MediaPlaylist; m: Med
         openContextMenu(e, [
           ...missingFirst(m),
           { label: playing ? 'Stop' : 'Play from Here', action: () => toggle(m.id, playlist.id) },
-          ...loopEntry(playing, s.live.audioLoop, 'Loop Track'),
+          ...loopEntry(playing, st().live.audioLoop, 'Loop Track'),
           '-',
           ...finderEntry([m]),
           { label: 'Rename…', action: () => renameTrack(m) },

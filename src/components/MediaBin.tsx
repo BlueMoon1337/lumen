@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { loadMedia, useMedia } from '../media';
 import { useThumbnail } from '../thumbnails';
-import { convertHeicPhotos } from '../heic';
+import { convertPhotos } from '../heic';
 import { dismiss, notify } from '../notices';
 import { undoBatch } from '../history';
 import { isImportFile } from '../commands';
 import { mimeFromName, useStore } from '../store';
 import { fitsTab, type MediaItem, type MediaPlaylist } from '../types';
 import { foldText, formatDuration } from '../util';
-import { CameraFill } from './Canvas';
+import { CameraFill, MediaThumb } from './Canvas';
 import { closePopup, NamePopup, openContextMenu, openPopupBelow } from './ContextMenu';
 import { deleteMedia, deleteMediaPlaylist, removeFromTab, TAB_NAMES, type SpecialTab } from './deleting';
 import { mediaMenu, mediaSelectionMenu } from './menus';
@@ -58,6 +58,21 @@ const inFilter = (m: MediaItem, filter: string) =>
 /** The media bin holds images and videos; audio lives in the Audio tab. */
 const isVisual = (m: MediaItem) => m.kind !== 'audio';
 
+/** Whether this browser (or the desktop app) can show a stored picture; true if it can't tell in time. */
+function canShow(id: string): Promise<boolean> {
+  return loadMedia(id).then(
+    (media) =>
+      new Promise<boolean>((resolve) => {
+        if (!media) return resolve(false);
+        const img = new Image();
+        const t = setTimeout(() => resolve(true), 8000);
+        img.onload = () => (clearTimeout(t), resolve(true));
+        img.onerror = () => (clearTimeout(t), resolve(false));
+        img.src = media.url;
+      }),
+  );
+}
+
 /** Whether this browser (or the desktop app) can play a stored video; true if it can't tell in time. */
 function canPlay(id: string): Promise<boolean> {
   return loadMedia(id).then(
@@ -98,12 +113,12 @@ export async function importMediaFiles(
   }
   // iPhone photos (HEIC) become JPEGs first, so every screen can show them.
   let working: number | null = null;
-  const { files, converted, failed } = await convertHeicPhotos(chosen, (count) => {
+  const { files, converted, failed } = await convertPhotos(chosen, (count) => {
     working = notify(`Converting ${count === 1 ? 'a HEIC photo' : `${count} HEIC photos`} to JPEG…`, 'info', 0);
   });
   if (working !== null) dismiss(working);
   if (converted) notify(`${converted === 1 ? 'A HEIC photo was' : `${converted} HEIC photos were`} added as JPEG.`, 'success', 3500);
-  for (const name of failed) notify(`“${name}” couldn’t be converted from HEIC: the photo may be damaged.`, 'error', 9000);
+  for (const why of failed) notify(why, 'error', 9000);
   // Imported in the Backgrounds, Countdowns, Outro or Logo tab, they go in that tab (not when they're for a playlist).
   const tab = playlistId ? null : useStore.getState().mediaFilter;
   const added = await useStore.getState().addMediaFiles(files, playlistId, {
@@ -121,6 +136,13 @@ export async function importMediaFiles(
       `${skipped} file${skipped === 1 ? " isn't an image or video" : "s aren't images or videos"}, so ${skipped === 1 ? 'it was' : 'they were'} left out.`,
       'error',
     );
+  for (const m of added.filter((x) => x.kind === 'image'))
+    if (!(await canShow(m.id)))
+      notify(
+        `“${m.name}” can’t be shown: its picture format isn’t supported on this computer, or its file is damaged. A PNG or JPEG shows everywhere.`,
+        'error',
+        12000,
+      );
   for (const m of added.filter((x) => x.kind === 'video'))
     if (!(await canPlay(m.id)))
       notify(
@@ -385,7 +407,8 @@ function FilterRow({
         setDrop(false);
         const ids = draggedIds(e, DRAG_MEDIA, DRAG_MEDIA_IDS);
         if (ids.length) {
-          const items = ids.map((id) => s.media.find((x) => x.id === id)).filter((m): m is MediaItem => !!m);
+          const { media } = useStore.getState();
+          const items = ids.map((id) => media.find((x) => x.id === id)).filter((m): m is MediaItem => !!m);
           const fitting = items.filter((m) => fitsTab(m, tab));
           if (!fitting.length) return void notify(`${TAB_NAMES[tab]} takes videos only.`, 'info');
           // Only the ones not in it already are added.
@@ -444,12 +467,11 @@ function TabPicker({ tab }: { tab: SpecialTab }) {
 }
 
 function TabPickerRow({ item, onAdd }: { item: MediaItem; onAdd: () => void }) {
-  const media = useMedia(item.id);
   return (
     <li>
       <button type="button" className="tab-picker-row" onClick={onAdd} title={`Add “${item.name}”`}>
         <span className="tab-picker-thumb">
-          {media && (media.isVideo ? <video src={`${media.url}#t=0.5`} muted preload="metadata" /> : <img src={media.url} alt="" />)}
+          <MediaThumb mediaId={item.id} />
         </span>
         <span className="list-label">{item.name}</span>
         <Icon name="plus" size={14} />
@@ -556,7 +578,7 @@ function MediaTile({
         e.stopPropagation();
         const before = side(e) === 'before' ? item.id : next;
         if (ids.includes(item.id)) return;
-        const pl = playlistId ? s.mediaPlaylists.find((x) => x.id === playlistId) : undefined;
+        const pl = playlistId ? useStore.getState().mediaPlaylists.find((x) => x.id === playlistId) : undefined;
         if (!pl) return s.moveMedia(ids, before);
         dropInMediaPlaylist(pl, ids, before);
       }}
@@ -573,7 +595,8 @@ function MediaTile({
         const sel = useMediaSelection.getState();
         if (!sel.ids.includes(item.id)) useMediaSelection.setState({ ids: [item.id], anchor: item.id });
         const ids = actedOn(useMediaSelection.getState(), order, item.id);
-        const items = ids.map((id) => s.media.find((m) => m.id === id)).filter((m): m is MediaItem => !!m);
+        const { media } = useStore.getState();
+        const items = ids.map((id) => media.find((m) => m.id === id)).filter((m): m is MediaItem => !!m);
         openContextMenu(e, items.length > 1 ? mediaSelectionMenu(items, playlistId, tab) : mediaMenu(item, playlistId, tab));
       }}
       // Its full name, which the tile may cut short.

@@ -217,6 +217,8 @@ export function BibleView() {
     // update() reads the latest settings each render; re-run only when the typing or translation changes.
   }, [input, primary.local]);
 
+  // Raised by Return on a passage that couldn't be looked up (no internet, say), to try it again.
+  const [attempt, setAttempt] = useState(0);
   const sourceKey = JSON.stringify(sources.map((x) => x.id));
   const fetchKey = JSON.stringify(['error' in range ? range.error : formatRange(range), sourceKey]);
   useEffect(() => {
@@ -242,7 +244,12 @@ export function BibleView() {
     return () => {
       alive = false;
     };
-  }, [fetchKey]);
+  }, [fetchKey, attempt]);
+  /** Return in the passage field: looks it up, again if it (or a translation beside it) couldn't be found. */
+  const lookUp = () => {
+    if (input.trim() !== b.reference) apply(input);
+    else if (status.error || (passages?.sources === sourceKey && passages.found.includes(null))) setAttempt((n) => n + 1);
+  };
 
   // Turn the passage into slides in the template, and keep Bible mode's working presentation in step.
   const optionsKey = JSON.stringify([b.translations, b.showVerseNumbers, b.breakOnNewVerse, b.displayTranslation, b.references]);
@@ -415,7 +422,7 @@ export function BibleView() {
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && apply(input)}
+            onKeyDown={(e) => e.key === 'Enter' && lookUp()}
             onBlur={() => !primary.local && apply(input)}
             placeholder={primary.local && bibleLanguage(primary.local) === 'Spanish' ? 'Juan 3:16' : 'John 3:16'}
             aria-label="Passage"
@@ -609,7 +616,8 @@ export function BibleView() {
           onSave={(title, category) => {
             const id = s.saveBible({ title, category });
             setSaving(false);
-            if (id) notify(`Saved “${title}” to ${s.libraries.find((l) => l.id === category)?.name ?? 'the library'}.`, 'success');
+            const name = useStore.getState().libraries.find((l) => l.id === category)?.name ?? 'the library';
+            if (id) notify(`Saved “${title}” to ${name}.`, 'success');
           }}
         />
       )}

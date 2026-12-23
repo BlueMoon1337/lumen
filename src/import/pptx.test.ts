@@ -100,16 +100,36 @@ const slide3 = `<p:sld ${NS}>${tree(
     ),
 )}</p:sld>`;
 
+// Hidden in the Selection pane: a shape, and one in a group.
+const hiddenSp = (name: string, text: string) =>
+  sp(name, `<p:spPr>${xfrm(0, 0, px(400), px(100))}</p:spPr><p:txBody><a:bodyPr/>${para(text)}</p:txBody>`).replace(
+    '<p:cNvPr id="2"',
+    '<p:cNvPr id="2" hidden="1"',
+  );
+const slide4 = `<p:sld ${NS}>${tree(
+  sp('Title', `<p:spPr/><p:txBody><a:bodyPr/>${para('Shown')}</p:txBody>`, '<p:ph type="title"/>') +
+    hiddenSp('Old Title', 'Not this week') +
+    `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="9" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr>${xfrm(
+      0,
+      px(400),
+      px(800),
+      px(200),
+    ).replace(
+      '</a:xfrm>',
+      `<a:chOff x="0" y="0"/><a:chExt cx="${px(800)}" cy="${px(200)}"/></a:xfrm>`,
+    )}</p:grpSpPr>${sp('Kept', `<p:spPr>${xfrm(0, 0, px(400), px(100))}</p:spPr><p:txBody><a:bodyPr/>${para('In a group')}</p:txBody>`)}${hiddenSp('Dropped', 'Hidden in a group')}</p:grpSp>`,
+)}</p:sld>`;
+
 const notes = `<p:notes ${NS}>${tree(
   sp('Notes', `<p:spPr/><p:txBody><a:bodyPr/>${para('Say hello first.')}</p:txBody>`, '<p:ph type="body" idx="1"/>'),
 )}</p:notes>`;
 
 const presentation = `<p:presentation ${NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
-<p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/><p:sldId id="258" r:id="rId4"/></p:sldIdLst>
+<p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/><p:sldId id="258" r:id="rId4"/><p:sldId id="259" r:id="rId5"/></p:sldIdLst>
 <p:sldSz cx="${W}" cy="${H}"/><p:notesSz cx="${H}" cy="${W}"/>
 <p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">
 <p14:section name="Welcome" id="{A}"><p14:sldIdLst><p14:sldId id="256"/><p14:sldId id="257"/></p14:sldIdLst></p14:section>
-<p14:section name="Teaching" id="{B}"><p14:sldIdLst><p14:sldId id="258"/></p14:sldIdLst></p14:section>
+<p14:section name="Teaching" id="{B}"><p14:sldIdLst><p14:sldId id="258"/><p14:sldId id="259"/></p14:sldIdLst></p14:section>
 </p14:sectionLst></p:ext></p:extLst></p:presentation>`;
 
 function samplePptx(): Uint8Array {
@@ -120,6 +140,7 @@ function samplePptx(): Uint8Array {
       ['rId2', 'slide', 'slides/slide1.xml'],
       ['rId3', 'slide', 'slides/slide2.xml'],
       ['rId4', 'slide', 'slides/slide3.xml'],
+      ['rId5', 'slide', 'slides/slide4.xml'],
     ]),
     'ppt/slideMasters/slideMaster1.xml': master,
     'ppt/slideMasters/_rels/slideMaster1.xml.rels': rels([['rId1', 'theme', '../theme/theme1.xml']]),
@@ -135,6 +156,8 @@ function samplePptx(): Uint8Array {
     'ppt/slides/_rels/slide2.xml.rels': rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']]),
     'ppt/slides/slide3.xml': slide3,
     'ppt/slides/_rels/slide3.xml.rels': rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']]),
+    'ppt/slides/slide4.xml': slide4,
+    'ppt/slides/_rels/slide4.xml.rels': rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']]),
     'ppt/notesSlides/notesSlide1.xml': notes,
   };
   return zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
@@ -147,15 +170,15 @@ const withText = (els: DeckElement[], text: string) =>
 
 describe('PowerPoint files', () => {
   const deck = parsePptx(samplePptx());
-  const [first, hidden, third] = deck.slides;
+  const [first, hidden, third, fourth] = deck.slides;
 
   it('reads every slide at 1920 wide, with its sections', () => {
     expect(deck).toMatchObject({ width: 1920, height: 1080 });
-    expect(deck.slides).toHaveLength(3);
+    expect(deck.slides).toHaveLength(4);
     expect(hidden.hidden).toBe(true);
     expect(deck.sections).toEqual([
       { name: 'Welcome', slides: [1, 2] },
-      { name: 'Teaching', slides: [3] },
+      { name: 'Teaching', slides: [3, 4] },
     ]);
   });
 
@@ -187,6 +210,13 @@ describe('PowerPoint files', () => {
     expect(withText(first.elements, 'Hello World')).toMatchObject({ placeholder: 'title' });
     expect(withText(first.elements, 'Hello World')?.template).toBeUndefined();
     expect(withText(first.elements, 'First point')?.placeholder).toBe('body');
+  });
+
+  it('leaves out shapes hidden in PowerPoint, also inside a group', () => {
+    expect(fourth.text).toBe('Shown\n\nIn a group');
+    expect(withText(fourth.elements, 'In a group')).toBeDefined();
+    expect(withText(fourth.elements, 'Not this week')).toBeUndefined();
+    expect(withText(fourth.elements, 'Hidden in a group')).toBeUndefined();
   });
 
   it('numbers automatic bullets', () => {

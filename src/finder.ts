@@ -8,12 +8,12 @@ import { useEffect, type MouseEvent as ReactMouseEvent } from 'react';
 import { openContextMenu, type ContextEntries } from './components/ContextMenu';
 import { deleteMedia } from './components/deleting';
 import { pickFiles } from './components/ui';
-import { convertHeicPhotos } from './heic';
+import { convertPhotos } from './heic';
 import { getMediaBlob, keepsFiles, loadMedia, mediaFileOf, storeMediaFile, useMissingMedia } from './media';
 import { dismiss, notify, renotify } from './notices';
 import { extensionForMime, mimeFromName, useStore } from './store';
 import type { MediaItem } from './types';
-import { windowsSafeName } from './util';
+import { diskFileName } from './util';
 
 const PLATFORM = typeof navigator === 'undefined' ? '' : navigator.platform;
 
@@ -25,13 +25,7 @@ export const canShowInFinder = () => !!window.lumenDesktop?.finderFile && keepsF
 
 /** The item's file name: its name, with the extension its type has (unless the name has it). */
 export function finderName(m: Pick<MediaItem, 'name' | 'mime'>): string {
-  const name =
-    windowsSafeName(
-      m.name
-        .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
-        .replace(/^\.+/, '')
-        .trim(),
-    ) || 'Untitled';
+  const name = diskFileName(m.name);
   const ext = extensionForMime(m.mime);
   return !ext || mimeFromName(name) === m.mime.toLowerCase() ? name : `${name}.${ext}`;
 }
@@ -80,8 +74,9 @@ export async function reconnectMedia(m: MediaItem): Promise<void> {
   // An iPhone photo (HEIC) becomes a JPEG first, as importing one does, so every screen can show it.
   const {
     files: [file],
-  } = m.kind === 'image' ? await convertHeicPhotos([picked]) : { files: [picked] };
-  if (!file) return void notify(`“${picked.name}” couldn’t be converted from HEIC: the photo may be damaged.`, 'error', 9000);
+    failed: [why],
+  } = m.kind === 'image' ? await convertPhotos([picked]) : { files: [picked], failed: [] as string[] };
+  if (!file) return void notify(why, 'error', 9000);
   const type = file.type || mimeFromName(file.name) || m.mime;
   if (!type.startsWith(`${m.kind}/`))
     return void notify(`“${m.name}” is ${m.kind === 'audio' ? 'audio' : `a ${m.kind}`}: choose a file of that kind.`, 'info');

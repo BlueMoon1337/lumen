@@ -5,6 +5,11 @@
 //!
 //! Only Lumen's media folders (Documents ▸ Lumen ▸ Media ▸ Assets and Audio) are served, only to
 //! addresses carrying a key made at launch, and only on the loopback address.
+//!
+//! It answers on several ports. A web view opens at most six connections to one address, for all
+//! of Lumen's windows together, and a video or track playing holds one: with one port, the
+//! preview, a few screens, the music and a transition used them all up, and the next video didn't
+//! start until another stopped. The pages spread what they play over the ports (src/media.ts).
 
 use ring::rand::{SecureRandom, SystemRandom};
 use std::fs::File;
@@ -13,9 +18,12 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
-/// "http://127.0.0.1:port/key", once the server is running. A failed start isn't kept: the next
-/// request tries again.
-static ADDRESS: Mutex<Option<String>> = Mutex::new(None);
+/// "http://127.0.0.1:port/key" for each port, once the server is running. A failed start isn't
+/// kept: the next request tries again.
+static ADDRESSES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// How many ports it answers on: enough for a video on every screen, twice over in a transition.
+const PORTS: usize = 16;
 
 /// The folders under Documents ▸ Lumen it serves files from.
 const FOLDERS: [&str; 2] = ["Media/Assets", "Media/Audio"];
@@ -30,16 +38,33 @@ fn key() -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Starts the server (once) and gives its address, files being at `<address>/<folder>/<name>`.
-pub fn address(base: PathBuf) -> Result<String, String> {
-    let mut address = ADDRESS.lock().map_err(|e| e.to_string())?;
-    if let Some(a) = address.as_ref() {
-        return Ok(a.clone());
+/// Starts the server (once) and gives its addresses, files being at `<address>/<folder>/<name>` on
+/// every one of them.
+pub fn addresses(base: PathBuf) -> Result<Vec<String>, String> {
+    let mut addresses = ADDRESSES.lock().map_err(|e| e.to_string())?;
+    if !addresses.is_empty() {
+        return Ok(addresses.clone());
     }
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("Couldn’t start the media server: {e}"))?;
-    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let key = key()?;
-    let prefix = format!("/{key}/");
+    let mut failed = String::new();
+    for _ in 0..PORTS {
+        match listen(&base, &key) {
+            Ok(address) => addresses.push(address),
+            Err(e) => failed = e.to_string(),
+        }
+    }
+    // A few ports short is fine; none isn't.
+    if addresses.is_empty() {
+        return Err(format!("Couldn’t start the media server: {failed}"));
+    }
+    Ok(addresses.clone())
+}
+
+/// Answers on a port the system picks, and gives its address.
+fn listen(base: &Path, key: &str) -> std::io::Result<String> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    let (base, prefix) = (base.to_path_buf(), format!("/{key}/"));
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let base = base.clone();
@@ -49,9 +74,7 @@ pub fn address(base: PathBuf) -> Result<String, String> {
             });
         }
     });
-    let a = format!("http://127.0.0.1:{port}/{key}");
-    *address = Some(a.clone());
-    Ok(a)
+    Ok(format!("http://127.0.0.1:{port}/{key}"))
 }
 
 fn content_type(path: &Path) -> &'static str {
@@ -66,6 +89,11 @@ fn content_type(path: &Path) -> &'static str {
         Some("webp") => "image/webp",
         Some("heic") => "image/heic",
         Some("heif") => "image/heif",
+        // A web view only draws an SVG that says it's one.
+        Some("svg") => "image/svg+xml",
+        Some("bmp") => "image/bmp",
+        Some("tif" | "tiff") => "image/tiff",
+        Some("avif") => "image/avif",
         Some("mp3") => "audio/mpeg",
         Some("m4a") => "audio/mp4",
         Some("wav") => "audio/wav",
@@ -206,8 +234,21 @@ fn serve(stream: TcpStream, base: &Path, prefix: &str) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{file_for, range};
+    use super::{content_type, file_for, range};
     use std::path::Path;
+
+    #[test]
+    fn says_what_each_file_is() {
+        for (name, kind) in [
+            ("Logo.SVG", "image/svg+xml"),
+            ("Photo.tif", "image/tiff"),
+            ("Walk In.mp4", "video/mp4"),
+            ("Song.opus", "audio/ogg"),
+            ("Notes", "application/octet-stream"),
+        ] {
+            assert_eq!(content_type(Path::new(name)), kind, "{name}");
+        }
+    }
 
     #[test]
     fn serves_only_files_in_the_media_folders() {
@@ -246,8 +287,10 @@ mod streaming {
             (0..=255u8).cycle().take(3_000_000).collect::<Vec<_>>(),
         )
         .unwrap();
-        let address = super::address(base.clone()).unwrap();
-        let rest = address.strip_prefix("http://").unwrap();
+        let addresses = super::addresses(base.clone()).unwrap();
+        assert_eq!(addresses.len(), super::PORTS);
+        assert_eq!(super::addresses(base.clone()).unwrap(), addresses, "started once");
+        let rest = addresses[0].strip_prefix("http://").unwrap();
         let (host, key) = rest.split_once('/').unwrap();
         let mut s = TcpStream::connect(host).unwrap();
         write!(
@@ -264,6 +307,18 @@ mod streaming {
         let data = &body[split + 4..];
         assert_eq!(data.len(), 2_000_000);
         assert_eq!(data[0], (1_000_000 % 256) as u8);
+        // The same file on every port.
+        for address in &addresses {
+            let (host, key) = address.strip_prefix("http://").unwrap().split_once('/').unwrap();
+            let mut s = TcpStream::connect(host).unwrap();
+            write!(s, "HEAD /{key}/Media/Assets/a%20b.mp4 HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+            let mut head = String::new();
+            s.read_to_string(&mut head).unwrap();
+            assert!(
+                head.starts_with("HTTP/1.1 200") && head.contains("Content-Length: 3000000"),
+                "{head}"
+            );
+        }
         std::fs::remove_dir_all(base).ok();
     }
 }

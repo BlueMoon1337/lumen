@@ -77,6 +77,7 @@ function StageObjectView({ o, frame, now, samples }: { o: StageObject; frame: Ou
               background={picture.background}
               media={picture.media}
               picture={picture.picture}
+              sharp
             />
           </LinkedTimers.Provider>
         ) : (

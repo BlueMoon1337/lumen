@@ -14,8 +14,9 @@ import { liveVideoElement } from './components/MediaClock';
 import { downloadFile } from './components/ui';
 import { useLiveFrame } from './liveFrame';
 import { MASKS } from './looks';
-import { getMediaBlob, loadMedia } from './media';
+import { getMediaBlob, loadMedia, type LoadedMedia } from './media';
 import { notify } from './notices';
+import { asPixels, decodeImage } from './pictures';
 import { drawWords, loadFonts, wrapLines } from './slideImages';
 import { ticks } from './textEffects';
 import { useStore } from './store';
@@ -30,6 +31,7 @@ import type {
   ScreenLook,
   Theme,
 } from './types';
+import { takeVolume } from './volume';
 
 // ---- Settings ---------------------------------------------------------------------------------
 
@@ -242,7 +244,7 @@ export class ScreenRenderer {
       return have;
     }
     this.media.set(mediaId, 'loading');
-    void loadMedia(mediaId).then(async (m) => {
+    const open = async (m: LoadedMedia | null) => {
       // Loaded after the capture stopped: nothing to play.
       if (this.disposed) return;
       if (!m) return this.media.set(mediaId, null);
@@ -259,9 +261,14 @@ export class ScreenRenderer {
         this.media.set(mediaId, v);
       } else {
         const blob = await getMediaBlob(mediaId);
-        this.media.set(mediaId, blob ? await createImageBitmap(blob).catch(() => null) : null);
+        const image = blob ? await decodeImage(blob) : null;
+        this.media.set(mediaId, image && asPixels(image, this.width, this.height));
       }
-    });
+    };
+    // One that can't be read is left out, and tried again once it's been off the screen a while.
+    void loadMedia(mediaId)
+      .then(open)
+      .catch(() => this.media.set(mediaId, null));
     return null;
   }
 
@@ -576,8 +583,7 @@ const elementSources = new WeakMap<HTMLMediaElement, AudioNode>();
 
 /**
  * An element's sound, taken into Lumen's audio graph (for good: the browser allows it once). The
- * Audio layer goes on playing out loud, at the element's volume (its fade-out), which not every
- * browser applies to the graph by itself.
+ * Audio layer goes on playing out loud, at the volume it had, which is the graph's from then on.
  */
 function sourceFor(ctx: AudioContext, el: HTMLMediaElement, toSpeakers: boolean) {
   let out = elementSources.get(el);
@@ -586,9 +592,7 @@ function sourceFor(ctx: AudioContext, el: HTMLMediaElement, toSpeakers: boolean)
     out = node;
     if (toSpeakers) {
       const volume = ctx.createGain();
-      const follow = () => (volume.gain.value = el.muted ? 0 : el.volume);
-      follow();
-      el.addEventListener('volumechange', follow);
+      takeVolume(el, volume);
       // A suspended graph would silence it.
       el.addEventListener('play', () => void ctx.resume());
       node.connect(volume).connect(ctx.destination);
@@ -767,8 +771,15 @@ async function beginCapture(): Promise<boolean> {
         void stopCapture();
       });
   };
+  let problem = '';
+  recorder.onerror = (e) => (problem = (e as ErrorEvent & { error?: DOMException }).error?.message ?? '');
   const done = new Promise<void>((resolve) => {
     recorder.onstop = () => {
+      // Nobody pressed Stop: the system's encoder gave up. What it recorded is kept, and the button says so.
+      if (session?.recorder === recorder) {
+        notify(`The capture stopped by itself${problem ? `: ${problem}` : ', because the video encoder stopped.'}`, 'error', 0);
+        void stopCapture();
+      }
       void writing
         .then(() => sink.close())
         .catch((err) => {

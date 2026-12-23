@@ -481,6 +481,8 @@ const initialTimer: TimerState = {
 };
 
 let timerEnd: ReturnType<typeof setTimeout> | undefined;
+/** The longest a browser's timer waits (about 25 days): given longer, it fires at once. */
+const LONGEST_WAIT = 2 ** 31 - 1;
 
 /**
  * The Timers tab's countdown stops at 0:00 (no overtime) and goes back to its length, ready to
@@ -499,7 +501,7 @@ function whenTimerEnds(endsAt: number | null) {
       useStore.setState({ timer: { ...s.timer, running: false, endsAt: null, remainingMs: s.timer.durationMs, endedAt: Date.now() } });
       if (countdownFade(s.settings).timer && s.live.audioId) s.clearLayers(['audio']);
     },
-    Math.max(0, endsAt - Date.now()),
+    Math.min(LONGEST_WAIT, Math.max(0, endsAt - Date.now())),
   );
 }
 
@@ -507,11 +509,6 @@ export function activePlaylist(s: LibraryData): Playlist | undefined {
   return s.playlists.find((p) => p.id === s.activePlaylistId) ?? s.playlists[0];
 }
 
-/** The presentation item (one with slides) before/after `itemId` in whichever playlist holds it. */
-/**
- * Whether what is live is the presentation the operator has selected: the same song twice in a
- * playlist is two items, and selecting the other one starts it afresh.
- */
 /** Bible mode's translations with the Bibles that are gone swapped for another; a row that would repeat one above is dropped. */
 function swapBibles(settings: Settings, gone: string[], next: (used: string[]) => string): Settings {
   const rows = settings.bible?.translations;
@@ -524,6 +521,10 @@ function swapBibles(settings: Settings, gone: string[], next: (used: string[]) =
   return { ...settings, bible: { ...settings.bible, translations } };
 }
 
+/**
+ * Whether what is live is the presentation the operator has selected: the same song twice in a
+ * playlist is two items, and selecting the other one starts it afresh.
+ */
 function isSelected(s: { selectedPresentationId: string | null; selectedPlaylistItemId: string | null }, ref: LiveSlideRef) {
   if (ref.presentationId !== s.selectedPresentationId) return false;
   return !s.selectedPlaylistItemId || !ref.playlistItemId || ref.playlistItemId === s.selectedPlaylistItemId;
@@ -543,6 +544,7 @@ export function shownSelection(
   return !playlist || playlist.items.some((it) => it.type === 'presentation' && it.presentationId === id) ? id : null;
 }
 
+/** The presentation item (one with slides) before/after `itemId` in whichever playlist holds it. */
 export function adjacentPlaylistItem(
   s: LibraryData,
   itemId: string | null | undefined,
@@ -562,18 +564,6 @@ export function adjacentPlaylistItem(
 
 /** Background cleanup of stored files; a failure only leaves an orphaned file behind. */
 const quietly = (p: Promise<unknown>) => void p.catch(() => {});
-
-/** A presentation's groups with new ids, for copying slides into another presentation. */
-function cloneGroups(p: Presentation): Pick<Presentation, 'groups' | 'arrangement'> {
-  const ids = new Map<string, string>();
-  const groups = p.groups.map((g) => {
-    const id = uid();
-    ids.set(g.id, id);
-    return { ...g, id, slides: g.slides.map((sl) => ({ ...structuredClone(sl), id: uid() })) };
-  });
-  const order = p.arrangement.length ? p.arrangement : p.groups.map((g) => g.id);
-  return { groups, arrangement: order.map((id) => ids.get(id)).filter((id): id is string => !!id) };
-}
 
 /**
  * Library data from before slide transitions had kinds stored only a length ("transitionMs"):
@@ -595,7 +585,7 @@ export function upgradeTransitions<T extends Partial<LibraryData>>(data: T): T {
   return data;
 }
 
-/** Carries ids, colors and per-slide edits over to re-parsed groups that keep their names. */
+/** The types of the media files Lumen takes, by their extensions. */
 const MIME_BY_EXTENSION: Record<string, string> = {
   mp4: 'video/mp4',
   m4v: 'video/mp4',
@@ -609,6 +599,11 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   webp: 'image/webp',
   heic: 'image/heic',
   heif: 'image/heif',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  avif: 'image/avif',
   mp3: 'audio/mpeg',
   m4a: 'audio/mp4',
   wav: 'audio/wav',
@@ -621,15 +616,13 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   caf: 'audio/x-caf',
 };
 
-/** A file's type from its name, for files the system gave no type. */
 /** The usual extension for a type ("video/mp4" → "mp4"), or "" for one Lumen doesn't know. */
 export const extensionForMime = (mime: string) =>
   Object.keys(MIME_BY_EXTENSION).find((ext) => MIME_BY_EXTENSION[ext] === mime.toLowerCase()) ?? '';
 
+/** A file's type from its name, for files the system gave no type. */
 export const mimeFromName = (name: string) => MIME_BY_EXTENSION[name.split('.').pop()?.toLowerCase() ?? ''] ?? '';
 
-/** The video or image after `id`: in its media playlist if it was started from one, else in the media bin. */
-/** The track after `id` in an audio playlist (back to the first if it loops), or null after its last. */
 /** Which setting holds a tab's active item. */
 export const ACTIVE_SETTING = { outro: 'outroMediaId', logo: 'logoMediaId' } as const satisfies Record<MarkedTab, keyof Settings>;
 
@@ -981,6 +974,8 @@ export function libraryStorage(): PersistStorage<LibraryData> | undefined {
   // While it's full, the latest library is tried again every few seconds, not at every change.
   let waiting: StorageValue<LibraryData> | null = null;
   let retry = 0;
+  // Erased (Settings ▸ Reset…): nothing more is saved, so a change while the page reloads (a sync, a timer) can't bring it back.
+  let erased = false;
   const same = (a: StorageValue<LibraryData> | null, b: StorageValue<LibraryData>) =>
     !!a && a.version === b.version && (Object.keys(b.state) as (keyof LibraryData)[]).every((k) => a.state[k] === b.state[k]);
   return {
@@ -989,7 +984,7 @@ export function libraryStorage(): PersistStorage<LibraryData> | undefined {
       return text === null ? null : (JSON.parse(text) as StorageValue<LibraryData>);
     },
     setItem: (name, value) => {
-      if (same(last, value)) return;
+      if (erased || same(last, value)) return;
       last = value;
       const write = (v: StorageValue<LibraryData>) => {
         try {
@@ -1010,11 +1005,11 @@ export function libraryStorage(): PersistStorage<LibraryData> | undefined {
         retry = 0;
         const v = waiting;
         waiting = null;
-        if (v) write(v);
+        if (v && !erased) write(v);
       }, 3000);
     },
     removeItem: (name) => {
-      last = null;
+      erased = true;
       localStorage.removeItem(name);
     },
   };
@@ -1105,7 +1100,7 @@ export const useStore = create<AppState>()(
         duplicatePresentation: (id) => {
           const p = get().presentations[id];
           if (!p) return null;
-          return get().createPresentation({ ...structuredClone(p), title: `${p.title} (copy)` });
+          return get().createPresentation({ ...structuredClone(p), ...ops.cloneGroups(p), title: `${p.title} (copy)` });
         },
         deletePresentation: (id) =>
           set((s) => {
@@ -1123,8 +1118,8 @@ export const useStore = create<AppState>()(
                   ...(s.live.slide?.presentationId === id ? (['slide'] as const) : []),
                   ...(s.live.announcement?.presentationId === id ? (['announcements'] as const) : []),
                 ]),
-                // Its slide on the stage screens only goes as well.
-                ...(s.live.stageSlide?.presentationId === id ? { stageSlide: null } : {}),
+                // Its slide on the stage screens only goes as well; another's stays.
+                stageSlide: s.live.stageSlide?.presentationId === id ? null : s.live.stageSlide,
               },
             };
           }),
@@ -1925,7 +1920,8 @@ export const useStore = create<AppState>()(
         },
         setAudioPaused: (paused) => set((s) => ({ live: { ...s.live, audioPaused: paused } })),
         restartAudio: () => set((s) => ({ live: { ...s.live, audioPaused: false, audioRestart: s.live.audioRestart + 1 } })),
-        setVideoInput: (input) => set((s) => ({ live: { ...s.live, videoInput: input } })),
+        // A camera takes the logo down, as putting media up does.
+        setVideoInput: (input) => set((s) => ({ live: { ...s.live, videoInput: input, logo: input ? false : s.live.logo } })),
         clearLayers: (layers) => set((s) => ({ live: clearLive(s.live, layers) })),
 
         setBibleDraft: (draft) =>
@@ -1957,7 +1953,7 @@ export const useStore = create<AppState>()(
           // The library chosen may have been deleted since.
           const { libraries } = get();
           const library = versesLibrary(libraries, category);
-          const id = get().createPresentation({ title, category: library, themeId: draft.themeId, ...cloneGroups(draft) });
+          const id = get().createPresentation({ title, category: library, themeId: draft.themeId, ...ops.cloneGroups(draft) });
           if (playlistId) get().addToPlaylist(id, undefined, playlistId);
           return id;
         },
@@ -1966,10 +1962,13 @@ export const useStore = create<AppState>()(
           const draft = s.presentations[BIBLE_DRAFT_ID];
           const target = s.presentations[presentationId];
           if (!draft || !target) return;
-          const copy = cloneGroups(draft);
+          const copy = ops.cloneGroups(draft);
+          // Written out in full, where an order isn't (then it's the groups', in turn).
+          const orderOf = (x: Pick<Presentation, 'groups' | 'arrangement'>) =>
+            x.arrangement.length ? x.arrangement : x.groups.map((g) => g.id);
           s.updatePresentation(presentationId, {
             groups: [...target.groups, ...copy.groups],
-            arrangement: [...(target.arrangement.length ? target.arrangement : target.groups.map((g) => g.id)), ...copy.arrangement],
+            arrangement: [...orderOf(target), ...orderOf(copy)],
           });
         },
         next: () => {
@@ -2016,18 +2015,21 @@ export const useStore = create<AppState>()(
           }
         },
         jumpToGroup: (letter) => {
-          // Pressing C goes to the next Chorus, V to the next Verse, and so on.
+          // Pressing C goes to the next Chorus, V to the next Verse, and so on: in the presentation on
+          // view, or, with none picked there, in the one that's live (as the arrow keys do).
           const s = get();
-          const pid = s.selectedPresentationId;
+          const selected = shownSelection(s);
+          const pid = selected ?? s.live.slide?.presentationId;
           const p = pid ? s.presentations[pid] : undefined;
-          if (!p) return;
+          if (!p || p.hidden) return;
           const seq = getSequence(p);
-          const live = s.live[layerOf(p)];
-          const from = live && isSelected(s, live) ? live.index : -1;
+          const live = selected ? s.live[layerOf(p)] : s.live.slide;
+          const from = live && (!selected || isSelected(s, live)) ? live.index : -1;
+          const item = selected ? s.selectedPlaylistItemId : live?.playlistItemId;
           const matches = (i: number) => seq[i].indexInGroup === 0 && seq[i].group.name.toLowerCase().startsWith(letter.toLowerCase());
           for (let step = 1; step <= seq.length; step++) {
             const i = (from + step) % seq.length;
-            if (matches(i)) return s.goLive(p.id, i, s.selectedPlaylistItemId);
+            if (matches(i)) return s.goLive(p.id, i, item);
           }
         },
         // Putting media up takes the logo down, as showing a slide does (goLive).
@@ -2137,8 +2139,13 @@ export const useStore = create<AppState>()(
 
         importLibrary: (data) => {
           const libraries = librariesFor(data.libraries, data.presentations);
+          const countdown = data.settings?.countdown;
           set((s) => ({
             ...upgradeTransitions(data),
+            // The countdown as it's set in the backup, as at launch, unless one is running.
+            timer: s.timer.running
+              ? s.timer
+              : { ...initialTimer, ...countdown, remainingMs: countdown?.durationMs ?? initialTimer.durationMs },
             // Settings added since the backup was made take their defaults, as at launch (merge);
             // favorite screens are this computer's, like its displays, unless the backup has some.
             settings: {

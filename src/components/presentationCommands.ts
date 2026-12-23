@@ -12,7 +12,7 @@ import { getSequence } from '../lyrics';
 import { notify } from '../notices';
 import { useStore, type AppState } from '../store';
 import type { ClearLayer, LiveSlideRef } from '../types';
-import { isTypingTarget, typesCharacter } from '../util';
+import { isTypingTarget, shortcutKey, typesCharacter } from '../util';
 import type { ContextEntries } from './ContextMenu';
 import { selectedSlides } from './editCommands';
 import { shortcut } from './ui';
@@ -191,16 +191,17 @@ function commandFor(e: KeyboardEvent): string | null {
   const mod = e.metaKey || e.ctrlKey;
   if (!mod && !e.altKey && !e.shiftKey && F_KEYS[e.key]) return F_KEYS[e.key];
   if (!mod) return null;
+  const key = shortcutKey(e);
   // AltGr+L types "ł" on a Polish keyboard.
-  if (e.altKey) return !e.shiftKey && e.code === 'KeyL' && !typesCharacter(e) ? 'reveal-in-library' : null;
-  if (e.shiftKey) return e.code === 'KeyN' ? 'new-slide' : e.code === 'KeyL' ? 'show-triggered-announcement' : null;
+  if (e.altKey) return !e.shiftKey && key === 'KeyL' && !typesCharacter(e) ? 'reveal-in-library' : null;
+  if (e.shiftKey) return key === 'KeyN' ? 'new-slide' : key === 'KeyL' ? 'show-triggered-announcement' : null;
   const keys: Record<string, string> = {
     ArrowRight: 'next-background',
     ArrowLeft: 'prev-background',
     KeyL: 'show-triggered',
     Digit0: 'stage-only',
   };
-  return keys[e.code] ?? null;
+  return keys[key] ?? null;
 }
 
 /** When each command was last run from a key, so the desktop menu's copy of the same press is skipped. */

@@ -2,8 +2,10 @@
  * HEIC (and HEIF) photos, the format iPhones take pictures in, become plain JPEGs when they're
  * added to the media bin, so every screen and browser can show them. Safari and the Mac app
  * decode HEIC themselves; elsewhere a HEIC decoder (libheif, via heic-to) is loaded the first
- * time one is needed.
+ * time one is needed. TIFF pictures become JPEGs too, or PNGs if they're see-through (a logo),
+ * where the web view can read them: on a Mac.
  */
+import { decodeImage, releaseImage } from './pictures';
 
 /** The longest side a converted photo keeps: plenty for a 4K screen, and much smaller files than a 48 MP original. */
 export const MAX_SIDE = 3840;
@@ -45,28 +47,54 @@ async function decode(file: Blob): Promise<ImageBitmap> {
   }
 }
 
-/** A JPEG of a HEIC photo, the same name with .jpg, no larger than MAX_SIDE on its longest side. */
-export async function heicToJpeg(file: File): Promise<File> {
-  const bitmap = await decode(file);
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+/** Whether any of a picture is see-through, from a small copy of it. */
+function seeThrough(image: ImageBitmap | HTMLImageElement): boolean {
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+  ctx.drawImage(image, 0, 0, 256, 256);
+  const { data } = ctx.getImageData(0, 0, 256, 256);
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true;
+  return false;
+}
+
+/** A picture saved again as a JPEG (or PNG), under its own name, no larger than MAX_SIDE on its longest side. */
+async function savedAs(type: 'image/jpeg' | 'image/png', file: File, image: ImageBitmap | HTMLImageElement): Promise<File> {
+  const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('No canvas to draw on');
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const jpeg = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY));
-  if (!jpeg) throw new Error('The photo could not be saved as a JPEG');
-  return new File([jpeg], `${file.name.replace(/\.(heic|heif)$/i, '')}.jpg`, { type: 'image/jpeg', lastModified: file.lastModified });
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  releaseImage(image);
+  const saved = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, QUALITY));
+  if (!saved) throw new Error('The picture could not be saved');
+  const name = `${file.name.replace(/\.(heic|heif|tiff?)$/i, '')}.${type === 'image/png' ? 'png' : 'jpg'}`;
+  return new File([saved], name, { type, lastModified: file.lastModified });
+}
+
+/** A JPEG of a HEIC photo. */
+export const heicToJpeg = async (file: File): Promise<File> => savedAs('image/jpeg', file, await decode(file));
+
+/** TIFF pictures, from designers and scanners. */
+export const isTiff = (file: Blob & { name?: string }): boolean =>
+  /^image\/(x-)?tiff?$/i.test(file.type) || (!file.type && /\.tiff?$/i.test(file.name ?? ''));
+
+/** A JPEG of a TIFF picture, or a PNG if some of it is see-through. */
+async function convertTiff(file: File): Promise<File> {
+  const image = await decodeImage(new Blob([file], { type: 'image/tiff' }));
+  if (!image) throw new Error('This computer can’t read it');
+  return savedAs(seeThrough(image) ? 'image/png' : 'image/jpeg', file, image);
 }
 
 /**
- * The files to add, with HEIC photos converted to JPEG. Photos that can't be converted are
- * left out and listed in `failed`.
+ * The files to add, with HEIC photos and TIFF pictures converted. Ones that can't be are left
+ * out, each with what to say about it in `failed`. `converted` counts the HEIC photos.
  */
-export async function convertHeicPhotos(
+export async function convertPhotos(
   files: File[],
   onProgress?: (count: number) => void,
 ): Promise<{ files: File[]; converted: number; failed: string[] }> {
@@ -75,16 +103,22 @@ export async function convertHeicPhotos(
   if (count) onProgress?.(count);
   const out: File[] = [];
   const failed: string[] = [];
+  let converted = 0;
   for (const [i, file] of files.entries()) {
-    if (!heic[i]) {
-      out.push(file);
-      continue;
-    }
-    try {
-      out.push(await heicToJpeg(file));
-    } catch {
-      failed.push(file.name);
-    }
+    if (heic[i])
+      try {
+        out.push(await heicToJpeg(file));
+        converted++;
+      } catch {
+        failed.push(`“${file.name}” couldn’t be converted from HEIC: the photo may be damaged.`);
+      }
+    else if (isTiff(file))
+      try {
+        out.push(await convertTiff(file));
+      } catch {
+        failed.push(`“${file.name}” is a TIFF picture, which can’t be read on this computer. Save it as a PNG or JPEG, and add that.`);
+      }
+    else out.push(file);
   }
-  return { files: out, converted: count - failed.length, failed };
+  return { files: out, converted, failed };
 }

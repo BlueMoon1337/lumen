@@ -36,11 +36,13 @@ import { centerOn, snapToCenter, SNAP_PX } from '../snap';
 import { drawDeckSlide, deckImagePaths, type Images } from '../deckRender';
 import { imagesFor, loadEditable, makeKeynoteEditable, NeedsKeynote, saveEditable, storeSlideImage } from '../deckSlides';
 import { htmlToText, textToHtml } from '../deckTextDom';
+import { convertPhotos } from '../heic';
 import { getMediaBlob, useMedia } from '../media';
 import { notify } from '../notices';
 import { deckFileOf } from '../slideshows';
 import { useStore } from '../store';
 import type { Group, MediaItem, Presentation, Slide } from '../types';
+import { followPointer } from '../util';
 import { openContextMenu, type ContextEntries } from './ContextMenu';
 import { setCanvasCommands, type EditCommand } from './editCommands';
 import {
@@ -170,6 +172,8 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
   const commit = (next: DeckSlide) => {
     setWork(next);
     setDrag(null);
+    // What follows in the same event starts from this: dragging a shape first keeps the words being typed in another.
+    latest.current = { ...latest.current, shown: next };
     if (!base) return;
     pending.current++;
     void saveEditable(p.id, slide.id, { ...base, slide: next })
@@ -249,13 +253,13 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
 
   // ---- Dragging ----------------------------------------------------------------------------------
   const startDrag = (e: ReactPointerEvent, i: number, how: 'move' | 'rotate' | HandleDir) => {
-    if (!shown || e.button !== 0) return;
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     areaRef.current?.focus();
-    const from = shown;
-    const el = from.elements[i];
-    if (!el || el.template) return;
+    const from = latest.current.shown;
+    const el = from?.elements[i];
+    if (!from || !el || el.template) return;
     const start = toSlide(e.clientX, e.clientY);
     let moved = false;
     let next: DeckSlide | null = null;
@@ -281,14 +285,10 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
       next = updateElement(from, i, () => changed);
       setDrag(next);
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    followPointer(onMove, () => {
       if (moved && next) commit(next);
       else setDrag(null);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    });
   };
 
   const onCanvasDown = (e: ReactPointerEvent) => {
@@ -377,9 +377,10 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
   };
 
   const add = (e: DeckElement) => {
-    if (!shown) return;
-    const r = addElement(shown, e);
-    commit(r.slide);
+    const { shown: sl, commit: save } = latest.current;
+    if (!sl) return;
+    const r = addElement(sl, e);
+    save(r.slide);
     setSelected(r.index);
     setTab('shape');
     areaRef.current?.focus();
@@ -388,7 +389,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
   const addPicture = async (blob: Blob) => {
     try {
       const stored = await storeSlideImage(blob);
-      if (shown) add(newPicture(stored.id, stored, width, height));
+      add(newPicture(stored.id, stored, width, height));
     } catch (e) {
       notify(`Couldn’t add the picture: ${e instanceof Error ? e.message : String(e)}`, 'error');
     }
@@ -467,7 +468,13 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
                 <PicturePicker
                   onFile={() => {
                     setPop(null);
-                    void pickFiles('image/*', false, 'Pictures').then(([f]) => f && addPicture(f));
+                    // An iPhone photo or a TIFF is converted first, as one added to the media bin is.
+                    void pickFiles('image/*', false, 'Pictures')
+                      .then(convertPhotos)
+                      .then(({ files: [f], failed: [why] }) => {
+                        if (f) void addPicture(f);
+                        else if (why) notify(why, 'error', 9000);
+                      });
                   }}
                   onMedia={(m) => {
                     setPop(null);

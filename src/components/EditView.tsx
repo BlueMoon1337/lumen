@@ -16,8 +16,7 @@ import { getSequence, UNNAMED_GROUP } from '../lyrics';
 import { linkedText } from '../textEffects';
 import { canUngroup } from '../slideOps';
 import { centered, centerOn, snapToCenter, SNAP_PX, type Rect } from '../snap';
-import { useMedia } from '../media';
-import { isTypingTarget } from '../util';
+import { followPointer, isTypingTarget } from '../util';
 import { useStore } from '../store';
 import {
   applyMark,
@@ -39,6 +38,7 @@ import {
   CANVAS_W,
   LinkedTimers,
   MediaStill,
+  MediaThumb,
   slideBoxStyle,
   SlidePreview,
   SlideText,
@@ -672,10 +672,9 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
 }
 
 function MediaChoice({ item, onPick }: { item: MediaItem; onPick: () => void }) {
-  const media = useMedia(item.id);
   return (
     <button className="media-choice" onClick={onPick} title={item.name}>
-      {media && (item.kind === 'video' ? <video src={`${media.url}#t=0.5`} muted preload="metadata" /> : <img src={media.url} alt="" />)}
+      <MediaThumb mediaId={item.id} />
       <span>{item.name}</span>
     </button>
   );
@@ -816,14 +815,10 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
       const free = handle !== 'move' || ev.metaKey || ev.ctrlKey;
       setDraft(free ? next : rectInset(snapToCenter(insetRect(next), 100, 100, { x: (SNAP_PX / cw) * 100, y: (SNAP_PX / ch) * 100 })));
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    followPointer(onMove, () => {
       if (moved && draftRef.current) commitInset(draftRef.current);
       setDraft(null);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    });
   };
 
   const onKeyDown = (e: ReactKeyboardEvent) => {

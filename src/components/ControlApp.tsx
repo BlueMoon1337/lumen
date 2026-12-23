@@ -11,7 +11,7 @@ import { startScreenManager } from '../outputs';
 import { startPlayerRemote } from '../remote';
 import { useStore } from '../store';
 import { editorHistoryState, onEditorHistory } from '../richText';
-import { isTypingTarget } from '../util';
+import { isTypingTarget, shortcutKey } from '../util';
 import { AskHost, isAsking } from './Ask';
 import { AudioPlayer } from './AudioPlayer';
 import { BibleView } from './BibleView';
@@ -79,9 +79,10 @@ function useUndoKeys() {
     });
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || isTypingTarget(e.target)) return;
-      const command = e.code === 'KeyZ' ? (e.shiftKey ? 'redo' : 'undo') : e.code === 'KeyY' && !e.shiftKey ? 'redo' : null;
+      const key = shortcutKey(e);
+      const command = key === 'KeyZ' ? (e.shiftKey ? 'redo' : 'undo') : key === 'KeyY' && !e.shiftKey ? 'redo' : null;
       // The desktop menu has ⌘Z and ⇧⌘Z; Ctrl+Y isn't on it.
-      if (!command || (bridge && e.code === 'KeyZ')) return;
+      if (!command || (bridge && key === 'KeyZ')) return;
       e.preventDefault();
       runHistoryCommand(command);
     };
@@ -271,8 +272,9 @@ function useFileCommands() {
     }
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || isTypingTarget(e.target)) return;
+      const key = shortcutKey(e);
       const action =
-        e.code === 'KeyI' && e.shiftKey ? () => void importFileCommand() : e.code === 'KeyN' && !e.shiftKey ? newPresentationCommand : null;
+        key === 'KeyI' && e.shiftKey ? () => void importFileCommand() : key === 'KeyN' && !e.shiftKey ? newPresentationCommand : null;
       if (!action) return;
       e.preventDefault();
       action();

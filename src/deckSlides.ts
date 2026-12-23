@@ -6,12 +6,13 @@
  */
 import type { Deck, DeckElement, DeckSlide, EditableSlide } from './deck';
 import { blankSlideLike, slideWordsOf, withWords } from './deckEdit';
-import { decodeImage, deckImagePaths, fileImage, renderDeckSlide, type Images } from './deckRender';
+import { deckImagePaths, fileImage, renderDeckSlide, type Images } from './deckRender';
 import { parsePptx } from './import/pptx';
 import { readZip } from './import/zip';
 import { joinStep, type Step } from './history';
 import { getMediaBlob, putMediaBlob } from './media';
 import { notify } from './notices';
+import { decodeImage, releaseImage } from './pictures';
 import * as ops from './slideOps';
 import { deckFileOf, isSlideshow } from './slideshows';
 import { useStore } from './store';
@@ -63,7 +64,12 @@ export async function loadEditable(p: Presentation, slide: Slide): Promise<Edita
   return { width: deck.width, height: deck.height, slide: structuredClone(found) };
 }
 
+/**
+ * Pictures decoded for the slides being edited, the one used last at the end. Only so many are
+ * kept: a photo takes some 50 MB decoded, and a presentation can have a hundred.
+ */
 const decoded = new Map<string, Promise<CanvasImageSource | null>>();
+const KEEP_DECODED = 16;
 
 /** The pictures a slide's model uses: from its PowerPoint file, or stored in Lumen ("media:<id>"). */
 export async function imagesFor(fileId: string | undefined, slide: DeckSlide): Promise<Images> {
@@ -82,21 +88,25 @@ export async function imagesFor(fileId: string | undefined, slide: DeckSlide): P
           const blob = fileImage(path, (await openDeck(fileId)).files);
           return blob ? decodeImage(blob) : null;
         })();
-        decoded.set(key, image);
         // A picture that couldn't be read is tried again next time, not remembered as failed.
         image.catch(() => decoded.delete(key));
-      }
+      } else decoded.delete(key);
+      decoded.set(key, image);
       images.set(path, await image.catch(() => null));
     }),
   );
+  // The ones used longest ago go. (A slide still showing one keeps it until it's done with it.)
+  for (const key of [...decoded.keys()].slice(0, Math.max(0, decoded.size - KEEP_DECODED))) decoded.delete(key);
   return images;
 }
 
 /** Stores a picture added on a slide, for the model to use as "media:<id>". */
 export async function storeSlideImage(blob: Blob): Promise<{ id: string; w: number; h: number }> {
-  const bitmap = await createImageBitmap(blob);
-  const size = { w: bitmap.width, h: bitmap.height };
-  bitmap.close();
+  const image = await decodeImage(blob);
+  if (!image) throw new Error('its format isn’t supported here, or its file is damaged. A PNG or JPEG works everywhere.');
+  // An SVG that doesn't say its size takes a square one.
+  const size = { w: image.width || 1000, h: image.height || 1000 };
+  releaseImage(image);
   const id = uid();
   await putMediaBlob(id, blob);
   return { id, ...size };

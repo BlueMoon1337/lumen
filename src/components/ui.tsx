@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { notify } from '../notices';
+import { followPointer } from '../util';
 import { isAsking } from './Ask';
 
 const paths = {
@@ -376,9 +377,10 @@ export const shortcut = (key: string, alt = false, shift = false) =>
 
 /** File extensions for the types a file input's `accept` names, for the desktop app's Open panel. */
 const EXTENSIONS_BY_TYPE: Record<string, string[]> = {
-  'image/*': ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'bmp', 'tif', 'tiff', 'avif'],
+  // TIFF only where it can be read (src/heic.ts).
+  'image/*': ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'svg', 'bmp', 'avif', ...(IS_MAC ? ['tif', 'tiff'] : [])],
   'video/*': ['mp4', 'm4v', 'mov', 'webm', 'mkv'],
-  'audio/*': ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'flac', 'aif', 'aiff'],
+  'audio/*': ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'opus', 'flac', 'aif', 'aiff', ...(IS_MAC ? ['caf'] : [])],
   'text/plain': ['txt'],
   'application/json': ['json'],
 };
@@ -692,15 +694,11 @@ export function useMarqueeSelect(opts: {
       moved = true;
       update();
     };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
+    followPointer(onMove, () => {
       window.clearInterval(timer);
       setBox(null);
       if (!moved && !adding) opts.select([]);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    });
   };
   const marquee = box && <div className="marquee" style={box} />;
   return { ref, onPointerDown, marquee };

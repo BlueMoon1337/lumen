@@ -69,6 +69,27 @@ export function typesCharacter(e: { key?: string; ctrlKey: boolean; altKey: bool
   return key === 'Dead' || ([...key].length === 1 && !/[a-z0-9]/i.test(key));
 }
 
+/**
+ * The key pressed, for a shortcut, named as `code` names keys ("KeyZ"): by the letter it types, as
+ * the menus' own shortcuts go, not by its place. A German keyboard has Z where `code` says KeyY and
+ * a French one Q where it says KeyA, so going by place, ⌘Z was Redo and ⌘Q was Select All there.
+ * It does go by place when the key types no Latin letter: a Russian keyboard, or ⌥C's "ç".
+ */
+export function shortcutKey(e: { key?: string; code: string; altKey?: boolean }): string {
+  const key = e.key ?? '';
+  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
+  // Punctuation where that letter is on an American keyboard (Dvorak's "," at KeyW) isn't the letter.
+  if (!e.altKey && e.code.startsWith('Key') && /^[!-~]$/.test(key)) return '';
+  return e.code;
+}
+
+/**
+ * Whether a key press belongs to an input method, while Japanese, Chinese or Korean is typed: the
+ * Return that accepts a word, the Escape that drops it. (The Mac's web view ends the word first,
+ * and only the key code, 229, still says so.)
+ */
+export const isComposing = (e: Pick<KeyboardEvent, 'isComposing' | 'keyCode'>): boolean => e.isComposing || e.keyCode === 229;
+
 export function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
@@ -97,4 +118,49 @@ export async function readTextFile(file: Blob): Promise<string> {
  */
 export function windowsSafeName(name: string): string {
   return name.replace(/[. ]+$/, '').replace(/^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?=\.|$)/i, '$1_');
+}
+
+/** The start of some text that fits in so many bytes of UTF-8, in whole characters. */
+export function fitBytes(text: string, bytes: number): string {
+  const encoder = new TextEncoder();
+  if (encoder.encode(text).length <= bytes) return text;
+  let out = '';
+  let left = bytes;
+  for (const ch of text) {
+    left -= encoder.encode(ch).length;
+    if (left < 0) break;
+    out += ch;
+  }
+  return out;
+}
+
+/**
+ * How long a file's name is let be, without its extension. A disk takes 255 bytes in all (a Chinese
+ * letter is 3 of them), and " 12" or ".lumen-part" may go on the end.
+ */
+export const NAME_BYTES = 200;
+
+/** The name a media file is saved under: its own, as far as the disk allows. */
+export function diskFileName(name: string): string {
+  const clean = name
+    .replace(/[/\\:*?"<>|\u0000-\u001f]/g, '-')
+    .replace(/^[.\s]+/, '')
+    .trimEnd();
+  const ext = /\.[a-z0-9]{1,8}$/i.exec(clean)?.[0] ?? '';
+  const stem = clean.slice(0, clean.length - ext.length);
+  const fit = fitBytes(stem, NAME_BYTES);
+  return windowsSafeName(fit === stem ? clean : fit.trimEnd() + ext) || 'Untitled';
+}
+
+/** Follows the pointer from here until it's let go of, or taken away (a touch the system made a gesture of). */
+export function followPointer(onMove: (e: PointerEvent) => void, onEnd: () => void) {
+  const end = () => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+    onEnd();
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
 }

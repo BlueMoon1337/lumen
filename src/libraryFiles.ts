@@ -27,6 +27,10 @@ const load = (): Written => {
 
 const libraryFolder = (name: string): LumenFolder => `Libraries/${safeFileName(name, 'Library')}`;
 
+const pathOf = (f: { folder: string; name: string }) => `${f.folder}/${f.name}`;
+/** The same for names that differ only in letter case: one and the same file on a Mac's or Windows' disk. */
+const placeOf = (f: { folder: string; name: string }) => pathOf(f).toLowerCase();
+
 /** Where a presentation's file goes: its library's folder, and its title (numbered when two match). */
 export function plannedFiles(
   presentations: Presentation[],
@@ -76,6 +80,30 @@ export function syncLibraryFiles(): Promise<void> {
   return again;
 }
 
+/** Whether files that have gone missing were looked for, once a session. */
+let looked = false;
+
+/** Marks files that aren't in the folder any more (deleted in Finder, or by mistake) as not written, so they're made again. */
+async function findMissing(written: Written) {
+  const stamps = window.lumenDesktop?.lumenFileStamps;
+  if (looked || !stamps) return;
+  const byFolder = new Map<LumenFolder, string[]>();
+  for (const [id, { folder }] of Object.entries(written)) {
+    if (!byFolder.has(folder)) byFolder.set(folder, []);
+    byFolder.get(folder)!.push(id);
+  }
+  for (const [folder, ids] of byFolder) {
+    const there = await stamps(
+      folder,
+      ids.map((id) => written[id].name),
+    );
+    ids.forEach((id, i) => {
+      if (there[i] === null) written[id].at = 0;
+    });
+  }
+  looked = true;
+}
+
 /** Writes, moves and removes presentation files to match the library. */
 async function runSync() {
   const desktop = window.lumenDesktop;
@@ -84,30 +112,38 @@ async function runSync() {
     await desktop.lumenFolder();
     const s = useStore.getState();
     const written = load();
+    // Not being able to look mustn't keep the rest from being written.
+    await findMissing(written).catch(() => {});
     const shown = Object.values(s.presentations).filter((p) => !p.hidden);
     const libraryName = (id: string) => s.libraries.find((l) => l.id === id)?.name ?? 'Other';
     const plan = plannedFiles(shown, libraryName, written);
+    const before = new Map(Object.values(written).map(({ folder, name }) => [placeOf({ folder, name }), { folder, name }]));
+    const taken = new Set(Object.values(plan).map(placeOf));
+    const remove = (f: { folder: LumenFolder; name: string }) => desktop.removeLumenFile!(f.folder, f.name).catch(() => {});
+    // A file left behind goes, unless its place is another presentation's now: two songs swapped
+    // titles, or a library brought back from a backup has the same songs under other ids.
+    const leave = async (f: { folder: LumenFolder; name: string }) => {
+      if (!taken.has(placeOf(f))) await remove(f);
+    };
     for (const p of shown) {
       const to = plan[p.id];
       const was = written[p.id];
-      const moved = was && (was.folder !== to.folder || was.name !== to.name);
-      if (!was || moved || was.at !== p.updatedAt) {
-        try {
-          // Only the letter case changed: on a Mac's or Windows' disk that's the same file, so the old one goes first
-          // (removed after, it would take the new one with it).
-          const samePath = moved && `${was.folder}/${was.name}`.toLowerCase() === `${to.folder}/${to.name}`.toLowerCase();
-          if (samePath) await desktop.removeLumenFile(was.folder, was.name).catch(() => {});
-          await desktop.writeFinderFile(to.folder, to.name, encodeJson(presentationFile(s, p.id)));
-          if (moved && !samePath) await desktop.removeLumenFile(was.folder, was.name).catch(() => {});
-          written[p.id] = { ...to, at: p.updatedAt };
-        } catch {
-          // Tried again at the next change.
-        }
+      const moved = was && pathOf(was) !== pathOf(to);
+      if (was && !moved && was.at === p.updatedAt) continue;
+      try {
+        // Under the same name in another letter case, it would keep the old one: that goes first.
+        const there = before.get(placeOf(to));
+        if (there && pathOf(there) !== pathOf(to)) await remove(there);
+        await desktop.writeFinderFile(to.folder, to.name, encodeJson(presentationFile(s, p.id)));
+        if (moved) await leave(was);
+        written[p.id] = { ...to, at: p.updatedAt };
+      } catch {
+        // Tried again at the next change.
       }
     }
     for (const id of Object.keys(written)) {
       if (plan[id]) continue;
-      await desktop.removeLumenFile(written[id].folder, written[id].name).catch(() => {});
+      await leave(written[id]);
       delete written[id];
     }
     try {

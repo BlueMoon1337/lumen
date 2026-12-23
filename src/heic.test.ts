@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHeic, looksLikeHeic } from './heic';
+import { convertPhotos, isHeic, isTiff, looksLikeHeic } from './heic';
 
 /** The start of an ISO media file: an ftyp box with a major brand and compatible brands. */
 const ftyp = (major: string, ...compatible: string[]) => {
@@ -37,5 +37,25 @@ describe('HEIC photos', () => {
     expect(await isHeic(new File([ftyp('heic', 'mif1', 'heic')], 'photo'))).toBe(true);
     expect(await isHeic(new File([ftyp('heic')], 'photo.jpg', { type: 'image/jpeg' }))).toBe(false);
     expect(await isHeic(new File([ftyp('isom')], 'clip.mp4', { type: 'video/mp4' }))).toBe(false);
+  });
+});
+
+describe('TIFF pictures', () => {
+  it('are known by type, or by name when a file has no type', () => {
+    expect(isTiff(new File([], 'Logo.tif', { type: 'image/tiff' }))).toBe(true);
+    expect(isTiff(new File([], 'Logo.TIF'))).toBe(true);
+    expect(isTiff(new File([], 'Scan.tiff'))).toBe(true);
+    expect(isTiff(new File([], 'Logo.png', { type: 'image/png' }))).toBe(false);
+    expect(isTiff(new File([], 'Logo.tif.zip'))).toBe(false);
+  });
+
+  it('that can’t be read here are left out, and named, rather than added as a blank picture', async () => {
+    const png = new File([new Uint8Array(4)], 'Welcome.png', { type: 'image/png' });
+    const { files, failed, converted } = await convertPhotos([new File([new Uint8Array(4)], 'Logo.tif', { type: 'image/tiff' }), png]);
+    expect(files).toEqual([png]);
+    expect(converted).toBe(0);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toContain('Logo.tif');
+    expect(failed[0]).toContain('PNG or JPEG');
   });
 });
