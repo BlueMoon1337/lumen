@@ -2,7 +2,7 @@
 //! src/outputs.ts): one per display, fullscreen and showing every output that goes to that
 //! display, or a plain window for an output with no display of its own.
 
-use crate::displays::{monitor_id, put};
+use crate::displays::{monitor_id, points, put};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -206,6 +206,16 @@ fn build(
         .background_throttling(crate::KEEP_RUNNING)
         .disable_drag_drop_handler();
     builder = match target {
+        // A Mac makes a window on the operator's screen unless told where, and moves it after it's shown:
+        // the output would cover the controls for a moment on its way.
+        Some(m) if cfg!(target_os = "macos") => {
+            let (at, size) = points(*m.position(), *m.size(), m.scale_factor());
+            builder
+                .decorations(false)
+                .visible(false)
+                .position(at.x, at.y)
+                .inner_size(size.width, size.height)
+        }
         Some(_) => builder.decorations(false).visible(false),
         None => builder.inner_size(960.0, 540.0),
     };

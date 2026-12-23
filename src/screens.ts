@@ -410,6 +410,16 @@ export function activeOutputs(setup: ScreenSetup, displays: DetectedDisplay[]): 
   );
 }
 
+/**
+ * The Automatic outputs left without a display by one being unplugged, with no other to go to. They
+ * wait for one: as windows they came up over the operator's controls and took the keyboard, because
+ * a projector's cable came loose in the middle of a service.
+ */
+export function lostDisplay(setup: ScreenSetup, before: DetectedDisplay[], after: DetectedDisplay[]): string[] {
+  const had = new Set(activeOutputs(setup, before).flatMap((p) => (p.status === 'display' ? [p.key] : [])));
+  return activeOutputs(setup, after).flatMap((p) => (p.status === 'window' && had.has(p.key) ? [p.key] : []));
+}
+
 // ---- Output windows ---------------------------------------------------------------
 
 /**

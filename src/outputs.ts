@@ -1,6 +1,15 @@
 import { create } from 'zustand';
 import { notify } from './notices';
-import { activeOutputs, favoritePluggedIn, hostRoute, launchAudience, planHosts, type DetectedDisplay, type OutputHost } from './screens';
+import {
+  activeOutputs,
+  favoritePluggedIn,
+  hostRoute,
+  launchAudience,
+  lostDisplay,
+  planHosts,
+  type DetectedDisplay,
+  type OutputHost,
+} from './screens';
 import { useStore } from './store';
 import type { PairedPlayer, PairPrompt, RemoteRequest, RemoteStatus } from './remote';
 import type { ScreenKind } from './types';
@@ -200,9 +209,11 @@ interface DisplayState {
   access: ScreenAccess;
   /** Keys of the output windows that are open (see hostKey). */
   openHosts: string[];
+  /** Desktop: the outputs (PlannedOutput keys) waiting for a display since theirs was unplugged (see lostDisplay). */
+  waiting: string[];
 }
 
-export const useDisplays = create<DisplayState>(() => ({ displays: [], access: 'unsupported', openHosts: [] }));
+export const useDisplays = create<DisplayState>(() => ({ displays: [], access: 'unsupported', openHosts: [], waiting: [] }));
 
 const desktop = () => window.lumenDesktop;
 
@@ -248,16 +259,20 @@ function fromScreenDetails(details: ScreenDetails): DetectedDisplay[] {
 
 let screenDetails: ScreenDetails | null = null;
 
-function setDisplays(next: DetectedDisplay[]) {
+function setDisplays(next: DetectedDisplay[], waiting: string[] = []) {
   const before = useDisplays.getState().displays;
-  useDisplays.setState({ displays: next });
+  useDisplays.setState({ displays: next, waiting });
   if (!before.length) return;
   // Say when a TV or projector is plugged in or unplugged.
   const names = (list: DetectedDisplay[]) => new Set(list.map((d) => d.label));
   const was = names(before);
   const now = names(next);
   for (const d of next) if (!was.has(d.label)) notify(`${d.label} connected.`, 'success');
-  for (const d of before) if (!now.has(d.label)) notify(`${d.label} disconnected. Outputs on it come back when it is reconnected.`, 'info');
+  // A browser only opens windows at a click.
+  const back = desktop()
+    ? 'Outputs on it come back when it is reconnected.'
+    : 'Once it’s reconnected, click Audience or Stage to show them again.';
+  for (const d of before) if (!now.has(d.label)) notify(`${d.label} disconnected. ${back}`, 'info');
 }
 
 async function watchScreenDetails() {
@@ -285,7 +300,10 @@ export async function requestScreenAccess() {
 
 /** One window per display (holding every output on it), or per output that has no display. */
 function desired(): { host: OutputHost; route: string; title: string }[] {
-  const hosts = planHosts(activeOutputs(useStore.getState().screens, useDisplays.getState().displays));
+  const { displays, waiting } = useDisplays.getState();
+  const hosts = planHosts(
+    activeOutputs(useStore.getState().screens, displays).filter((p) => p.status === 'display' || !waiting.includes(p.key)),
+  );
   // Output windows are silent: the live video's sound plays from the control window (MediaClock).
   return hosts.map((host) => ({
     host,
@@ -471,7 +489,8 @@ export function startScreenManager(): () => void {
       bridge.onDisplaysChanged((next) => {
         const before = useDisplays.getState().displays;
         if (!ready) changed = next;
-        setDisplays(next);
+        const lost = ready ? lostDisplay(useStore.getState().screens, before, next) : [];
+        setDisplays(next, [...useDisplays.getState().waiting, ...lost]);
         // Before launch has looked at the displays, it decides.
         if (ready) connectFavorite(before, next);
       }),
@@ -491,6 +510,14 @@ export function startScreenManager(): () => void {
     let lastPlan = '';
     const sync = () => {
       if (!ready) return;
+      // One switched off, or on a display again, no longer waits for one.
+      const { waiting, displays } = useDisplays.getState();
+      const still = waiting.length
+        ? activeOutputs(useStore.getState().screens, displays).flatMap((p) =>
+            p.status === 'window' && waiting.includes(p.key) ? [p.key] : [],
+          )
+        : waiting;
+      if (still.length < waiting.length) return useDisplays.setState({ waiting: still });
       const requests = desktopRequests();
       const plan = JSON.stringify(requests);
       if (plan !== lastPlan) {
@@ -505,6 +532,8 @@ export function startScreenManager(): () => void {
     sync();
     resendOutputs = () => {
       lastPlan = '';
+      // Asked for by a click, an output with no display opens as a window.
+      useDisplays.setState({ waiting: [] });
       sync();
     };
     cleanups.push(() => (resendOutputs = null));

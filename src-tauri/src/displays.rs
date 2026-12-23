@@ -42,7 +42,7 @@ pub fn monitor_id(m: &Monitor) -> u32 {
 }
 
 /// A display's own pixels as macOS's points.
-fn points(position: PhysicalPosition<i32>, size: PhysicalSize<u32>, scale: f64) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+pub fn points(position: PhysicalPosition<i32>, size: PhysicalSize<u32>, scale: f64) -> (LogicalPosition<f64>, LogicalSize<f64>) {
     (position.to_logical(scale), size.to_logical(scale))
 }
 

@@ -9,6 +9,11 @@ export default defineConfig({
   // The HEIC decoder loads only when a HEIC photo is added; bundle it up front in development so
   // its first use doesn't reload the page.
   optimizeDeps: { include: ['heic-to'] },
-  // That decoder (libheif) is about 3 MB on its own, in a file of its own.
-  build: { chunkSizeWarningLimit: 3300 },
+  build: {
+    // The oldest web view Lumen runs in is macOS 12.3's (Safari 15.4). Vite's own choice is newer, and wrote the
+    // small-window rules in styles.css in a way only macOS 13.3 and later read.
+    target: ['safari15.4', 'chrome111', 'edge111', 'firefox114'],
+    // The HEIC decoder (libheif) is about 3 MB on its own, in a file of its own.
+    chunkSizeWarningLimit: 3300,
+  },
 });

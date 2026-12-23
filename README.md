@@ -31,6 +31,8 @@ Click **Audience** or **Stage** in the toolbar to open the output windows. In Ch
 
 ### As a desktop app
 
+Lumen runs on macOS 12.3 or later, and on Windows 10 and 11.
+
 The desktop app is built with [Tauri](https://tauri.app). It's a small native app that uses the web engine already in the computer (Safari's on a Mac, WebView2 on Windows) instead of bundling a browser. It opens each output fullscreen on its display, adds ProPresenter's menus (File, Edit, Presentation and **Screens**: ⌘1 Audience, ⌘2 Stage, Live looks, Edit Looks…, Edit Layouts…, ⌥⌘1 Configure Screens…, Capture), and lists displays by their real names. Outputs come up as soon as an HDMI cable goes in and return when an unplugged screen is reconnected.
 
 One-time setup:
@@ -441,7 +443,7 @@ Open **Configure Screens…** from the Screens menu (desktop app), the More menu
   - **Placeholder:** reserves an output for a display that isn't there yet, at a size you pick. It shows nowhere.
   - **Disconnected: E65-E0:** an assigned display that's unplugged. The output comes back when that display is plugged in again, matched by name and size.
 
-  Lumen also offers **Automatic**, which uses a display other than the one Lumen's controls are on, external screens first. Displays are listed by the name they report over HDMI or DisplayPort (for example "E65-E0"), with their resolution and refresh rate.
+  Lumen also offers **Automatic**, which uses a display other than the one Lumen's controls are on, external screens first. With no other display, turning a screen on shows it in a window. If its display is unplugged (a cable that comes loose), the output waits for one to come back rather than opening over the controls; click **Audience** or **Stage** to see it in a window meanwhile. Displays are listed by the name they report over HDMI or DisplayPort (for example "E65-E0"), with their resolution and refresh rate.
 
 - **Hardware → Output Target.** **Full** fills the display. **2 x 1**, **2 x 2** and **3 x 1** split one display's signal into regions; pick which region the output fills. **Custom** takes a pixel rectangle. This is for multi-display adapters such as a Matrox TripleHead2Go or a Datapath box, which take one wide signal and feed several projectors. Outputs that share a display share one window, each drawn in its region.
 - **Video Delay** holds the picture back by up to 120 frames, to line up with a delayed camera feed.

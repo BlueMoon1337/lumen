@@ -13,6 +13,7 @@ import {
   hostRoute,
   isFavorite,
   launchAudience,
+  lostDisplay,
   newOutput,
   newScreen,
   normalizeScreens,
@@ -63,6 +64,18 @@ describe('planning outputs', () => {
   it('never takes over the operator’s screen; falls back to a window', () => {
     const plan = planOutputs(setup(), [laptop]);
     expect(plan.map((p) => p.status)).toEqual(['window', 'window']);
+  });
+
+  it('tells which Automatic outputs an unplugged display leaves without one', () => {
+    const s = setup();
+    const [audience, stage] = s.screens.map((sc) => `${sc.id}:${sc.outputs[0].id}`);
+    expect(lostDisplay(s, [laptop, tv, projector], [laptop, projector])).toEqual([stage]); // The audience moves to the projector.
+    expect(lostDisplay(s, [laptop, tv, projector], [laptop])).toEqual([audience, stage]);
+    // Windows already, there's nothing to lose; nor for a screen that's off, or an output set to a display (it's disconnected).
+    expect(lostDisplay(s, [laptop], [laptop])).toEqual([]);
+    expect(lostDisplay({ ...s, stageEnabled: false }, [laptop, tv, projector], [laptop])).toEqual([audience]);
+    s.screens[0].outputs[0].display = { id: 7, label: 'E65-E0', width: 1920, height: 1080 };
+    expect(lostDisplay({ ...s, stageEnabled: false }, [laptop, tv], [laptop])).toEqual([]);
   });
 
   it('keeps an assigned display and reports it disconnected when unplugged', () => {

@@ -11,6 +11,15 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Macs before macOS 12.3 (and browsers as old) can't run Lumen: its window stayed blank, without a word.
+      if (typeof structuredClone !== 'function') {
+        document.getElementById('root').outerHTML =
+          '<p style="margin: 30vh auto 0; max-width: 32em; text-align: center; font: 16px/1.6 -apple-system, sans-serif; color: #ddd">' +
+          'Lumen needs macOS 12.3 or later. Update this Mac in System Preferences ▸ Software Update, then open Lumen again.' +
+          '<br /><br />In a web browser, Lumen needs a newer version of the browser.</p>';
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

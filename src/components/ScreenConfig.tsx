@@ -99,12 +99,13 @@ function Stepper({
   );
 }
 
-function statusOf(p: PlannedOutput | undefined, openHosts: string[], enabled: boolean): Status {
+function statusOf(p: PlannedOutput | undefined, openHosts: string[], enabled: boolean, waiting: string[]): Status {
   if (!p) return { text: '', tone: 'idle' };
   if (p.status === 'placeholder') return { text: 'Placeholder · not shown', tone: 'idle' };
   if (p.status === 'disconnected') return { text: 'Disconnected', tone: 'warn' };
   // Before the window: one on its display may be showing another kind of screen.
   if (!enabled) return { text: 'Screen off', tone: 'idle' };
+  if (p.status === 'window' && waiting.includes(p.key)) return { text: 'Waiting for a display', tone: 'warn' };
   if (openHosts.includes(hostKey(p))) return { text: p.status === 'window' ? 'Showing in a window' : 'Showing', tone: 'ok' };
   return { text: desktop() ? 'Opening…' : 'Click the screen switch to show', tone: 'idle' };
 }
@@ -200,6 +201,7 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
   const displays = useDisplays((s) => s.displays);
   const access = useDisplays((s) => s.access);
   const openHosts = useDisplays((s) => s.openHosts);
+  const waiting = useDisplays((s) => s.waiting);
   const s = useStore.getState();
   const [selectedId, setSelectedId] = useState<string | undefined>(setup.screens[0]?.id);
   const [outputId, setOutputId] = useState<string | undefined>();
@@ -241,7 +243,7 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
       {setup.screens
         .filter((x) => x.kind === kind)
         .map((x) => {
-          const states = usedOutputs(x).map((o) => statusOf(planFor(o), openHosts, enabledFor(kind)).tone);
+          const states = usedOutputs(x).map((o) => statusOf(planFor(o), openHosts, enabledFor(kind), waiting).tone);
           const tone = states.includes('warn') ? 'warn' : states.includes('ok') ? 'ok' : 'idle';
           const size = screenLayout(x);
           return (
@@ -268,7 +270,7 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
 
   const tile = (o: ScreenOutput, style?: CSSProperties) => {
     const p = planFor(o);
-    const st = statusOf(p, openHosts, enabledFor(screen.kind));
+    const st = statusOf(p, openHosts, enabledFor(screen.kind), waiting);
     return (
       <button
         key={o.id}
@@ -402,7 +404,7 @@ export function ScreenConfigDialog({ onClose }: { onClose: () => void }) {
               plan={plan}
               displays={displays}
               access={access}
-              status={statusOf(planFor(output), openHosts, enabledFor(screen.kind))}
+              status={statusOf(planFor(output), openHosts, enabledFor(screen.kind), waiting)}
             />
           </section>
         ) : (
