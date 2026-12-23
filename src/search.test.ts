@@ -20,4 +20,18 @@ describe('Search', () => {
     expect(searchPresentations(all, 'lanterns')).toEqual([{ id: hymn, title: 'Example Hymn Of Light', line: 'Lanterns glow' }]);
     expect(searchPresentations(all, '  ')).toEqual([]);
   });
+
+  it('finds words as they are now, a phrase that runs on to the next line too', () => {
+    const id = s().createPresentation({ title: 'Faroles' }, '[Verse 1]\nBrilla la canción\n<b>del</b> puerto\n\nSegunda línea');
+    const find = (q: string) => searchPresentations(s().presentations, q);
+    expect(find('cancion')).toEqual([{ id, title: 'Faroles', line: 'Brilla la canción' }]);
+    expect(find('la canción del puerto')).toEqual([{ id, title: 'Faroles', line: 'Brilla la canción' }]);
+    expect(find('del puerto')).toEqual([{ id, title: 'Faroles', line: 'del puerto' }]);
+    expect(find('segunda l')).toEqual([{ id, title: 'Faroles', line: 'Segunda línea' }]);
+    s().updateSlide(id, s().presentations[id].groups[0].slides[0].id, { text: 'Otra cosa' });
+    expect(find('cancion')).toEqual([]);
+    expect(find('otra cosa segunda')).toEqual([{ id, title: 'Faroles', line: 'Otra cosa' }]);
+    s().updatePresentation(id, { title: 'Luces' });
+    expect(find('luces')).toEqual([{ id, title: 'Luces' }]);
+  });
 });

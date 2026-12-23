@@ -197,9 +197,10 @@ describe('live control', () => {
     expect(shown()).toBe('d');
     s.updatePresentation(id, { arrangement: [chorus.id, v1.id, v2.id, chorus.id] });
     expect(useStore.getState().live.slide?.index).toBe(6);
-    // Gone, it leaves the place as it is.
+    // Gone (both times round), the next one shows in its place: here there's none.
     s.deleteSlide(id, chorus.slides[1].id);
-    expect(useStore.getState().live.slide?.index).toBe(6);
+    expect(useStore.getState().live.slide?.index).toBe(5);
+    expect(shown()).toBeUndefined();
     // A one-slide chorus twice in a row: the second time round comes in as a new slide.
     s.updatePresentation(id, { arrangement: [chorus.id, chorus.id] });
     s.goLive(id, 0);

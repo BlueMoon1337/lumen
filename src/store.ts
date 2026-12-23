@@ -2,9 +2,19 @@ import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
 import { deleteBibleText, type BibleMeta } from './bible';
 import { BIBLE_DRAFT_ID, BIBLE_LIVE_ID } from './bibleSlides';
-import { colorForGroup, getSequence, laidOutWords, parseLyrics, textGroupNames, writtenWords, type UnplacedRepeat } from './lyrics';
+import {
+  colorForGroup,
+  getSequence,
+  laidOutWords,
+  parseLyrics,
+  textGroupNames,
+  withNewlines,
+  writtenWords,
+  type UnplacedRepeat,
+} from './lyrics';
 import { applyPresets, groupPresets, upgradeGroupPresets } from './labels';
 import { deleteMediaBlob, storeMediaFile } from './media';
+import { mimeFromName } from './mime';
 import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScreens } from './screens';
 import { defaultThemes, seedMessages, seedPlaylist, seedPresentations } from './seed';
 import * as ops from './slideOps';
@@ -172,11 +182,14 @@ interface Actions {
 
   createPresentation(init: Partial<Presentation> & { title: string }, text?: string): string;
   updatePresentation(id: string, patch: Partial<Presentation>): void;
+  /** The same change to several (moved to a library together). */
+  updatePresentations(ids: string[], patch: Partial<Presentation>): void;
   setPresentationText(id: string, text: string): void;
   /** Adds presentations as they are (an imported file's), keeping their ids. */
   addPresentations(list: Presentation[]): void;
   duplicatePresentation(id: string): string | null;
   deletePresentation(id: string): void;
+  deletePresentations(ids: string[]): void;
 
   updateSlide(presentationId: string, slideId: string, patch: Partial<Slide>): void;
   updateGroup(presentationId: string, groupId: string, patch: Partial<Group>): void;
@@ -240,7 +253,6 @@ interface Actions {
   addPlaylist(name: string, items: PlaylistItem[]): string;
   renamePlaylist(id: string, name: string): void;
   deletePlaylist(id: string): void;
-  /** Adds a library to the sidebar, opens it and returns its id. */
   /** Changes what an audience screen shows in the live look. */
   updateLiveLook(screenId: string, patch: Partial<LookScreen>): void;
   /** Puts a saved look on the screens. */
@@ -258,6 +270,7 @@ interface Actions {
   /** Moves an object in front of (1) or behind (-1) the next one, or to the front or back (±Infinity). */
   restackStageObject(layoutId: string, objectId: string, by: number): void;
 
+  /** Adds a library to the sidebar, opens it and returns its id. */
   createLibrary(name: string): Category;
   renameLibrary(id: Category, name: string): void;
   setLibraryIcon(id: Category, icon: LibraryIcon): void;
@@ -275,8 +288,10 @@ interface Actions {
   updateTheme(id: string, patch: Partial<Theme>): void;
   deleteTheme(id: string): void;
 
-  /** Imports images, videos and audio (into a media playlist, if given) and returns what was added. */
-  /** `countdown`, `outro`: the videos are countdowns or outros (imported into that tab). */
+  /**
+   * Imports images, videos and audio (into a media playlist, if given) and returns what was added.
+   * `countdown`, `outro`: the videos are countdowns or outros (imported into that tab).
+   */
   addMediaFiles(
     files: File[],
     playlistId?: string | null,
@@ -584,44 +599,6 @@ export function upgradeTransitions<T extends Partial<LibraryData>>(data: T): T {
     }
   return data;
 }
-
-/** The types of the media files Lumen takes, by their extensions. */
-const MIME_BY_EXTENSION: Record<string, string> = {
-  mp4: 'video/mp4',
-  m4v: 'video/mp4',
-  mov: 'video/quicktime',
-  webm: 'video/webm',
-  mkv: 'video/x-matroska',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  heic: 'image/heic',
-  heif: 'image/heif',
-  svg: 'image/svg+xml',
-  bmp: 'image/bmp',
-  tif: 'image/tiff',
-  tiff: 'image/tiff',
-  avif: 'image/avif',
-  mp3: 'audio/mpeg',
-  m4a: 'audio/mp4',
-  wav: 'audio/wav',
-  aac: 'audio/aac',
-  ogg: 'audio/ogg',
-  flac: 'audio/flac',
-  aif: 'audio/aiff',
-  aiff: 'audio/aiff',
-  opus: 'audio/ogg',
-  caf: 'audio/x-caf',
-};
-
-/** The usual extension for a type ("video/mp4" → "mp4"), or "" for one Lumen doesn't know. */
-export const extensionForMime = (mime: string) =>
-  Object.keys(MIME_BY_EXTENSION).find((ext) => MIME_BY_EXTENSION[ext] === mime.toLowerCase()) ?? '';
-
-/** A file's type from its name, for files the system gave no type. */
-export const mimeFromName = (name: string) => MIME_BY_EXTENSION[name.split('.').pop()?.toLowerCase() ?? ''] ?? '';
 
 /** Which setting holds a tab's active item. */
 export const ACTIVE_SETTING = { outro: 'outroMediaId', logo: 'logoMediaId' } as const satisfies Record<MarkedTab, keyof Settings>;
@@ -944,6 +921,18 @@ function mergeParsed(
   return { groups, arrangement };
 }
 
+/** The library's songs, their soft returns line breaks (see withNewlines). One that's damaged is left as it is. */
+const softReturns = (all: Record<string, Presentation>): Record<string, Presentation> =>
+  Object.fromEntries(
+    Object.entries(all).map(([id, p]) => {
+      try {
+        return [id, withNewlines(p)];
+      } catch {
+        return [id, p];
+      }
+    }),
+  );
+
 /**
  * The library as saved, over the app as it starts. Saved settings from older versions may lack
  * newer keys, so they go over the defaults; the countdown comes back as it was last set.
@@ -961,52 +950,159 @@ export function mergeSaved(persisted: unknown, current: AppState): AppState {
   };
 }
 
+/** The library's place in local storage, and where one that Lumen couldn't read is put aside. */
+const LIBRARY = 'lumen-library';
+const UNREAD = 'lumen-unread';
+
+/** Libraries Lumen couldn't open with: where they're kept, as they were, until deleted in Settings ▸ Library. */
+export const unreadLibraries = (): string[] =>
+  typeof localStorage === 'undefined' ? [] : Object.keys(localStorage).filter((k) => /^lumen-unread\d*$/.test(k));
+
+/**
+ * The saved library couldn't be read (it's damaged, or there's a fault in Lumen), so Lumen opens with
+ * the sample one. Yours is put aside first, or the next change would be saved over it. While it's
+ * there, nothing is cleared away as unused either: its media (ControlApp), its songs' files (libraryFiles).
+ */
+function putAside() {
+  const text = localStorage.getItem(LIBRARY);
+  if (text === null) return;
+  let key = UNREAD;
+  for (let n = 2; localStorage.getItem(key) !== null; n++) key = `${UNREAD}${n}`;
+  // Moved, as there may not be room for it twice; under a name no longer than its own, it fits.
+  localStorage.removeItem(LIBRARY);
+  try {
+    localStorage.setItem(key, text);
+  } catch {
+    localStorage.setItem(LIBRARY, text);
+  }
+}
+
+/** How long changes are gathered while they keep coming (typing, a slider), so they're saved together. */
+const SAVE_EVERY_MS = 400;
+
+/**
+ * The library as it's saved: JSON.stringify's words, put together from the parts. Each part's (and
+ * each presentation's) are kept while it stays the same object, as the store never changes one in
+ * place, so saving writes out only what changed rather than a thousand songs for one letter typed.
+ */
+export function libraryText(value: StorageValue<LibraryData>, kept: WeakMap<object, string>, pack = (json: string) => json): string {
+  const text = (v: unknown): string | undefined => {
+    if (!v || typeof v !== 'object') return JSON.stringify(v);
+    let json = kept.get(v);
+    if (json === undefined) kept.set(v, (json = pack(JSON.stringify(v))));
+    return json;
+  };
+  const object = (o: object, of: (v: unknown, key: string) => string | undefined) => {
+    const parts: string[] = [];
+    for (const [key, v] of Object.entries(o)) {
+      const json = of(v, key);
+      if (json !== undefined) parts.push(`${JSON.stringify(key)}:${json}`);
+    }
+    return `{${parts.join(',')}}`;
+  };
+  const state = object(value.state, (v, key) => (key === 'presentations' && v ? object(v, text) : text(v)));
+  return `{"state":${state},"version":${JSON.stringify(value.version)}}`;
+}
+
+/**
+ * JSON with letters past ÿ written as codes (\u2019). A Mac's web view keeps text in one byte a
+ * letter until one letter needs two (a single curly quote will do); then every letter takes two, and
+ * the library fills its storage at half the size. Decoding it makes it one byte a letter again.
+ */
+export function oneByteJson(json: string): string {
+  if (!/[\u0100-\uffff]/.test(json)) return json;
+  const coded = json.replace(/[\u0100-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return new TextDecoder().decode(new TextEncoder().encode(coded));
+}
+
 /**
  * Where the library is kept: the web view's local storage. It's written only when part of the
- * library changed, not for every slide shown or selected (the whole library is written each time).
- * A library too big for it (about 1,500 songs) isn't saved, but Lumen goes on working and says so,
- * rather than every change failing.
+ * library changed, not for every slide shown or selected, and once for everything an action changes
+ * (deleting a library of songs), as soon as it's done. While changes keep coming, they're saved every
+ * SAVE_EVERY_MS; what's waiting is saved at once when Lumen may be about to close.
+ * A library too big for it (on a Mac, about 2,500 songs) isn't saved, but Lumen goes on working and
+ * says so, rather than every change failing.
  */
 export function libraryStorage(): PersistStorage<LibraryData> | undefined {
   if (typeof localStorage === 'undefined') return undefined;
   let last: StorageValue<LibraryData> | null = null;
+  /** The latest library, until it's written. */
+  let waiting: { name: string; value: StorageValue<LibraryData> } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let soon = false;
+  let savedAt = -Infinity;
+  let kept = new WeakMap<object, string>();
+  /** Written in one byte a letter (oneByteJson), as it didn't fit otherwise. */
+  let packed = false;
   let full: number | null = null;
-  // While it's full, the latest library is tried again every few seconds, not at every change.
-  let waiting: StorageValue<LibraryData> | null = null;
-  let retry = 0;
   // Erased (Settings ▸ Reset…): nothing more is saved, so a change while the page reloads (a sync, a timer) can't bring it back.
   let erased = false;
   const same = (a: StorageValue<LibraryData> | null, b: StorageValue<LibraryData>) =>
     !!a && a.version === b.version && (Object.keys(b.state) as (keyof LibraryData)[]).every((k) => a.state[k] === b.state[k]);
+
+  const put = (name: string, value: StorageValue<LibraryData>) => {
+    try {
+      localStorage.setItem(name, libraryText(value, kept, packed ? oneByteJson : undefined));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const write = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!waiting || erased) return;
+    const { name, value } = waiting;
+    waiting = null;
+    let saved = put(name, value);
+    if (!saved) {
+      // Perhaps it fits the other way (codes take more room in Korean or Russian, less in English or Spanish).
+      packed = !packed;
+      kept = new WeakMap();
+      saved = put(name, value);
+    }
+    savedAt = performance.now();
+    if (saved) {
+      if (full !== null) dismiss(full);
+      full = null;
+      return;
+    }
+    full ??= notify(
+      `Lumen’s library is too big to keep, so changes aren’t being saved and are lost when Lumen quits. Back it up (Settings ▸ Back Up Library), then delete ${
+        unreadLibraries().length ? 'the library Lumen couldn’t open (Settings ▸ Library), or ' : ''
+      }presentations you don’t need.`,
+      'error',
+      0,
+    );
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    // Another app or window in front, the page going, or a shortcut that may be Quit.
+    for (const event of ['pagehide', 'beforeunload', 'blur', 'visibilitychange']) window.addEventListener(event, write, true);
+    window.addEventListener('keydown', (e) => (e.metaKey || e.ctrlKey || e.altKey) && write(), true);
+  }
+
   return {
     getItem: (name) => {
+      write();
       const text = localStorage.getItem(name);
       return text === null ? null : (JSON.parse(text) as StorageValue<LibraryData>);
     },
     setItem: (name, value) => {
       if (erased || same(last, value)) return;
       last = value;
-      const write = (v: StorageValue<LibraryData>) => {
-        try {
-          localStorage.setItem(name, JSON.stringify(v));
-          if (full !== null) dismiss(full);
-          full = null;
-        } catch {
-          full ??= notify(
-            'Lumen’s library is too big to keep, so changes aren’t being saved and are lost when Lumen quits. Back it up (Settings ▸ Back Up Library), then delete presentations you don’t need.',
-            'error',
-            0,
-          );
-        }
-      };
-      if (full === null) return write(value);
-      waiting = value;
-      retry ||= window.setTimeout(() => {
-        retry = 0;
-        const v = waiting;
-        waiting = null;
-        if (v && !erased) write(v);
-      }, 3000);
+      waiting = { name, value };
+      if (soon || timer !== undefined) return;
+      // While it's full, it's tried again every few seconds, not at every change.
+      const wait = savedAt + (full === null ? SAVE_EVERY_MS : 3000) - performance.now();
+      if (wait > 0) {
+        timer = setTimeout(write, wait);
+        return;
+      }
+      soon = true;
+      queueMicrotask(() => {
+        soon = false;
+        write();
+      });
     },
     removeItem: (name) => {
       erased = true;
@@ -1087,6 +1183,15 @@ export const useStore = create<AppState>()(
             if (!p) return {};
             return { presentations: { ...s.presentations, [id]: { ...p, ...patch, updatedAt: Date.now() } } };
           }),
+        updatePresentations: (ids, patch) =>
+          set((s) => {
+            const updatedAt = Date.now();
+            const changed = ids.flatMap((id) => {
+              const p = s.presentations[id];
+              return p ? [[id, { ...p, ...patch, updatedAt }] as const] : [];
+            });
+            return changed.length ? { presentations: { ...s.presentations, ...Object.fromEntries(changed) } } : {};
+          }),
         addPresentations: (list) =>
           set((s) => ({ presentations: { ...s.presentations, ...Object.fromEntries(list.map((p) => [p.id, p])) } })),
         setPresentationText: (id, text) => {
@@ -1102,24 +1207,28 @@ export const useStore = create<AppState>()(
           if (!p) return null;
           return get().createPresentation({ ...structuredClone(p), ...ops.cloneGroups(p), title: `${p.title} (copy)` });
         },
-        deletePresentation: (id) =>
+        deletePresentation: (id) => get().deletePresentations([id]),
+        deletePresentations: (ids) =>
           set((s) => {
-            const { [id]: _removed, ...presentations } = s.presentations;
+            if (!ids.length) return {};
+            const gone = new Set(ids);
+            const goes = (id: string | null | undefined) => !!id && gone.has(id);
+            const selected = goes(s.selectedPresentationId);
             return {
-              presentations,
-              playlists: s.playlists.map((pl) => ({
-                ...pl,
-                items: pl.items.filter((it) => it.type !== 'presentation' || it.presentationId !== id),
-              })),
-              selectedPresentationId: s.selectedPresentationId === id ? null : s.selectedPresentationId,
-              selectedPlaylistItemId: s.selectedPresentationId === id ? null : s.selectedPlaylistItemId,
+              presentations: Object.fromEntries(Object.entries(s.presentations).filter(([id]) => !gone.has(id))),
+              playlists: s.playlists.map((pl) => {
+                const items = pl.items.filter((it) => it.type !== 'presentation' || !gone.has(it.presentationId));
+                return items.length < pl.items.length ? { ...pl, items } : pl;
+              }),
+              selectedPresentationId: selected ? null : s.selectedPresentationId,
+              selectedPlaylistItemId: selected ? null : s.selectedPlaylistItemId,
               live: {
                 ...clearLive(s.live, [
-                  ...(s.live.slide?.presentationId === id ? (['slide'] as const) : []),
-                  ...(s.live.announcement?.presentationId === id ? (['announcements'] as const) : []),
+                  ...(goes(s.live.slide?.presentationId) ? (['slide'] as const) : []),
+                  ...(goes(s.live.announcement?.presentationId) ? (['announcements'] as const) : []),
                 ]),
                 // Its slide on the stage screens only goes as well; another's stays.
-                stageSlide: s.live.stageSlide?.presentationId === id ? null : s.live.stageSlide,
+                stageSlide: goes(s.live.stageSlide?.presentationId) ? null : s.live.stageSlide,
               },
             };
           }),
@@ -1177,19 +1286,7 @@ export const useStore = create<AppState>()(
           );
           return id;
         },
-        deleteSlide: (pid, slideId) => {
-          const p = get().presentations[pid];
-          if (!p) return;
-          const groups = p.groups.map((g) => ({ ...g, slides: g.slides.filter((sl) => sl.id !== slideId) }));
-          const emptied = new Set(groups.filter((g) => g.slides.length === 0).map((g) => g.id));
-          get().updatePresentation(pid, {
-            groups: groups.filter((g) => !emptied.has(g.id)),
-            arrangement: p.arrangement.filter((id) => !emptied.has(id)),
-          });
-          if (get().editSlideId === slideId) set({ editSlideId: null });
-          if (get().selectedSlideIds.includes(slideId))
-            set((s) => ({ selectedSlideIds: s.selectedSlideIds.filter((id) => id !== slideId) }));
-        },
+        deleteSlide: (pid, slideId) => get().deleteSlides(pid, [slideId]),
         openEditor: (slideId = null) =>
           set((s) => ({
             mode: 'edit',
@@ -1284,13 +1381,53 @@ export const useStore = create<AppState>()(
           return pasted[0]?.id ?? null;
         },
         duplicateSlides: (pid, slideIds) => {
-          const copies = slideIds.map((id) => get().duplicateSlide(pid, id)).filter((id): id is string => !!id);
-          set({ selectedSlideIds: copies });
-          return copies;
+          const there = new Set(get().presentations[pid]?.groups.flatMap((g) => g.slides.map((sl) => sl.id)));
+          const copies = new Map(slideIds.filter((id) => there.has(id)).map((id) => [id, uid()]));
+          if (copies.size)
+            setGroups(pid, (groups) =>
+              groups.map((g) =>
+                g.slides.some((sl) => copies.has(sl.id))
+                  ? {
+                      ...g,
+                      slides: g.slides.flatMap((sl) => {
+                        const id = copies.get(sl.id);
+                        return id ? [sl, { ...structuredClone(sl), id }] : [sl];
+                      }),
+                    }
+                  : g,
+              ),
+            );
+          const ids = [...copies.values()];
+          set({ selectedSlideIds: ids });
+          return ids;
         },
-        deleteSlides: (pid, slideIds) => {
-          for (const id of slideIds) get().deleteSlide(pid, id);
-        },
+        deleteSlides: (pid, slideIds) =>
+          set((s) => {
+            const p = s.presentations[pid];
+            const all = new Set(slideIds);
+            if (!p?.groups.some((g) => g.slides.some((sl) => all.has(sl.id)))) return {};
+            const groups = p.groups
+              .map((g) => (g.slides.some((sl) => all.has(sl.id)) ? { ...g, slides: g.slides.filter((sl) => !all.has(sl.id)) } : g))
+              .filter((g) => g.slides.length);
+            const arrangement = p.arrangement.filter((id) => groups.some((g) => g.id === id));
+            // What's on screen keeps its place among the slides left. If it's gone itself, the next one shows there.
+            const before = getSequence(p).map((e) => e.slide.id);
+            let live = s.live;
+            for (const layer of ['slide', 'announcement', 'stageSlide'] as const) {
+              const ref = live[layer];
+              if (ref?.presentationId !== pid || ref.index >= before.length) continue;
+              const gone = before.slice(0, ref.index).filter((id) => all.has(id)).length;
+              if (gone) live = { ...live, [layer]: { ...ref, index: ref.index - gone } };
+            }
+            return {
+              presentations: { ...s.presentations, [pid]: { ...p, groups, arrangement, updatedAt: Date.now() } },
+              editSlideId: s.editSlideId && all.has(s.editSlideId) ? null : s.editSlideId,
+              selectedSlideIds: s.selectedSlideIds.some((id) => all.has(id))
+                ? s.selectedSlideIds.filter((id) => !all.has(id))
+                : s.selectedSlideIds,
+              live,
+            };
+          }),
 
         addToPlaylist: (presentationId, index, playlistId) =>
           updatePlaylist((pl) => {
@@ -1448,7 +1585,7 @@ export const useStore = create<AppState>()(
         deleteLibrary: (id) => {
           const s = get();
           if (s.libraries.length <= 1 || !s.libraries.some((l) => l.id === id)) return;
-          for (const p of Object.values(s.presentations)) if (p.category === id && !p.hidden) get().deletePresentation(p.id);
+          get().deletePresentations(Object.values(s.presentations).flatMap((p) => (p.category === id && !p.hidden ? [p.id] : [])));
           set((st) => {
             const libraries = st.libraries.filter((l) => l.id !== id);
             const at = st.libraries.findIndex((l) => l.id === id);
@@ -2140,8 +2277,10 @@ export const useStore = create<AppState>()(
         importLibrary: (data) => {
           const libraries = librariesFor(data.libraries, data.presentations);
           const countdown = data.settings?.countdown;
+          const upgraded = upgradeTransitions(data);
           set((s) => ({
-            ...upgradeTransitions(data),
+            ...upgraded,
+            presentations: softReturns(upgraded.presentations),
             // The countdown as it's set in the backup, as at launch, unless one is running.
             timer: s.timer.running
               ? s.timer
@@ -2181,9 +2320,23 @@ export const useStore = create<AppState>()(
       };
     },
     {
-      name: 'lumen-library',
-      version: 11,
+      name: LIBRARY,
+      version: 12,
       storage: libraryStorage(),
+      onRehydrateStorage: () => (_state, error) => {
+        if (!error) return;
+        console.error('Lumen couldn’t read its library.', error);
+        putAside();
+        notify(
+          `Lumen couldn’t read its library, so it opened with the sample one. Yours is kept: save it to a file in Settings ▸ Library.${
+            typeof window !== 'undefined' && window.lumenDesktop
+              ? ' To go on with your songs now, use File ▸ Import with the files in Documents ▸ Lumen ▸ Libraries.'
+              : ''
+          }`,
+          'error',
+          0,
+        );
+      },
       migrate: (persisted, version) => {
         const saved = persisted as Partial<LibraryData>;
         const addTheme = (id: string) => {
@@ -2224,6 +2377,8 @@ export const useStore = create<AppState>()(
           saved.media = saved.media.map((m) =>
             m.kind !== 'audio' && m.background === undefined && isBackgroundName(m.name) ? { ...m, background: true } : m,
           );
+        // Version 12 made the soft returns in imported songs line breaks.
+        if (version < 12 && saved.presentations) saved.presentations = softReturns(saved.presentations);
         // Version 7 matched the group list (and colors) to ProPresenter's.
         if (version < 7 && saved.settings?.groupPresets)
           saved.settings = { ...saved.settings, groupPresets: upgradeGroupPresets(saved.settings.groupPresets) };
@@ -2253,17 +2408,24 @@ export const useStore = create<AppState>()(
 );
 
 /**
- * The place in `now` of the slide at `index` in `before` (the same slide, the same time round
- * when the order repeats it), or null when it's still there or is gone.
+ * The place in `now` of the slide at `index` in `before`, or null when it's still there or is gone.
+ * One that comes round again (a chorus) keeps its time round, or Next would skip the rest of the
+ * song: what's before the change stays where it is, what's after it moves along with it.
  */
 export function followSlide(before: Presentation, now: Presentation, index: number): number | null {
-  const was = getSequence(before);
-  const id = was[index]?.slide.id;
-  const seq = getSequence(now);
-  if (!id || seq[index]?.slide.id === id) return null;
-  const round = was.slice(0, index).filter((e) => e.slide.id === id).length;
-  const places = seq.flatMap((e, i) => (e.slide.id === id ? [i] : []));
-  return places.length ? places[Math.min(round, places.length - 1)] : null;
+  const was = getSequence(before).map((e) => e.slide.id);
+  const seq = getSequence(now).map((e) => e.slide.id);
+  const id = was[index];
+  const shorter = Math.min(was.length, seq.length);
+  let start = 0;
+  while (start < shorter && was[start] === seq[start]) start++;
+  if (!id || index < start) return null;
+  let end = 0;
+  while (end < shorter - start && was[was.length - 1 - end] === seq[seq.length - 1 - end]) end++;
+  const round = was.slice(0, index).filter((x) => x === id).length;
+  const places = seq.flatMap((x, i) => (x === id ? [i] : []));
+  const place = index >= was.length - end ? index + seq.length - was.length : (places[round] ?? places.at(-1));
+  return place === undefined || place === index ? null : place;
 }
 
 // A slide on screen stays there while its presentation is edited: the screen's places are by
@@ -2290,15 +2452,26 @@ useStore.subscribe((s, before) => {
   if (live !== s.live) useStore.setState({ live });
 });
 
+/** Opens Lumen again with the sample library, this one put aside: the way on when its window can't be drawn with it. */
+export function openSampleLibrary() {
+  // Reading it saves what's still waiting to be.
+  void useStore.persist.getOptions().storage?.getItem(LIBRARY);
+  putAside();
+  // From here nothing more is saved, or it would come back while the page goes.
+  useStore.persist.clearStorage();
+  location.reload();
+}
+
 export function exportLibrary(): LibraryData {
   const s = useStore.getState();
   return useStore.persist.getOptions().partialize!(s) as LibraryData;
 }
 
-export function isLibraryData(x: unknown): x is LibraryData {
+function isLibraryData(x: unknown): x is LibraryData {
   const d = x as LibraryData;
   return (
     !!d &&
+    !!d.presentations &&
     typeof d.presentations === 'object' &&
     Array.isArray(d.themes) &&
     d.themes.length > 0 &&
@@ -2306,6 +2479,21 @@ export function isLibraryData(x: unknown): x is LibraryData {
     d.playlists.length > 0 &&
     Array.isArray(d.media) &&
     Array.isArray(d.messages) &&
+    !!d.settings &&
     typeof d.settings === 'object'
   );
+}
+
+/**
+ * The library in a file: a backup, or one just as Lumen keeps it (Settings ▸ Library saves one it
+ * couldn't read that way, for a version of Lumen that can). Null when it's neither.
+ */
+export function libraryFrom(json: string): LibraryData | null {
+  try {
+    const data = JSON.parse(json) as LibraryData | StorageValue<LibraryData>;
+    const library = 'state' in data ? useStore.persist.getOptions().migrate!(data.state, data.version ?? 0) : data;
+    return isLibraryData(library) ? library : null;
+  } catch {
+    return null;
+  }
 }

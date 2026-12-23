@@ -148,11 +148,6 @@ export function captionBoxTheme(theme: Theme, box: ThemeTextBox): Theme {
   };
 }
 
-/**
- * A slide's text in its theme. The caption sits under the text, or in the theme's
- * own caption box (a Bible template's Reference box), each shrinking to fit. An imported
- * PowerPoint or Keynote slide is its picture instead.
- */
 /** A slide's words with their bold, italic and underlined parts (src/richText.ts). */
 export function RichText({ text }: { text: string }) {
   if (!text.includes('<')) return <>{text}</>;
@@ -178,6 +173,11 @@ export function RichText({ text }: { text: string }) {
   );
 }
 
+/**
+ * A slide's text in its theme. The caption sits under the text, or in the theme's
+ * own caption box (a Bible template's Reference box), each shrinking to fit. An imported
+ * PowerPoint or Keynote slide is its picture instead.
+ */
 export function SlideText({ text, caption, theme, picture }: { text: string; caption?: string; theme: Theme; picture?: string }) {
   if (picture) return <SlideImage mediaId={picture} />;
   // Linked Text showing a clock or a countdown: the words tick.

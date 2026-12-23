@@ -33,6 +33,7 @@ export function lineHeightCss(p: DeckParagraph, scale: number, reduction = 0): s
 function paragraphCss(p: DeckParagraph, scale: number, reduction: number, first: boolean): string {
   return [
     `text-align:${p.align}`,
+    'unicode-bidi:plaintext',
     `padding-left:${p.marginLeft.toFixed(2)}px`,
     `text-indent:${p.indent.toFixed(2)}px`,
     `margin:${first ? 0 : (p.spaceBefore * scale).toFixed(2)}px 0 ${(p.spaceAfter * scale).toFixed(2)}px`,

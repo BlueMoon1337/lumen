@@ -71,3 +71,14 @@ export function picturesInTurn(used: string[][], load: (key: string) => Promise<
     },
   };
 }
+
+/**
+ * A canvas as a picture file. Chromium (Lumen on Windows) makes it once the page is idle, which it
+ * can take a second to notice while nothing on the page changes. Asking for a frame tells it.
+ */
+export function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, type, quality);
+    requestAnimationFrame(() => {});
+  });
+}

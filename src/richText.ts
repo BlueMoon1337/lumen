@@ -40,8 +40,8 @@ export function parseRich(text: string): Run[] {
 /** The words without their formatting. */
 export const plainText = (text: string) => (text.includes('<') ? text.replace(TAG, '') : text);
 
-/** Runs back into tagged text: neighbours with the same formatting join, and a run's tags close before the next opens. */
-export function toTagged(runs: Run[]): string {
+/** The same runs, neighbours with the same formatting joined and empty ones left out. */
+export function joinRuns(runs: Run[]): Run[] {
   const joined: Run[] = [];
   for (const r of runs) {
     if (!r.text) continue;
@@ -49,7 +49,12 @@ export function toTagged(runs: Run[]): string {
     if (last && last.b === r.b && last.i === r.i && last.u === r.u) last.text += r.text;
     else joined.push({ ...r });
   }
-  return joined
+  return joined;
+}
+
+/** Runs back into tagged text: neighbours with the same formatting join, and a run's tags close before the next opens. */
+export function toTagged(runs: Run[]): string {
+  return joinRuns(runs)
     .map((r) => {
       // Formatting stops at a line's end, so a line break isn't underlined or kept inside the tags.
       const open = `${r.b ? '<b>' : ''}${r.i ? '<i>' : ''}${r.u ? '<u>' : ''}`;
@@ -395,7 +400,6 @@ export function applyMark(root: HTMLElement, mark: Mark, base: BaseStyle): boole
   return true;
 }
 
-/** The slide text editor being typed in, if any. */
 /**
  * Ctrl+B where the View menu's Bibles takes the key first (Linux; on Windows the words may get it
  * too): bolds the slide's words being edited, once. False when no slide's words are being edited.
@@ -408,6 +412,7 @@ export function boldFromMenu(): boolean {
   return true;
 }
 
+/** The slide text editor being typed in, if any. */
 export function focusedEditor(): HTMLElement | null {
   const el = document.activeElement;
   return el instanceof HTMLElement && histories.has(el) ? el : null;

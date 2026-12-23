@@ -8,7 +8,7 @@
 import { notify } from './notices';
 import { encodeJson, presentationFile, safeFileName } from './fileFormats';
 import type { LumenFolder } from './outputs';
-import { useStore } from './store';
+import { unreadLibraries, useStore } from './store';
 import type { Presentation } from './types';
 
 /** Each presentation's file, as written last: its folder, name, and the presentation's updatedAt then. */
@@ -108,6 +108,8 @@ async function findMissing(written: Written) {
 async function runSync() {
   const desktop = window.lumenDesktop;
   if (!desktop?.writeFinderFile || !desktop.removeLumenFile) return;
+  // The files are still those of a library Lumen couldn't read: they're how its songs come back.
+  if (unreadLibraries().length) return;
   try {
     await desktop.lumenFolder();
     const s = useStore.getState();
@@ -170,6 +172,9 @@ export function startLibraryFiles(): () => void {
     unsubscribe();
   };
 }
+
+/** Forgets which files are Lumen's, so those of a library that's gone are left as they are. */
+export const forgetLibraryFiles = () => localStorage.removeItem(KEY);
 
 /** Show in Finder for a presentation: its file, written first if it isn't yet. */
 export async function revealPresentation(id: string): Promise<void> {

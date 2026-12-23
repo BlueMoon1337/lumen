@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { getSequence, parseLyrics, presentationToText, renamedGroups, renameRepeats } from './lyrics';
+import {
+  getSequence,
+  parseLyrics,
+  presentationToText,
+  readLyrics,
+  renamedGroups,
+  renameRepeats,
+  slidesEvery,
+  withNewlines,
+} from './lyrics';
 import type { Presentation } from './types';
 
 const make = (text: string): Presentation => ({ id: 'p', title: 'T', category: 'song', updatedAt: 0, ...parseLyrics(text) });
@@ -10,6 +19,34 @@ describe('parseLyrics', () => {
     expect(groups.map((g) => g.name)).toEqual(['Verse 1', 'Chorus']);
     expect(groups[0].slides.map((s) => s.text)).toEqual(['a\nb', 'c']);
     expect(groups[1].slides.map((s) => s.text)).toEqual(['d']);
+  });
+
+  it('takes every kind of line break for one: Windows’s, a Mac app’s soft return, PowerPoint’s', () => {
+    for (const br of ['\n', '\r\n', '\r', '\u2028', '\u2029', '\u000b']) {
+      const text = ['Verse 1', 'Lanterns low', 'harbor lights', '', 'Two', '', 'Chorus', 'Sing'].join(br);
+      const { groups } = parseLyrics(readLyrics(text).text);
+      expect(groups.map((g) => [g.name, ...g.slides.map((sl) => sl.text)])).toEqual([
+        ['Verse 1', 'Lanterns low\nharbor lights', 'Two'],
+        ['Chorus', 'Sing'],
+      ]);
+      expect(slidesEvery(['a', 'b', 'c'].join(br), 2)).toBe('a\nb\n\nc');
+    }
+  });
+
+  it('puts right a song from before it did, and leaves one with none to put right as it is', () => {
+    const song = make('[Verse 1]\na\n~ caption\n> note\n\nb');
+    expect(withNewlines(song)).toBe(song);
+    const soft = structuredClone(song);
+    Object.assign(soft.groups[0].slides[0], { text: '<b>Lanterns\u2028low</b>', caption: 'x\u000by', notes: 'soft\u2028ly' });
+    soft.groups[0].slides[1].source = { picture: 'pic', text: 'Keynote\u2028words', number: 2 };
+    const fixed = withNewlines(soft);
+    expect(fixed.groups[0].slides[0]).toMatchObject({ text: '<b>Lanterns\nlow</b>', caption: 'x\ny', notes: 'soft\nly' });
+    expect(fixed.groups[0].slides[1]).toEqual({
+      ...song.groups[0].slides[1],
+      source: { picture: 'pic', text: 'Keynote\nwords', number: 2 },
+    });
+    expect(fixed.updatedAt).toBeGreaterThan(song.updatedAt);
+    expect(presentationToText(fixed)).toContain('Lanterns\nlow');
   });
 
   it('treats an empty repeated header as a repeat in the arrangement', () => {

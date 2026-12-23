@@ -16,7 +16,7 @@ import type { EditableSlide } from './deck';
 import { renderDeckSlide } from './deckRender';
 import { slideWords } from './slideshows';
 import type { Category, FontMeta, Group, PlaylistItem, Slide, SlideSource } from './types';
-import { readTextFile, uid } from './util';
+import { newlines, readTextFile, uid } from './util';
 
 /** File types File ▸ Import ▸ File… and drag-and-drop accept. */
 export const IMPORT_ACCEPT = '.pro,.proplaylist,.txt,.rvbible,.lumen,.lumenbundle,.lumenplaylist,.lumenthemes,.pptx,.key,text/plain';
@@ -283,11 +283,6 @@ export async function importBibleFile(file: File): Promise<BibleMeta> {
   return meta;
 }
 
-/**
- * Imports ProPresenter 7 presentations (.pro) and playlists (.proplaylist),
- * plain-text lyrics (.txt) and ProPresenter Bibles (.rvbible), then reports
- * what happened.
- */
 /** A playlist files were dropped on, and where: the presentations they bring go in it there. */
 export interface ImportInto {
   playlistId: string;
@@ -310,6 +305,10 @@ export function importFiles(
   return undoBatch(importLabel(files), () => importAll(files, libraryOf, into));
 }
 
+/**
+ * Imports ProPresenter 7 presentations (.pro) and playlists (.proplaylist), slideshows, Lumen's own
+ * files, plain-text lyrics (.txt) and ProPresenter Bibles (.rvbible), then reports what happened.
+ */
 async function importAll(files: File[], libraryOf: (file: File) => Category, into?: ImportInto) {
   if (!files.length) return;
   const working =
@@ -347,7 +346,7 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
         }
         case 'txt': {
           // SongSelect's (and song sites') section names and footer are read for what they are, not words.
-          const { text, title, details } = readLyrics((await readTextFile(file)).replace(/\r\n?/g, '\n'));
+          const { text, title, details } = readLyrics(newlines(await readTextFile(file)));
           // Export ▸ Text… puts the title first, on a line of its own, and names the file after it: a title, not a slide.
           const head = /^([^\n]+)\n[ \t]*\n/.exec(text);
           const titled = !title && head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === baseName(file);

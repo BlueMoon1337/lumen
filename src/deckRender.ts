@@ -5,7 +5,8 @@
  * slides show as these pictures.
  */
 import type { Deck, DeckElement, DeckFill, DeckGeometry, DeckParagraph, DeckPath, DeckRun, DeckSlide, DeckStroke, DeckText } from './deck';
-import { isSpace, linePieces, startsWord, wordEnd } from './lineBreaks';
+import { isRtl, isSpace, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
+import { canvasBlob } from './pictures';
 
 type Ctx = CanvasRenderingContext2D;
 export type Images = Map<string, CanvasImageSource | null>;
@@ -376,6 +377,18 @@ function layoutParagraph(
   return lines;
 }
 
+/** A line's words in the same style as one piece, so the browser puts those in Hebrew and Arabic in order. */
+function joinPieces(pieces: Piece[]): Piece[] {
+  const joined: Piece[] = [];
+  for (const p of pieces) {
+    const last = joined[joined.length - 1];
+    if (last?.run === p.run)
+      joined[joined.length - 1] = { ...last, text: last.text + p.text, width: last.width + p.width, space: last.space && p.space };
+    else joined.push(p);
+  }
+  return joined;
+}
+
 /** The height of a line: PowerPoint's single spacing is about 1.2 times the font size. */
 function lineHeight(para: DeckParagraph, size: number, reduction: number) {
   return 'px' in para.lineSpacing ? para.lineSpacing.px : size * 1.2 * para.lineSpacing.factor * (1 - reduction);
@@ -416,6 +429,8 @@ function drawText(ctx: Ctx, text: DeckText, w: number, h: number) {
   ctx.textAlign = 'left';
   for (const [pi, { para, lines, before, after }] of laid.entries()) {
     y += before;
+    const rtl = isRtl(para.runs.map((r) => r.text).join(''));
+    ctx.direction = rtl ? 'rtl' : 'ltr';
     lines.forEach((line, li) => {
       const lh = lineHeight(para, line.size, text.lineReduction);
       // The text sits at the bottom of its line, as PowerPoint puts extra spacing above it.
@@ -437,7 +452,7 @@ function drawText(ctx: Ctx, text: DeckText, w: number, h: number) {
         ctx.fillStyle = b.color ?? first?.color ?? '#000';
         ctx.fillText(b.text, left + Math.max(0, para.marginLeft + para.indent), baseline);
       }
-      for (const piece of line.pieces) {
+      for (const piece of leftToRight(gap ? line.pieces : joinPieces(line.pieces), rtl)) {
         const r = piece.run;
         ctx.font = fontOf(r, piece.size);
         ctx.fillStyle = r.color;
@@ -551,9 +566,7 @@ export async function renderDeckSlide(
   ctx.translate((width - deck.width * scale) / 2, (height - deck.height * scale) / 2);
   ctx.scale(scale, scale);
   drawDeckSlide(ctx, deck, slide, images);
-  const blob = await new Promise<Blob | null>((resolve) =>
-    deck.transparent ? canvas.toBlob(resolve, 'image/png') : canvas.toBlob(resolve, 'image/jpeg', 0.9),
-  );
+  const blob = await canvasBlob(canvas, deck.transparent ? 'image/png' : 'image/jpeg', 0.9);
   if (!blob) throw new Error('A slide couldn’t be drawn.');
   return blob;
 }

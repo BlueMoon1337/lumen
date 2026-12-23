@@ -77,7 +77,13 @@ let installed = false;
 /** An async action's name, for the change it makes when it finishes (importing media). */
 let finishing: string | null = null;
 
-const publish = () => useHistory.setState({ undo: undoStack.at(-1)?.label ?? null, redo: redoStack.at(-1)?.label ?? null });
+/** Edits on their way, by name: each is a step once it's made (see editComing). */
+const coming = new Map<Promise<unknown>, string>();
+
+const publish = () => {
+  const soon = [...coming.values()].at(-1);
+  useHistory.setState({ undo: soon ?? undoStack.at(-1)?.label ?? null, redo: soon ? null : (redoStack.at(-1)?.label ?? null) });
+};
 
 function docOf(s: AppState, label?: string): Doc {
   return {
@@ -100,16 +106,30 @@ function docOf(s: AppState, label?: string): Doc {
 
 const visible = (all: Record<string, Presentation>) => Object.entries(all).filter(([, p]) => !p.hidden);
 
+const LISTS = [
+  'themes',
+  'playlists',
+  'messages',
+  'media',
+  'mediaPlaylists',
+  'audioPlaylists',
+  'libraries',
+  'looks',
+  'stageLayouts',
+] as const;
+
+/** Whether two things differ in what they say, when they're not the same object: a name typed again as it was changes nothing. */
+const differs = (a: unknown, b: unknown) => a !== b && JSON.stringify(a) !== JSON.stringify(b);
+
 /** Whether the library changed. Bible mode's working passage (a hidden presentation) doesn't count. */
 function docChanged(a: AppState, b: AppState): boolean {
-  if (a.themes !== b.themes || a.playlists !== b.playlists || a.messages !== b.messages || a.media !== b.media) return true;
-  if (a.mediaPlaylists !== b.mediaPlaylists || a.audioPlaylists !== b.audioPlaylists || a.libraries !== b.libraries) return true;
-  if (a.looks !== b.looks || a.stageLayouts !== b.stageLayouts) return true;
-  if (SETTING_KEYS.some((k) => a.settings[k] !== b.settings[k])) return true;
+  if (LISTS.some((k) => differs(a[k], b[k])) || SETTING_KEYS.some((k) => differs(a.settings[k], b.settings[k]))) return true;
   if (a.presentations === b.presentations) return false;
-  const before = visible(a.presentations);
-  const after = visible(b.presentations);
-  return before.length !== after.length || after.some(([id, p]) => a.presentations[id] !== p);
+  const said = (p: Presentation | undefined) => (p && !p.hidden ? { ...p, updatedAt: 0 } : null);
+  return (
+    Object.entries(b.presentations).some(([id, p]) => a.presentations[id] !== p && differs(said(a.presentations[id]), said(p))) ||
+    Object.entries(a.presentations).some(([id, p]) => !p.hidden && !b.presentations[id])
+  );
 }
 
 /** Presentations whose content differs between two libraries, as `result` has them where it has them. */
@@ -233,6 +253,10 @@ export function runHistoryCommand(command: 'undo' | 'redo') {
     }
     return;
   }
+  if (coming.size) {
+    void Promise.allSettled(coming.keys()).then(() => setTimeout(() => runHistoryCommand(command)));
+    return;
+  }
   const label = command === 'undo' ? undo() : redo();
   if (label) notify(`${command === 'undo' ? 'Undo' : 'Redo'}: ${label}`, 'info', 2500);
 }
@@ -244,14 +268,22 @@ export function clearHistory() {
 }
 
 function onChange(state: AppState, prev: AppState) {
-  if (applying || !docChanged(prev, state)) return;
+  // Restore Backup replaces everything, so it's a step also when the songs are the same.
+  const whole = !!current && WHOLE_LIBRARY.has(current.label);
+  if (applying) return;
   const now = Date.now();
   const top = undoStack.at(-1);
+  const goesOn = !!current?.key && top?.key === current.key && now - top.time < COALESCE_MS && !redoStack.length;
+  if (!whole && !docChanged(prev, state)) {
+    // Typing that changes nothing yet (Enter at the end of the words) is still typing: what follows joins.
+    if (goesOn) top.time = now;
+    return;
+  }
   if (current && top?.call === current.call) {
     top.time = now;
     return;
   }
-  if (current?.key && top?.key === current.key && now - top.time < COALESCE_MS && !redoStack.length) {
+  if (current && goesOn) {
     top.time = now;
     top.call = current.call;
     return;
@@ -264,10 +296,13 @@ function onChange(state: AppState, prev: AppState) {
   publish();
 }
 
-/** Runs `fn` as one step, however many actions it calls. Waits for it when it returns a promise. */
-export function undoBatch<T>(label: string, fn: () => T): T {
+/**
+ * Runs `fn` as one step, however many actions it calls. Waits for it when it returns a promise.
+ * With a `key`, it joins a step of the same key less than a second before, as typing does.
+ */
+export function undoBatch<T>(label: string, fn: () => T, key: string | null = null): T {
   const outer = depth === 0;
-  if (outer) current = { label, key: null, call: ++callSeq };
+  if (outer) current = { label, key, call: ++callSeq };
   depth++;
   let result: T;
   try {
@@ -284,6 +319,21 @@ export function undoBatch<T>(label: string, fn: () => T): T {
 function end(outer: boolean) {
   depth--;
   if (outer) current = null;
+}
+
+/**
+ * An edit that takes a moment (a PowerPoint slide's new picture is drawn and stored first). Undo and
+ * Redo wait for it: pressed straight after, they took back the step before it, perhaps in another song.
+ */
+export function editComing<T>(label: string, edit: Promise<T>): Promise<T> {
+  const made = () => {
+    coming.delete(edit);
+    publish();
+  };
+  coming.set(edit, label);
+  publish();
+  edit.then(made, made);
+  return edit;
 }
 
 /** A step on the undo list, for `joinStep`. */
@@ -318,28 +368,33 @@ const has = (patch: unknown, ...keys: string[]) => keys.some((k) => keysOf(patch
 const firstOf = (patch: unknown, labels: [string, string][], otherwise: string) =>
   labels.find(([key]) => has(patch, key))?.[1] ?? otherwise;
 
+const presentationLabel = ([, patch]: unknown[]) =>
+  firstOf(
+    patch,
+    [
+      ['title', 'Rename'],
+      ['themeId', 'Theme'],
+      ['category', 'Move to Library'],
+      ['style', 'Text Style'],
+      ['transition', 'Transition'],
+      ['destination', 'Destination'],
+      ['autoAdvance', 'Auto-Advance'],
+      ['groups', 'Edit Slides'],
+      ['arrangement', 'Edit Slides'],
+    ],
+    'Edit Presentation',
+  );
+
 const LABELS: Record<string, string | ((args: unknown[]) => string)> = {
   createPresentation: 'New Presentation',
-  updatePresentation: ([, patch]) =>
-    firstOf(
-      patch,
-      [
-        ['title', 'Rename'],
-        ['themeId', 'Theme'],
-        ['category', 'Move to Library'],
-        ['style', 'Text Style'],
-        ['transition', 'Transition'],
-        ['destination', 'Destination'],
-        ['autoAdvance', 'Auto-Advance'],
-        ['groups', 'Edit Slides'],
-        ['arrangement', 'Edit Slides'],
-      ],
-      'Edit Presentation',
-    ),
+  updatePresentation: presentationLabel,
+  updatePresentations: presentationLabel,
   setPresentationText: 'Reflow',
   addPresentations: 'Import',
   duplicatePresentation: 'Duplicate Presentation',
   deletePresentation: 'Delete Presentation',
+  deletePresentations: ([ids]) =>
+    (ids as string[]).length === 1 ? 'Delete Presentation' : `Delete ${(ids as string[]).length} Presentations`,
   updateSlide: ([, , patch]) =>
     keysOf((patch as { style?: object }).style).every((k) => k === 'inset') && has(patch, 'style')
       ? 'Move Text Box'

@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from 'react';
 import { fileStampOf, loadMedia, mediaChangeListeners } from './media';
+import { canvasBlob } from './pictures';
 
 export interface Thumbnail {
   url: string;
@@ -67,13 +68,15 @@ mediaChangeListeners.add((id) => {
 });
 
 /** Draws a picture into a small JPEG, keeping its shape. */
-function shrink(source: CanvasImageSource, w: number, h: number, width: number): Promise<Blob> {
+async function shrink(source: CanvasImageSource, w: number, h: number, width: number): Promise<Blob> {
   const scale = Math.min(1, width / w);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
   canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
-  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('No thumbnail'))), 'image/jpeg', 0.8));
+  const blob = await canvasBlob(canvas, 'image/jpeg', 0.8);
+  if (!blob) throw new Error('No thumbnail');
+  return blob;
 }
 
 function fromImage(url: string, width: number): Promise<Saved> {

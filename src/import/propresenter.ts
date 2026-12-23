@@ -2,6 +2,7 @@ import type { DeckElement, DeckParagraph, DeckRun, EditableSlide } from '../deck
 import { cssFamilyFor, styleFromName } from '../fonts';
 import { transitionFromPro } from '../transitions';
 import type { ColorLabel, SlideTransition, TextStyle } from '../types';
+import { newlines } from '../util';
 import { PbMessage } from './protobuf';
 import { rtfToParagraphs, rtfToText, type RtfParagraph } from './rtf';
 
@@ -86,7 +87,7 @@ function toHex(color: PbMessage): string {
 function richText(bytes: Uint8Array | undefined): string {
   if (!bytes?.length) return '';
   const s = utf8.decode(bytes);
-  return s.trimStart().startsWith('{\\rtf') ? rtfToText(s) : s.trim();
+  return s.trimStart().startsWith('{\\rtf') ? rtfToText(s) : newlines(s).trim();
 }
 
 /** Finds RTF payloads anywhere below a message, for files that nest text differently. */
@@ -167,9 +168,9 @@ function readBox(element: PbMessage): ProBox | null {
   const isRtf = raw.trimStart().startsWith('{\\rtf');
   const paragraphs: RtfParagraph[] = isRtf
     ? rtfToParagraphs(raw)
-    : raw
+    : newlines(raw)
         .trim()
-        .split(/\r?\n/)
+        .split('\n')
         .map((line) => ({ align: 'left' as const, runs: line ? [{ text: line, bold: false, italic: false }] : [] }));
   if (!paragraphs.some((p) => p.runs.length)) return null;
   const bounds = element.message(ELEMENT.bounds);
@@ -188,7 +189,7 @@ function readBox(element: PbMessage): ProBox | null {
     base: readStyle(text),
     postscript: font?.string(FONT.name)?.trim(),
     family: font?.string(FONT.family)?.trim(),
-    rtf: isRtf ? rtfToText(raw) : raw.trim(),
+    rtf: isRtf ? rtfToText(raw) : newlines(raw).trim(),
   };
 }
 

@@ -22,13 +22,16 @@ function openChannel(onMessage: (message: ChannelMessage) => void): Channel {
   if (isTauri()) {
     let stop: (() => void) | undefined;
     let closed = false;
+    let ready = false;
     const listening = listen<ChannelMessage>(CHANNEL, (e) => onMessage(e.payload)).then((unlisten) => {
+      ready = true;
       if (closed) unlisten();
       else stop = unlisten;
     });
     return {
-      // Only speak once listening, so a new output window can't miss the reply to its hello.
-      post: (message) => void listening.then(() => emit(CHANNEL, message)),
+      // Only speak once listening, so a new output window can't miss the reply to its hello. Then at
+      // once: waited for again, a new slide went to the screens after the operator window's redraw.
+      post: (message) => void (ready ? emit(CHANNEL, message) : listening.then(() => emit(CHANNEL, message))),
       close: () => {
         closed = true;
         stop?.();

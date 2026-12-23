@@ -17,7 +17,7 @@ import { useLibrarySelection, useMediaSelection, usePlaylistSelection } from '..
 import { useStore, type AppState } from '../store';
 import { isSlideshow, slideWords } from '../slideshows';
 import { TAB_NAMES, type Presentation, type SpecialTab } from '../types';
-import { shortcutKey, typesCharacter } from '../util';
+import { newlines, shortcutKey, typesCharacter } from '../util';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
 import {
@@ -143,6 +143,10 @@ const insertText = (el: TextElement, text: string) => {
   document.execCommand('insertText', false, text);
 };
 
+/** Pastes text into a field: its line breaks as newlines, or in one line where a field has only that. */
+const pasteText = (el: TextElement, text: string) =>
+  insertText(el, el instanceof HTMLInputElement ? newlines(text).replace(/\n/g, ' ') : newlines(text));
+
 const deleteSelection = (el: TextElement) => {
   beforeChange(el);
   document.execCommand('delete');
@@ -184,7 +188,7 @@ async function runOnText(cmd: EditCommand, el: TextElement, saved: SavedSelectio
       if (!text || !canEdit(el)) return;
       // Reading the clipboard can take the focus away for a moment.
       restoreSelection(el, saved);
-      insertText(el, isInput(el) && el instanceof HTMLInputElement ? text.replace(/\r?\n/g, ' ') : text);
+      pasteText(el, text);
       return;
     }
     case 'delete':
@@ -599,8 +603,20 @@ export function useEditKeys() {
       keyAt = { cmd, time: Date.now() };
       runIn(cmd, ctx);
     };
+    // Pasted soft returns become lines (see newlines). Slides' text and Reflow see to their own.
+    const onPaste = (e: ClipboardEvent) => {
+      const el = textField(e.target as Element);
+      const text = e.clipboardData?.getData('text/plain') ?? '';
+      if (e.defaultPrevented || !el || !canEdit(el) || newlines(text) === text.replace(/\r\n?/g, '\n')) return;
+      e.preventDefault();
+      pasteText(el, text);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('paste', onPaste);
+    };
   }, []);
 }
 

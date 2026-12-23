@@ -9,7 +9,8 @@ import { cssFamilyFor, faceName, FONT_ACCEPT, isFontInstalled } from '../fonts';
 import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
 import { useDisplays } from '../outputs';
 import { notify } from '../notices';
-import { exportLibrary, groupPresetChanges, isLibraryData, useStore } from '../store';
+import { exportLibrary, groupPresetChanges, libraryFrom, unreadLibraries, useStore } from '../store';
+import { forgetLibraryFiles } from '../libraryFiles';
 import { count, localDay } from '../util';
 import type { ColorLabel } from '../types';
 import { ColorButton } from './ColorPicker';
@@ -31,10 +32,51 @@ const MOD = IS_MAC ? '⌘' : 'Ctrl';
 const ALT = IS_MAC ? '⌥' : 'Alt';
 const CTRL = IS_MAC ? '⌃' : 'Ctrl';
 
-/**
- * Settings ▸ Startup: open Lumen when the computer starts (when the operator logs in). The
- * system keeps the setting, so it's read from there rather than from Lumen's own settings.
- */
+/** Settings ▸ Library: libraries Lumen couldn't open with (it kept them, and opened with the sample one). */
+function UnreadLibraries() {
+  const [kept, setKept] = useState(unreadLibraries);
+  return kept.map((key) => (
+    <div key={key} className="bible-row">
+      <span className="list-label">A library Lumen couldn’t open, kept as it was</span>
+      <button
+        className="btn small"
+        onClick={() =>
+          void saveBytes(
+            `Lumen Library ${localDay()}.json`,
+            new TextEncoder().encode(localStorage.getItem(key) ?? ''),
+            'Lumen Library',
+            ['json'],
+            'application/json',
+          )
+        }
+      >
+        Save…
+      </button>
+      <button
+        className="btn small danger"
+        onClick={() =>
+          confirmThen(
+            {
+              title: 'Delete the library Lumen couldn’t open?',
+              message:
+                'Its songs, playlists and settings can’t be brought back, unless you saved it to a file: a later version of Lumen may read it, with Restore Backup.',
+              confirmLabel: 'Delete',
+              danger: true,
+            },
+            () => {
+              localStorage.removeItem(key);
+              setKept(unreadLibraries());
+              if (!unreadLibraries().length) forgetLibraryFiles();
+            },
+          )
+        }
+      >
+        Delete…
+      </button>
+    </div>
+  ));
+}
+
 /**
  * Settings ▸ Split Verse Colors: the colors a verse split over several slides has its label in, in the order
  * they're used (the first split verse takes the first color, the next the second, and so on).
@@ -205,6 +247,10 @@ function PlayerSection() {
   );
 }
 
+/**
+ * Settings ▸ Startup: open Lumen when the computer starts (when the operator logs in). The
+ * system keeps the setting, so it's read from there rather than from Lumen's own settings.
+ */
 function StartupSection() {
   const bridge = window.lumenDesktop!;
   const [on, setOn] = useState<boolean | null>(null);
@@ -434,13 +480,8 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
   const importJson = async () => {
     const [file] = await pickFiles('.json,application/json', false);
     if (!file) return;
-    let data: unknown;
-    try {
-      data = JSON.parse(await file.text());
-    } catch {
-      data = null;
-    }
-    if (!isLibraryData(data))
+    const data = libraryFrom(await file.text());
+    if (!data)
       return alertDialog({
         title: 'That file isn’t a Lumen backup.',
         message: 'Choose a file made with Back Up Library. To add songs or playlists, use File ▸ Import instead.',
@@ -672,6 +713,7 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
             Reset…
           </button>
         </div>
+        <UnreadLibraries />
         <p className="muted small-print">
           A backup holds every presentation, playlist, theme, message and setting; media files and Bible text stay on this computer. To
           share songs or playlists, use File ▸ Export.

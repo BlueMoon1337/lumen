@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type InputHTMLAttributes,
@@ -313,6 +314,21 @@ export function Popover({
       window.removeEventListener('keydown', onKey, true);
     };
   }, [open, onClose]);
+  // In a small window it can reach past the edge of the area it's in, which cuts it off: it moves over to fit.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!open || !el) return;
+    el.style.translate = '';
+    let [left, right] = [0, window.innerWidth];
+    for (let x = el.parentElement; x; x = x.parentElement) {
+      if (getComputedStyle(x).overflowX === 'visible') continue;
+      const box = x.getBoundingClientRect();
+      [left, right] = [Math.max(left, box.left), Math.min(right, box.right)];
+    }
+    const { left: from, right: to } = el.getBoundingClientRect();
+    const over = Math.max(Math.min(0, right - 6 - to), left + 6 - from);
+    if (to > right || from < left) el.style.translate = `${over}px`;
+  });
   if (!open) return null;
   return (
     <div ref={ref} className={`popover ${align} ${className}`}>

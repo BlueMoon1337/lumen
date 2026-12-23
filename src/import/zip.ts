@@ -10,8 +10,9 @@ import { inflateSync } from 'fflate';
  */
 export function readZip(bytes: Uint8Array, filter: (name: string) => boolean = () => true): Map<string, Uint8Array> {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const u16 = (o: number) => view.getUint16(o, true);
-  const u32 = (o: number) => view.getUint32(o, true);
+  // Past the end (a damaged file points there) reads as 0, which is no record's mark.
+  const u16 = (o: number) => (o + 2 <= bytes.length ? view.getUint16(o, true) : 0);
+  const u32 = (o: number) => (o + 4 <= bytes.length ? view.getUint32(o, true) : 0);
   const u64 = (o: number) => u32(o) + u32(o + 4) * 2 ** 32;
   const utf8 = new TextDecoder('utf-8');
   const MAX32 = 0xffffffff;
@@ -69,12 +70,18 @@ export function readZip(bytes: Uint8Array, filter: (name: string) => boolean = (
     p += 46 + nameLen + extraLen + commentLen;
 
     if (name.endsWith('/') || !filter(name)) continue;
-    if (offset + 30 > bytes.length || u32(offset) !== 0x04034b50) throw new Error(`Damaged zip entry: ${name}`);
+    const damaged = () => new Error(`The file is damaged (${name}).`);
+    if (u32(offset) !== 0x04034b50) throw damaged();
     const start = offset + 30 + u16(offset + 26) + u16(offset + 28);
     const data = bytes.subarray(start, start + csize);
     if (method === 0) files.set(name, data);
-    else if (method === 8) files.set(name, inflateSync(data, { out: new Uint8Array(usize) }));
-    else throw new Error(`Unsupported compression in ${name}`);
+    else if (method !== 8) throw new Error(`Unsupported compression in ${name}`);
+    else
+      try {
+        files.set(name, inflateSync(data, { out: new Uint8Array(usize) }));
+      } catch {
+        throw damaged();
+      }
   }
   return files;
 }

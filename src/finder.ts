@@ -11,7 +11,8 @@ import { pickFiles } from './components/ui';
 import { convertPhotos } from './heic';
 import { getMediaBlob, keepsFiles, loadMedia, mediaFileOf, storeMediaFile, useMissingMedia } from './media';
 import { dismiss, notify, renotify } from './notices';
-import { extensionForMime, mimeFromName, useStore } from './store';
+import { extensionForMime, mimeFromName } from './mime';
+import { useStore } from './store';
 import type { MediaItem } from './types';
 import { diskFileName } from './util';
 

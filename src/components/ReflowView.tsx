@@ -14,7 +14,7 @@ import {
 } from '../lyrics';
 import { notify } from '../notices';
 import { useStore } from '../store';
-import { count } from '../util';
+import { count, newlines } from '../util';
 import type { Presentation } from '../types';
 import { EditOutline, Inspector, NoPresentation } from './EditView';
 
@@ -179,7 +179,7 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
   // become [groups], as Import Text makes them, and SongSelect's footer goes in the song's details.
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget;
-    const pasted = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+    const pasted = newlines(e.clipboardData.getData('text/plain'));
     if (!pasted.includes('\n')) return;
     // Where a block starts (a section's name only starts one there), or in the middle of one.
     const atStart = /(^|\n[ \t]*\n)[ \t]*$/.test(el.value.slice(0, el.selectionStart));

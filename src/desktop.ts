@@ -2,7 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { DetectedDisplay } from './screens';
-import { mimeFromName } from './store';
+import { mimeFromName } from './mime';
 import type { DesktopOutputRequest } from './outputs';
 
 /** Subscribes to an event from the desktop app; the returned function unsubscribes, even before listening has started. */

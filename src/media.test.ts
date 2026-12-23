@@ -3,7 +3,8 @@ import { buildFrame } from './frame';
 import { removeFromTab } from './components/deleting';
 import { extensionsOf } from './components/ui';
 import { isBackgroundName, isLogoName, isOutroName } from './countdowns';
-import { extensionForMime, mimeFromName, moveBefore, nextMedia, useStore } from './store';
+import { extensionForMime, mimeFromName } from './mime';
+import { moveBefore, nextMedia, useStore } from './store';
 import type { MediaItem } from './types';
 
 const s = () => useStore.getState();

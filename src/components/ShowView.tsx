@@ -7,7 +7,7 @@ import { notify } from '../notices';
 import { layerOf, shownSelection, useStore } from '../store';
 import { count } from '../util';
 import { inkFor, resolveTheme, slideTheme } from '../theme';
-import type { ColorLabel, Playlist, Presentation, SequenceEntry, Slide, Theme } from '../types';
+import type { ColorLabel, Group, Playlist, Presentation, Slide, Theme } from '../types';
 import { isSlideshow, slideWords } from '../slideshows';
 import { SlidePreview } from './Canvas';
 import { openContextMenu, openPopupBelow } from './ContextMenu';
@@ -208,7 +208,7 @@ function useGapDrop(presentationId: string) {
 
 /** Marks a slide with a media cue; click it to see which, or take it off. */
 export function MediaBadge({ presentationId, slide }: { presentationId: string; slide: Slide }) {
-  const item = useStore((s) => s.media.find((m) => m.id === slide.media));
+  const item = useStore((s) => (slide.media ? s.media.find((m) => m.id === slide.media) : undefined));
   if (!slide.media || !item) return null;
   return (
     <button
@@ -239,13 +239,20 @@ export function addSlideAndEdit(presentationId: string, afterSlideId: string | n
 }
 
 /** Opens a slide's right-click menu (Show mode). */
-function slideContextMenu(e: ReactMouseEvent, presentationId: string, entry: SequenceEntry, index: number, playlistItemId: string | null) {
+function slideContextMenu(
+  e: ReactMouseEvent,
+  presentationId: string,
+  group: Group,
+  slide: Slide,
+  index: number,
+  playlistItemId: string | null,
+) {
   const p = useStore.getState().presentations[presentationId];
   if (!p) return;
-  selectForMenu(entry.slide.id);
+  selectForMenu(slide.id);
   // Panels from the menu (Label ▸ Edit…) open under the slide.
   const anchor = e.currentTarget as Element;
-  openContextMenu(e, slideMenu(p, entry.slide, entry.group, { index, playlistItemId, anchor }));
+  openContextMenu(e, slideMenu(p, slide, group, { index, playlistItemId, anchor }));
 }
 
 /** Show mode's slides: the selected presentation's, or with View ▸ Continuous Playlist, every presentation in the playlist. */
@@ -320,7 +327,13 @@ export function ShowView() {
   );
 }
 
-function PresentationBar({ presentation: p, playlistItemId }: { presentation: Presentation; playlistItemId?: string }) {
+const PresentationBar = memo(function PresentationBar({
+  presentation: p,
+  playlistItemId,
+}: {
+  presentation: Presentation;
+  playlistItemId?: string;
+}) {
   const themeName = useStore((s) => resolveTheme(s, p).name);
   const selected = useStore((s) => playlistItemId !== undefined && s.selectedPlaylistItemId === playlistItemId);
   const s = useStore.getState();
@@ -357,17 +370,17 @@ function PresentationBar({ presentation: p, playlistItemId }: { presentation: Pr
       <IconButton icon="edit" title="Edit slides" onClick={() => (pick(), s.openEditor())} />
     </div>
   );
-}
+});
 
 /** A presentation's slides in the chosen Slide View. In a continuous playlist they're one section of a longer list. */
-function Slides({ presentation: p, playlistItemId }: { presentation: Presentation; playlistItemId?: string }) {
+const Slides = memo(function Slides({ presentation: p, playlistItemId }: { presentation: Presentation; playlistItemId?: string }) {
   const view = useStore((s) => s.settings.slideView);
   return view === 'list' ? (
     <SlideList presentation={p} playlistItemId={playlistItemId} />
   ) : (
     <SlideGrid presentation={p} playlistItemId={playlistItemId} easy={view === 'easy'} />
   );
-}
+});
 
 /**
  * View ▸ Continuous Playlist: the playlist's presentations one after another, each under its own
@@ -410,10 +423,7 @@ function ContinuousPlaylist({ playlist }: { playlist: Playlist }) {
 }
 
 /** The playlist item a section's slides go live from: its own in a continuous playlist, else the selected one. */
-function useItemId(own: string | undefined) {
-  const selected = useStore((s) => s.selectedPlaylistItemId);
-  return own ?? selected;
-}
+const useItemId = (own: string | undefined) => useStore((s) => own ?? s.selectedPlaylistItemId);
 
 /**
  * Selecting slides by dragging a box over them from the space around them, as in ProPresenter.
@@ -449,15 +459,15 @@ function clickToShow(
 }
 
 function useSlides(p: Presentation, playlistItemId?: string) {
-  const themes = useStore((s) => s.themes);
-  const settings = useStore((s) => s.settings);
-  // An announcements presentation is live on the Announcements layer.
-  const live = useStore((s) => s.live[layerOf(p)]);
-  const base = resolveTheme({ themes, settings }, p);
+  const base = useStore((s) => resolveTheme(s, p));
   const seq = useMemo(() => getSequence(p), [p]);
-  // A playlist can have the same song in it twice: only the item it was shown from is live (and the arrows go on from it).
-  const here = live?.presentationId === p.id && (!playlistItemId || !live.playlistItemId || live.playlistItemId === playlistItemId);
-  const liveIndex = here && live ? live.index : -1;
+  const liveIndex = useStore((s) => {
+    // An announcements presentation is live on the Announcements layer.
+    const live = s.live[layerOf(p)];
+    // A playlist can have the same song in it twice: only the item it was shown from is live (and the arrows go on from it).
+    const here = live?.presentationId === p.id && (!playlistItemId || !live.playlistItemId || live.playlistItemId === playlistItemId);
+    return here ? live.index : -1;
+  });
   const liveId = seq[liveIndex]?.slide.id;
   useEffect(() => {
     // The selection follows the slide on screen as it changes, unless several are selected.
@@ -495,7 +505,9 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
         <SlideThumb
           key={`${entry.group.id}:${entry.slide.id}:${i}`}
           ref={i === liveIndex ? liveRef : undefined}
-          entry={entry}
+          group={entry.group}
+          slide={entry.slide}
+          first={entry.indexInGroup === 0}
           index={i}
           theme={slideTheme(base, p, entry.slide)}
           live={i === liveIndex}
@@ -530,7 +542,9 @@ function NoSlides({ presentationId, playlistItemId }: { presentationId: string; 
 }
 
 const SlideThumb = memo(function SlideThumb({
-  entry,
+  group,
+  slide,
+  first,
   index,
   theme,
   live,
@@ -541,7 +555,10 @@ const SlideThumb = memo(function SlideThumb({
   gapLine,
   ref,
 }: {
-  entry: SequenceEntry;
+  group: Group;
+  slide: Slide;
+  /** Its group's first slide, which has the group's name on it. */
+  first: boolean;
   index: number;
   theme: Theme;
   live: boolean;
@@ -554,7 +571,6 @@ const SlideThumb = memo(function SlideThumb({
   gapLine?: 'before' | 'after' | null;
   ref?: Ref<HTMLDivElement>;
 }) {
-  const { group, slide } = entry;
   // A saved Bible passage's slides show their verse numbers, in their colors, as in Bible mode.
   const verse = useStore((s) => verseTag(s.presentations[presentationId], group.name, slide));
   const verseColor = useStore((s) => verseTagColor(s.presentations[presentationId], group, slide, splitVerseColors(s.settings)));
@@ -571,7 +587,7 @@ const SlideThumb = memo(function SlideThumb({
       {...drop}
       onClick={(e) => clickToShow(e, presentationId, slide.id, index, playlistItemId, continuous)}
       onDoubleClick={() => useStore.getState().openEditor(slide.id)}
-      onContextMenu={(e) => slideContextMenu(e, presentationId, entry, index, playlistItemId)}
+      onContextMenu={(e) => slideContextMenu(e, presentationId, group, slide, index, playlistItemId)}
       title={`Click to show · ${IS_MAC ? '⌘-click or ⇧-click' : 'Ctrl-click or Shift-click'} to select more · Drag to reorder · Double-click to edit · Right-click for more`}
     >
       <div className="slide-thumb-canvas">
@@ -592,7 +608,7 @@ const SlideThumb = memo(function SlideThumb({
       </div>
       <div className="slide-thumb-label" style={{ background: group.color, color: inkFor(group.color) }}>
         <span className="slide-number">{index + 1}</span>
-        <span className="slide-group">{entry.indexInGroup === 0 ? group.name : ''}</span>
+        <span className="slide-group">{first ? group.name : ''}</span>
         {slide.label && <SlideTag label={slide.label} verse={verse} color={verseColor} />}
       </div>
     </div>
@@ -620,7 +636,9 @@ function SlideList({ presentation: p, playlistItemId: own }: { presentation: Pre
           key={`${entry.group.id}:${entry.slide.id}:${i}`}
           ref={i === liveIndex ? liveRef : undefined}
           presentationId={p.id}
-          entry={entry}
+          group={entry.group}
+          slide={entry.slide}
+          first={entry.indexInGroup === 0}
           index={i}
           theme={slideTheme(base, p, entry.slide)}
           live={i === liveIndex}
@@ -633,9 +651,11 @@ function SlideList({ presentation: p, playlistItemId: own }: { presentation: Pre
   );
 }
 
-function SlideRow({
+const SlideRow = memo(function SlideRow({
   presentationId,
-  entry,
+  group,
+  slide,
+  first,
   index,
   theme,
   live,
@@ -645,7 +665,10 @@ function SlideRow({
   ref,
 }: {
   presentationId: string;
-  entry: SequenceEntry;
+  group: Group;
+  slide: Slide;
+  /** Its group's first slide, which has the group's name on it. */
+  first: boolean;
   index: number;
   theme: Theme;
   live: boolean;
@@ -655,7 +678,6 @@ function SlideRow({
   gapLine?: 'before' | 'after' | null;
   ref?: Ref<HTMLDivElement>;
 }) {
-  const { group, slide, indexInGroup } = entry;
   const verse = useStore((s) => verseTag(s.presentations[presentationId], group.name, slide));
   const verseColor = useStore((s) => verseTagColor(s.presentations[presentationId], group, slide, splitVerseColors(s.settings)));
   const { over, moveAt: dropAt, ...drop } = useMediaDrop(presentationId, slide.id, 'y');
@@ -671,11 +693,11 @@ function SlideRow({
       {...drop}
       onClick={(e) => clickToShow(e, presentationId, slide.id, index, playlistItemId, continuous)}
       onDoubleClick={() => useStore.getState().openEditor(slide.id)}
-      onContextMenu={(e) => slideContextMenu(e, presentationId, entry, index, playlistItemId)}
+      onContextMenu={(e) => slideContextMenu(e, presentationId, group, slide, index, playlistItemId)}
     >
       <span className="slide-row-label" style={{ background: group.color, color: inkFor(group.color) }}>
         <span className="slide-number">{index + 1}.</span>
-        {indexInGroup === 0 ? group.name : ''}
+        {first ? group.name : ''}
       </span>
       <span className="slide-row-thumb">
         <SlidePreview
@@ -697,4 +719,4 @@ function SlideRow({
       </span>
     </div>
   );
-}
+});

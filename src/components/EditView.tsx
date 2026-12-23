@@ -16,7 +16,7 @@ import { getSequence, UNNAMED_GROUP } from '../lyrics';
 import { linkedText } from '../textEffects';
 import { canUngroup } from '../slideOps';
 import { centered, centerOn, snapToCenter, SNAP_PX, type Rect } from '../snap';
-import { followPointer, isTypingTarget } from '../util';
+import { caretRangeAt, followPointer, isTypingTarget, newlines } from '../util';
 import { useStore } from '../store';
 import {
   applyMark,
@@ -358,21 +358,6 @@ export function Rulers({ left, top, scale, width, height }: { left: number; top:
   );
 }
 
-/** A collapsed range at the text position under a point on screen, if there's text there. */
-function caretRangeAt(x: number, y: number): Range | null {
-  const doc = document as Document & {
-    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-    caretRangeFromPoint?: (x: number, y: number) => Range | null;
-  };
-  if (doc.caretRangeFromPoint) return doc.caretRangeFromPoint(x, y);
-  const pos = doc.caretPositionFromPoint?.(x, y);
-  if (!pos) return null;
-  const range = document.createRange();
-  range.setStart(pos.offsetNode, pos.offset);
-  range.collapse(true);
-  return range;
-}
-
 /** The slide text's own weight and slant: a word is bold or italic over them. */
 const baseOf = (theme: Theme): BaseStyle => ({ weight: theme.fontWeight, italic: theme.italic });
 
@@ -423,7 +408,7 @@ function pastePlain(e: React.ClipboardEvent<HTMLElement> | React.DragEvent<HTMLE
       sel.removeAllRanges();
       sel.addRange(at);
     }
-    document.execCommand('insertText', false, text.replace(/\r\n?/g, '\n'));
+    document.execCommand('insertText', false, newlines(text));
   });
 }
 

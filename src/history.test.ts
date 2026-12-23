@@ -1,6 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BIBLE_DRAFT_ID } from './bibleSlides';
-import { clearHistory, installHistory, joinStep, lastStep, redo, undo, undoBatch, useHistory } from './history';
+import {
+  clearHistory,
+  editComing,
+  installHistory,
+  joinStep,
+  lastStep,
+  redo,
+  runHistoryCommand,
+  undo,
+  undoBatch,
+  useHistory,
+} from './history';
 import { useStore, type LibraryData } from './store';
 
 installHistory();
@@ -42,6 +53,29 @@ describe('undo and redo', () => {
     undo();
     expect(get().title).toBe('Renamed');
     expect(get().groups[0].slides[1].media).toBe('later');
+  });
+
+  it('waits for an edit that takes a moment, rather than undo the one before it', async () => {
+    vi.stubGlobal('HTMLElement', class {});
+    vi.stubGlobal('document', { activeElement: null });
+    const get = make('[Verse 1]\na');
+    const other = make('[Verse 1]\nb');
+    clearHistory();
+    s().updatePresentation(other().id, { title: 'Renamed' });
+    // A PowerPoint slide's new picture is drawn and stored, and then the slide changes.
+    const slide = get().groups[0].slides[0].id;
+    const edit = new Promise<void>((done) => setTimeout(() => done(s().updateSlide(get().id, slide, { text: 'c' })), 20));
+    void editComing('Edit Slide', edit);
+    expect(useHistory.getState()).toEqual({ undo: 'Edit Slide', redo: null });
+    runHistoryCommand('undo');
+    expect(other().title).toBe('Renamed');
+    await vi.waitFor(() => expect(useHistory.getState()).toEqual({ undo: 'Rename', redo: 'Edit Text' }));
+    expect(texts(get())).toEqual(['a']);
+    // Pressed again, it undoes the next, and one that failed leaves nothing to wait for.
+    await editComing('Edit Slide', Promise.reject(new Error('no'))).catch(() => {});
+    runHistoryCommand('undo');
+    expect(other().title).toBe('Song');
+    vi.unstubAllGlobals();
   });
 
   it('takes a stage-only slide off when undo takes its presentation away', () => {
@@ -156,6 +190,20 @@ describe('undo and redo', () => {
     }
     undo();
     expect(texts(get())).toEqual(['a']);
+  });
+
+  it('joins typing that goes on after Enter at the end of the words, which changes nothing yet', () => {
+    vi.useFakeTimers();
+    const get = make('[Verse 1]\na');
+    clearHistory();
+    for (const text of ['ab', 'ab\n\n', 'ab\n\nc']) {
+      s().setPresentationText(get().id, `[Verse 1]\n${text}`);
+      vi.advanceTimersByTime(700);
+    }
+    expect(texts(get())).toEqual(['ab', 'c']);
+    undo();
+    expect(texts(get())).toEqual(['a']);
+    expect(useHistory.getState().undo).toBeNull();
   });
 
   it('batches several actions into one step', () => {

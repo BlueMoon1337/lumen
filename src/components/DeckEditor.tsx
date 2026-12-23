@@ -3,9 +3,12 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ClipboardEvent as ReactClipboardEvent,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { DeckElement, DeckShape, DeckSlide, DeckText, EditableSlide } from '../deck';
 import {
   addElement,
@@ -42,7 +45,7 @@ import { notify } from '../notices';
 import { deckFileOf } from '../slideshows';
 import { useStore } from '../store';
 import type { Group, MediaItem, Presentation, Slide } from '../types';
-import { followPointer } from '../util';
+import { caretRangeAt, followPointer, newlines } from '../util';
 import { openContextMenu, type ContextEntries } from './ContextMenu';
 import { setCanvasCommands, type EditCommand } from './editCommands';
 import {
@@ -169,21 +172,22 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
     return () => document.fonts?.removeEventListener?.('loadingdone', redraw);
   }, []);
 
-  const commit = (next: DeckSlide) => {
+  /** Keeps a change. The small ones a `control` makes one after another (a color being picked) are one step to undo. */
+  const commit = (next: DeckSlide, control?: string) => {
     setWork(next);
     setDrag(null);
     // What follows in the same event starts from this: dragging a shape first keeps the words being typed in another.
     latest.current = { ...latest.current, shown: next };
     if (!base) return;
     pending.current++;
-    void saveEditable(p.id, slide.id, { ...base, slide: next })
+    void saveEditable(p.id, slide.id, { ...base, slide: next }, control)
       .catch((e: unknown) => notify(`Couldn’t save the slide: ${e instanceof Error ? e.message : String(e)}`, 'error'))
       .finally(() => pending.current--);
   };
   // The selection as it is when it runs: a right-click selects and builds its menu in one go.
-  const change = (fn: (e: DeckElement) => DeckElement) => {
+  const change = (fn: (e: DeckElement) => DeckElement, control?: string) => {
     const { shown: sl, selected: i, commit: save } = latest.current;
-    if (sl && i !== null) save(updateElement(sl, i, fn));
+    if (sl && i !== null) save(updateElement(sl, i, fn), control && `${control} ${i}`);
   };
   /** The selected shape in the middle of the slide: across, down or both. */
   const center = (axis: 'both' | 'x' | 'y' = 'both') =>
@@ -409,7 +413,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
           data-edit-scope="canvas"
           onKeyDown={onKeyDown}
           onKeyUp={(e) => {
-            if (drag && e.key.startsWith('Arrow')) commit(drag);
+            if (drag && e.key.startsWith('Arrow')) commit(drag, `arrows ${selected}`);
           }}
           onBlur={() => drag && commit(drag)}
           onPointerDown={(e) => {
@@ -598,7 +602,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
               <ElementInspector
                 element={element}
                 editingText={editingText}
-                onChange={(fn) => change(fn)}
+                onChange={change}
                 onRestack={restack}
                 onDuplicate={duplicate}
                 onDelete={remove}
@@ -655,7 +659,7 @@ function PictureChoice({ item, onPick }: { item: MediaItem; onPick: () => void }
 }
 
 function PicturePicker({ onFile, onMedia }: { onFile: () => void; onMedia: (m: MediaItem) => void }) {
-  const images = useStore((s) => s.media.filter((m) => m.kind === 'image'));
+  const images = useStore(useShallow((s) => s.media.filter((m) => m.kind === 'image')));
   return (
     <>
       <button className="btn insp-wide" onClick={onFile}>
@@ -672,6 +676,34 @@ function PicturePicker({ onFile, onMedia }: { onFile: () => void; onMedia: (m: M
 }
 
 // ---- Typing in a text box -----------------------------------------------------------------------
+
+const said = (text: string) => text.replace(/\s+/g, ' ').trim();
+/** The words last cut or copied in a slide's text box, and whether some are being dragged about in one: they keep their look. */
+let copiedHere = '';
+let draggingHere = false;
+const ownWords = {
+  onCopy: () => void (copiedHere = said(String(window.getSelection()))),
+  onCut: () => void (copiedHere = said(String(window.getSelection()))),
+  onDragStart: () => void (draggingHere = true),
+  onDragEnd: () => void (draggingHere = false),
+};
+
+/**
+ * Text from anywhere else is pasted or dropped as words only, in the look of those around it, as on
+ * Lumen's own slides: a web page's came with its own size and color, too small on a slide to read.
+ */
+function wordsOnly(e: ReactClipboardEvent<HTMLElement> | ReactDragEvent<HTMLElement>) {
+  const drop = 'dataTransfer' in e;
+  const text = (drop ? e.dataTransfer : e.clipboardData).getData('text/plain');
+  if (drop ? draggingHere || !text : text && said(text) === copiedHere) return;
+  e.preventDefault();
+  const at = drop && caretRangeAt(e.clientX, e.clientY);
+  if (at) {
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(at);
+  }
+  if (text) document.execCommand('insertText', false, newlines(text));
+}
 
 function DeckTextEditor({
   element,
@@ -752,6 +784,9 @@ function DeckTextEditor({
           style={{ whiteSpace: text.wrap ? 'pre-wrap' : 'pre' }}
           onBlur={finish}
           onInput={() => (touched.current = true)}
+          onPaste={wordsOnly}
+          onDrop={wordsOnly}
+          {...ownWords}
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.key === 'Escape') {
@@ -841,7 +876,8 @@ function ElementInspector({
 }: {
   element: DeckElement;
   editingText: boolean;
-  onChange: (fn: (e: DeckElement) => DeckElement) => void;
+  /** `control`: what's changing it little by little, a color being picked, say. */
+  onChange: (fn: (e: DeckElement) => DeckElement, control?: string) => void;
   onRestack: (by: number) => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -850,8 +886,8 @@ function ElementInspector({
 }) {
   const text = e.kind === 'shape' ? e.text : undefined;
   const fmt = text ? textFormat(text) : null;
-  const setText = (patch: Partial<TextFormat>) =>
-    onChange((x) => (x.kind === 'shape' && x.text ? { ...x, text: formatText(x.text, patch) } : x));
+  const setText = (patch: Partial<TextFormat>, control?: string) =>
+    onChange((x) => (x.kind === 'shape' && x.text ? { ...x, text: formatText(x.text, patch) } : x), control);
   const style = (cmd: 'bold' | 'italic' | 'underline', key: 'bold' | 'italic' | 'underline') =>
     editingText ? document.execCommand(cmd) : fmt && setText({ [key]: !fmt[key] });
   const color = (c: string) => (editingText ? document.execCommand('foreColor', false, c) : setText({ color: rgba(c) }));
@@ -933,7 +969,7 @@ function ElementInspector({
                   <input
                     type="color"
                     value={hexOf(fmt.color).hex}
-                    onChange={(ev) => setText({ color: rgba(ev.target.value) })}
+                    onChange={(ev) => setText({ color: rgba(ev.target.value) }, 'text color')}
                     aria-label="Text color"
                   />
                 </span>
@@ -980,14 +1016,14 @@ function ElementInspector({
               label="Fill"
               color={fill?.kind === 'solid' ? fill.color : null}
               none={fill && fill.kind !== 'solid' ? (fill.kind === 'gradient' ? 'Gradient' : 'Picture') : 'None'}
-              onChange={(c) => onChange((x) => setFill(x, { kind: 'solid', color: c }))}
+              onChange={(c) => onChange((x) => setFill(x, { kind: 'solid', color: c }), 'fill')}
               onNone={() => onChange((x) => setFill(x, null))}
             />
           )}
           <ColorField
             label="Line"
             color={stroke?.color ?? null}
-            onChange={(c) => onChange((x) => setStroke(x, { width: stroke?.width ?? 4, ...stroke, color: c }))}
+            onChange={(c) => onChange((x) => setStroke(x, { width: stroke?.width ?? 4, ...stroke, color: c }), 'line')}
             onNone={() => onChange((x) => setStroke(x, null))}
           />
           {stroke && (
@@ -1014,7 +1050,7 @@ function ElementInspector({
 }
 
 /** With nothing selected: the slide's own background. */
-function SlideDesign({ slide, onChange }: { slide: DeckSlide; onChange: (s: DeckSlide) => void }) {
+function SlideDesign({ slide, onChange }: { slide: DeckSlide; onChange: (s: DeckSlide, control?: string) => void }) {
   const bg = slide.background;
   return (
     <section className="insp-section">
@@ -1023,7 +1059,7 @@ function SlideDesign({ slide, onChange }: { slide: DeckSlide; onChange: (s: Deck
         label="Color"
         color={bg?.kind === 'solid' ? bg.color : null}
         none={bg?.kind === 'gradient' ? 'Gradient' : bg?.kind === 'image' ? 'Picture' : 'None'}
-        onChange={(c) => onChange({ ...slide, background: { kind: 'solid', color: c } })}
+        onChange={(c) => onChange({ ...slide, background: { kind: 'solid', color: c } }, 'background')}
         onNone={() => onChange({ ...slide, background: null })}
       />
       <p className="small-print muted">

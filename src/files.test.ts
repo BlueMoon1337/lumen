@@ -11,7 +11,7 @@ import {
   themesFile,
   zipFile,
 } from './fileFormats';
-import { importFiles } from './commands';
+import { importFiles, importLumenFile } from './commands';
 import { useNotices } from './notices';
 import { clearHistory, installHistory, undo } from './history';
 import {
@@ -239,6 +239,38 @@ describe('Lumen files', () => {
     const id = song();
     const newer = { ...presentationFile(s(), id), version: 2 };
     expect(() => readLumenFile(new TextEncoder().encode(JSON.stringify(newer)))).toThrow('newer Lumen');
+  });
+
+  it('that’s damaged isn’t imported, and says so; one from before soft returns were lines has them made lines', async () => {
+    const id = s().createPresentation({ title: 'Lanterns' }, '[Verse 1]\nLanterns low\n~ caption\n\nHarbor lights');
+    const file = presentationFile(s(), id);
+    s().deletePresentation(id);
+    const read = (change: (f: typeof file) => void) => {
+      const copy = structuredClone(file);
+      change(copy);
+      return () => readLumenFile(encodeJson(copy));
+    };
+    expect(read(() => {})().file.presentations[0].title).toBe('Lanterns');
+    const none = undefined as never;
+    for (const damage of [
+      (f) => (f.presentations[0].title = none),
+      (f) => (f.presentations[0].groups = none),
+      (f) => (f.presentations[0].groups[0] = none),
+      (f) => (f.presentations[0].groups[0].color = none),
+      (f) => (f.presentations[0].groups[0].slides[1] = none),
+      (f) => (f.presentations[0].groups[0].slides[1].text = none),
+      (f) => (f.presentations[0].arrangement = 'x' as never),
+      (f) => f.themes.push({ id: 't', name: 'T' } as never),
+      (f) => (f.playlist = { name: 'P' } as never),
+    ] as ((f: typeof file) => void)[])
+      expect(read(damage)).toThrow('This Lumen file is damaged.');
+    // An older file may have no arrangement.
+    expect(read((f) => (f.presentations[0].arrangement = none))).not.toThrow();
+
+    file.presentations[0].groups[0].slides[0].text = 'Lanterns\u2028low';
+    file.presentations[0].groups[0].slides[0].caption = 'Psalm\u000b27';
+    const { presentationIds } = await importLumenFile(new File([encodeJson(file).slice()], 'Lanterns.lumen'), 'song');
+    expect(s().presentations[presentationIds[0]].groups[0].slides[0]).toMatchObject({ text: 'Lanterns\nlow', caption: 'Psalm\n27' });
   });
 
   it('export text that imports back as the same slides', () => {

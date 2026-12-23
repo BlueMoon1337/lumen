@@ -16,7 +16,6 @@ const label = (p: Presentation, groupName: string) => `${p.title} · ${groupName
 const shownText = (p: Presentation, e: SequenceEntry, theme: Theme, after: SequenceEntry | undefined) =>
   theme.linked ? linkedText(theme.linkedTo, { title: p.title, group: e.group.name, next: after?.slide.text ?? '' }) : e.slide.text;
 
-/** Derives what the outputs should show from the operator's state. */
 /**
  * What tells a slide on screen apart, for its transition: the slide, and which time round when the
  * order repeats it. Not its place, which slides added or deleted before it change.
@@ -26,6 +25,7 @@ const slideKey = (pid: string, seq: SequenceEntry[], index: number) => {
   return `${pid}:${id}:${seq.slice(0, index).filter((e) => e.slide.id === id).length}`;
 };
 
+/** Derives what the outputs should show from the operator's state. */
 export function buildFrame(s: AppState): OutputFrame {
   const ref = s.live.slide;
   const p = ref ? s.presentations[ref.presentationId] : undefined;

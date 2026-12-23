@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { registerFonts } from '../fonts';
 import { installHistory, runHistoryCommand, useHistory } from '../history';
 import { startFrameSync, useLiveFrame } from '../liveFrame';
@@ -6,10 +6,10 @@ import { checkForUpdates, startUpdateChecks } from '../updates';
 import { moveMediaToFolders } from '../finder';
 import { startLibraryFiles } from '../libraryFiles';
 import { checkMediaFiles, deleteUnusedBlobs } from '../media';
-import { dismiss, useNotices } from '../notices';
+import { dismiss, notify, useNotices } from '../notices';
 import { startScreenManager } from '../outputs';
 import { startPlayerRemote } from '../remote';
-import { useStore } from '../store';
+import { openSampleLibrary, unreadLibraries, useStore, type AppState } from '../store';
 import { editorHistoryState, onEditorHistory } from '../richText';
 import { isTypingTarget, shortcutKey } from '../util';
 import { AskHost, isAsking } from './Ask';
@@ -22,6 +22,7 @@ import { ContextMenuHost } from './ContextMenu';
 import { LabelsDialog, SettingsDialog } from './Dialogs';
 import { useEditKeys, useEditMenuState } from './editCommands';
 import { EditView } from './EditView';
+import { errorText, Guard } from './Guard';
 import { usePresentationKeys, usePresentationMenu } from './presentationCommands';
 import { dropFiles, exportTarget, importFileCommand, newPresentationCommand, runFileCommand, useLibraryChoice } from './fileCommands';
 import { AudioLibraryDialog } from './AudioTab';
@@ -49,10 +50,6 @@ import { isSlideshow, ownFiles } from '../slideshows';
 installHistory();
 
 /**
- * ⌘Z undoes, ⇧⌘Z (or Ctrl+Y) redoes. The desktop app's Edit menu handles the keys itself
- * and sends them here; in a text field they undo the typing.
- */
-/**
  * Back in Lumen (from Finder, say): media files replaced there meanwhile get new thumbnails, and
  * play as they are now. What's on the screens is left alone until it's off them.
  */
@@ -71,6 +68,10 @@ function useReplacedMediaFiles() {
   }, []);
 }
 
+/**
+ * ⌘Z undoes, ⇧⌘Z (or Ctrl+Y) redoes. The desktop app's Edit menu handles the keys itself
+ * and sends them here; in a text field they undo the typing.
+ */
 function useUndoKeys() {
   useEffect(() => {
     const bridge = window.lumenDesktop;
@@ -415,7 +416,57 @@ function useWindowFileDrop() {
   }, []);
 }
 
+/**
+ * A part of the window, on its own: something in it that can't be drawn says so in its place, and the
+ * rest goes on working. It's drawn again when it has something else to show (`of`).
+ */
+function Part({ className, of, children }: { className: string; of: (s: AppState) => unknown; children: ReactNode }) {
+  return (
+    <Guard
+      of={useStore(of)}
+      instead={(retry, error) => (
+        <div className={`${className} broken-part`} role="alert">
+          <p>Lumen ran into a problem here. The rest still works, and your screens aren’t affected.</p>
+          <p className="muted small-print">{errorText(error)}</p>
+          <button className="btn" onClick={retry}>
+            Try Again
+          </button>
+        </div>
+      )}
+    >
+      {children}
+    </Guard>
+  );
+}
+
+/** The operator window. Should it not be drawn at all, it says so, with a way on. */
 export default function ControlApp() {
+  return (
+    <Guard
+      instead={(retry, error) => (
+        <div className="broken-window" role="alert">
+          <h2>Lumen ran into a problem</h2>
+          <p>Your screens keep showing what’s on them.</p>
+          <button className="btn primary" onClick={retry}>
+            Try Again
+          </button>
+          <p className="muted small-print">
+            If it keeps coming back, something in your library may be damaged. Lumen can open with the sample library instead: yours is
+            kept, and Settings ▸ Library saves it to a file.
+          </p>
+          <button className="btn" onClick={openSampleLibrary}>
+            Open with the Sample Library
+          </button>
+          <p className="muted small-print">{errorText(error)}</p>
+        </div>
+      )}
+    >
+      <OperatorWindow />
+    </Guard>
+  );
+}
+
+function OperatorWindow() {
   const dialog = useStore((s) => s.dialog);
   const setDialog = useCallback((d: typeof dialog) => useStore.getState().setUI({ dialog: d }), []);
   const mode = useStore((s) => s.mode);
@@ -444,10 +495,15 @@ export default function ControlApp() {
   );
   useEffect(() => {
     // Deleted media keeps its file for Undo until now. Imported slideshows keep theirs while they're here.
-    const { media, fonts, presentations } = useStore.getState();
-    const own = Object.values(presentations).flatMap((p) => ownFiles(p).map((f) => f.id));
-    void deleteUnusedBlobs(new Set([...media.map((m) => m.id), ...fonts.map((f) => f.id), ...own]))
-      .catch(() => 0)
+    const clearAway = async () => {
+      // Not while there's a library Lumen couldn't open: what only it uses would go.
+      if (unreadLibraries().length) return;
+      const { media, fonts, presentations } = useStore.getState();
+      const own = Object.values(presentations).flatMap((p) => ownFiles(p).map((f) => f.id));
+      await deleteUnusedBlobs(new Set([...media.map((m) => m.id), ...fonts.map((f) => f.id), ...own]));
+    };
+    void clearAway()
+      .catch(() => {})
       // Then media Lumen still keeps itself moves into Documents ▸ Lumen ▸ Media (the desktop app).
       .then(() => moveMediaToFolders())
       .catch(() => {});
@@ -514,40 +570,66 @@ export default function ControlApp() {
       style={sizes}
       spellCheck={spellcheck}
     >
-      <Toolbar onSettings={() => setDialog('settings')} onScreens={openScreens} />
+      <Part className="toolbar" of={(s) => s.mode}>
+        <Toolbar onSettings={() => setDialog('settings')} onScreens={openScreens} />
+      </Part>
       {/* Show's library, slides and media bin stay put (hidden) while editing, so coming back to
           Show is instant rather than rebuilding every list and reloading every thumbnail. */}
       {(layout === 'show' || mode === 'edit' || mode === 'reflow') && (
         <div style={{ display: layout === 'show' ? 'contents' : 'none' }}>
-          <Sidebar />
-          <main className="center">{mode === 'bible' ? <BibleView /> : <ShowView />}</main>
+          <Part className="sidebar" of={(s) => `${s.sidebar} ${s.libraryCategory} ${s.activePlaylistId}`}>
+            <Sidebar />
+          </Part>
+          <main className="center">
+            <Part className="" of={(s) => `${s.sidebar} ${s.activePlaylistId} ${s.selectedPresentationId}`}>
+              {mode === 'bible' ? <BibleView /> : <ShowView />}
+            </Part>
+          </main>
           {showMediaBin && (
             <>
-              <MediaSidebar />
-              <MediaContent />
+              <Part className="media-sidebar" of={(s) => s.mediaPlaylistId}>
+                <MediaSidebar />
+              </Part>
+              <Part className="media-content" of={(s) => `${s.mediaFilter} ${s.mediaPlaylistId}`}>
+                <MediaContent />
+              </Part>
             </>
           )}
         </div>
       )}
-      {layout === 'show' && <LivePanel />}
-      {mode === 'edit' && <EditView />}
-      {mode === 'reflow' && <ReflowView />}
-      {mode === 'layouts' && <StageLayoutsEditor />}
+      {layout === 'show' && (
+        <Part className="live-side" of={(s) => s.live}>
+          <LivePanel />
+        </Part>
+      )}
+      <Part className="edit-center" of={(s) => `${s.mode} ${s.selectedPresentationId} ${s.editSlideId} ${s.stageLayoutId}`}>
+        {mode === 'edit' && <EditView />}
+        {mode === 'reflow' && <ReflowView />}
+        {mode === 'layouts' && <StageLayoutsEditor />}
+      </Part>
       <PaneSplitters app={appRef} layout={layout} media={showMediaBin} />
       <PairingPrompt />
-      {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} onScreens={openScreens} />}
-      {dialog === 'screens' && <ScreenConfigDialog onClose={() => setDialog(null)} />}
-      {dialog === 'labels' && <LabelsDialog onClose={() => setDialog(null)} />}
-      {dialog === 'update' && <UpdateDialog onClose={() => setDialog(null)} />}
-      {dialog === 'capture' && <CaptureDialog onClose={() => setDialog(null)} />}
-      {dialog === 'looks' && <LooksDialog onClose={() => setDialog(null)} />}
-      {dialog === 'clearGroups' && <ClearGroupsDialog onClose={() => setDialog(null)} />}
-      {dialog === 'textImport' && <TextImportDialog onClose={() => setDialog(null)} />}
-      {dialog === 'slideImages' && <SlideImagesDialog onClose={() => setDialog(null)} />}
-      {dialog === 'exportThemes' && <ExportThemesDialog onClose={() => setDialog(null)} />}
-      {dialog === 'audioLibrary' && <AudioLibraryDialog onClose={() => setDialog(null)} />}
-      {dialog === 'importLibrary' && <ImportLibraryDialog key={librarySeq} />}
-      {editingTheme && <ThemeEditorDialog />}
+      <Guard
+        of={dialog ?? editingTheme}
+        onError={(error) => {
+          useStore.getState().setUI({ dialog: null, editingThemeId: null });
+          notify(`Lumen couldn’t show that: ${errorText(error)}`, 'error');
+        }}
+      >
+        {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} onScreens={openScreens} />}
+        {dialog === 'screens' && <ScreenConfigDialog onClose={() => setDialog(null)} />}
+        {dialog === 'labels' && <LabelsDialog onClose={() => setDialog(null)} />}
+        {dialog === 'update' && <UpdateDialog onClose={() => setDialog(null)} />}
+        {dialog === 'capture' && <CaptureDialog onClose={() => setDialog(null)} />}
+        {dialog === 'looks' && <LooksDialog onClose={() => setDialog(null)} />}
+        {dialog === 'clearGroups' && <ClearGroupsDialog onClose={() => setDialog(null)} />}
+        {dialog === 'textImport' && <TextImportDialog onClose={() => setDialog(null)} />}
+        {dialog === 'slideImages' && <SlideImagesDialog onClose={() => setDialog(null)} />}
+        {dialog === 'exportThemes' && <ExportThemesDialog onClose={() => setDialog(null)} />}
+        {dialog === 'audioLibrary' && <AudioLibraryDialog onClose={() => setDialog(null)} />}
+        {dialog === 'importLibrary' && <ImportLibraryDialog key={librarySeq} />}
+        {editingTheme && <ThemeEditorDialog />}
+      </Guard>
       <Notices />
       <ContextMenuHost />
       <AskHost />

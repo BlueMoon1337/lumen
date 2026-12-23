@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent, type MouseEvent } from 'react';
+import { memo, useEffect, useMemo, useState, type DragEvent, type MouseEvent } from 'react';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { useShallow } from 'zustand/react/shallow';
@@ -7,7 +7,8 @@ import { canShowInFinder, FINDER_LABEL, missingEntries, offerReconnect, showInFi
 import { useMedia, useMissingMedia } from '../media';
 import { askLength, knownLength } from '../trackLengths';
 import { notify } from '../notices';
-import { AUDIO_LIBRARY, mimeFromName, upcomingAudio, useStore } from '../store';
+import { mimeFromName } from '../mime';
+import { AUDIO_LIBRARY, upcomingAudio, useStore } from '../store';
 import type { MediaItem, MediaPlaylist } from '../types';
 import { byName, foldText, formatDuration } from '../util';
 import { NamePopup, openContextMenu, openPopupAtMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
@@ -423,7 +424,7 @@ function AudioPlaylistRow({
 }
 
 /** A track in the Audio tab's list of all audio: click to play it, again to stop. */
-function AudioRow({ m }: { m: MediaItem }) {
+const AudioRow = memo(function AudioRow({ m }: { m: MediaItem }) {
   const playing = useStore((s) => s.live.audioId === m.id);
   const looping = useStore((s) => playing && s.live.audioLoop);
   const missing = useIsMissing(m.id);
@@ -458,7 +459,7 @@ function AudioRow({ m }: { m: MediaItem }) {
       )}
     </li>
   );
-}
+});
 
 /** How many of the tracks to come Up Next shows before the rest go under an arrow. */
 const SHOWN_IN_QUEUE = 5;

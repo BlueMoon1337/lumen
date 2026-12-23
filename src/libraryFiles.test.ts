@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { plannedFiles, syncLibraryFiles } from './libraryFiles';
+import { forgetLibraryFiles, plannedFiles, syncLibraryFiles } from './libraryFiles';
 import { useStore } from './store';
 import type { Presentation } from './types';
 
@@ -46,6 +46,7 @@ describe('keeping the Libraries folder in step', () => {
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => storage.get(k) ?? null,
       setItem: (k: string, v: string) => void storage.set(k, v),
+      removeItem: (k: string) => void storage.delete(k),
     });
     vi.stubGlobal('window', {
       lumenDesktop: {
@@ -104,6 +105,20 @@ describe('keeping the Libraries folder in step', () => {
     expect([...files.keys()].sort()).toEqual(['Libraries/Songs/Evening.lumen', 'Libraries/Songs/Morning.lumen']);
     expect(titleIn('Libraries/Songs/Evening.lumen')).toBe('Evening');
     expect(titleIn('Libraries/Songs/Morning.lumen')).toBe('Morning');
+  });
+
+  it('leaves the files of a library Lumen couldn’t open: they’re how its songs come back', async () => {
+    await syncLibraryFiles();
+    // Lumen opened with the sample library, the one it couldn't read put aside.
+    Object.assign(localStorage, { 'lumen-unread': '{"state":' });
+    useStore.setState({ presentations: { s: pres('s', 'Amazing Grace') } });
+    await syncLibraryFiles();
+    expect([...files.keys()]).toEqual(['Libraries/Songs/Oceans.lumen']);
+    // Deleted in Settings ▸ Library: Lumen's files are the new library's, and the old ones are left.
+    Reflect.deleteProperty(localStorage, 'lumen-unread');
+    forgetLibraryFiles();
+    await syncLibraryFiles();
+    expect([...files.keys()].sort()).toEqual(['Libraries/Songs/Amazing Grace.lumen', 'Libraries/Songs/Oceans.lumen']);
   });
 
   it('writes again, once a session, the files that have gone missing', async () => {

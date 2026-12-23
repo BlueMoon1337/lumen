@@ -17,6 +17,7 @@ import { MASKS } from './looks';
 import { getMediaBlob, loadMedia, type LoadedMedia } from './media';
 import { notify } from './notices';
 import { asPixels, decodeImage } from './pictures';
+import { isRtl } from './lineBreaks';
 import { drawWords, loadFonts, wrapLines } from './slideImages';
 import { ticks } from './textEffects';
 import { useStore } from './store';
@@ -559,6 +560,7 @@ function drawBanner(ctx: Ctx, text: string) {
   ctx.fillStyle = '#fff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.direction = isRtl(text) ? 'rtl' : 'ltr';
   lines.forEach((line, i) => ctx.fillText(line, CANVAS_W / 2, CANVAS_H - h + 22 + lineH * (i + 0.5)));
 }
 

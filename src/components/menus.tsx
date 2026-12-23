@@ -114,8 +114,7 @@ export function transitionEntries(target: TransitionTarget): ContextEntries {
   ];
 }
 
-/** Copy, paste and clear text formatting. */
-/** Text style entries; `slideIds` are the slides Paste Text Style goes on (the selection, if the slide is in it). */
+/** Copy, paste and clear text formatting; `slideIds` are the slides Paste Text Style goes on (the selection, if the slide is in it). */
 function styleEntries(p: Presentation, slide: Slide, group: Group, slideIds: string[] = [slide.id]): ContextEntries {
   const s = st();
   const clip = !!s.styleClipboard;
@@ -577,10 +576,6 @@ export function playbackEntries(mediaId: string): ContextEntries {
   ];
 }
 
-/**
- * A media bin item; `playlistId` when it's shown in a media playlist, `tab` in the Countdowns or
- * Outro or Logo tab (where removing it only takes it out of the tab).
- */
 /** After adding several presentations to a playlist: says which were there already and left out. */
 export function addedNotice(added: number, asked: number, playlist?: string) {
   if (asked < 2 || added === asked) return;
@@ -614,7 +609,7 @@ export function presentationsMenu(ids: string[]): ContextEntries {
         st().libraries.map((l) => ({
           label: l.name,
           checked: ids.every((id) => st().presentations[id]?.category === l.id),
-          action: () => undoBatch('Move to Library', () => ids.forEach((id) => s.updatePresentation(id, { category: l.id }))),
+          action: () => s.updatePresentations(ids, { category: l.id }),
         })),
     },
   ];
@@ -692,6 +687,10 @@ export function mediaSelectionMenu(items: MediaItem[], playlistId?: string | nul
   ];
 }
 
+/**
+ * A media bin item; `playlistId` when it's shown in a media playlist, `tab` in the Countdowns or
+ * Outro or Logo tab (where removing it only takes it out of the tab).
+ */
 export function mediaMenu(m: MediaItem, playlistId?: string | null, tab?: SpecialTab | null): ContextEntries {
   const s = st();
   const live = s.live.mediaId === m.id;

@@ -1,3 +1,5 @@
+import { newlines } from '../util';
+
 /** Destinations whose contents are never visible text. */
 const SKIP_DESTINATIONS = new Set([
   'fonttbl',
@@ -205,7 +207,7 @@ export function rtfToText(rtf: string): string {
   }
   bytes.flush();
 
-  return out
+  return newlines(out)
     .replace(/ /g, ' ')
     .split('\n')
     .map((l) => l.trim())
@@ -351,7 +353,10 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
         if (SKIP_DESTINATIONS.has(word)) state.skip = true;
         else if (word === 'uc' && param != null) state.uc = param;
         else if (word === 'u' && param != null) {
-          emit(String.fromCharCode(param < 0 ? param + 65536 : param));
+          const ch = String.fromCharCode(param < 0 ? param + 65536 : param);
+          // A soft return (⌥Return on a Mac) starts a line, as \line does.
+          if (newlines(ch) === '\n') breakParagraph();
+          else emit(ch);
           if (!state.skip) pendingSkip = state.uc;
         } else if (word === 'par' || word === 'line' || word === 'sect' || word === 'row') breakParagraph();
         else if (word === 'f' && param != null) state.fmt.font = param;

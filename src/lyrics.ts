@@ -1,6 +1,6 @@
 import { plainText } from './richText';
 import type { Group, Presentation, SequenceEntry, Slide } from './types';
-import { uid } from './util';
+import { newlines, uid } from './util';
 
 /** ProPresenter's groups and their colors, in its order: what Lumen offers, and how typed and imported groups are colored. */
 export const PROPRESENTER_GROUPS: { name: string; color: string }[] = [
@@ -76,7 +76,7 @@ const SECTION_LINE = new RegExp(`^\\(?\\s*((?:${SECTION_NAMES.join('|')})(?:\\s*
  * showing on the slides. Only a name starting a block counts: words in a verse stay words.
  */
 export function bracketHeadings(text: string): string {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const lines = newlines(text).split('\n');
   return lines
     .map((line, i) => {
       const m = line.trim().match(SECTION_LINE);
@@ -97,7 +97,7 @@ export interface SongDetails {
  * copyright (and the church's license): those go in the song's details, and off the slides.
  */
 export function songSelectFooter(text: string): { text: string; details: SongDetails } {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const lines = newlines(text).split('\n');
   const at = lines.findIndex((l) => /^\s*CCLI\s+Song\s*#?\s*\d+/i.test(l));
   if (at < 0) return { text, details: {} };
   const details: SongDetails = { ccli: lines[at].match(/\d+/)![0] };
@@ -116,7 +116,7 @@ export function songSelectFooter(text: string): { text: string; details: SongDet
  * details and its first line as the title, and section names on lines of their own as headers.
  */
 export function readLyrics(text: string): { text: string; title?: string; details: SongDetails } {
-  const { text: words, details } = songSelectFooter(text);
+  const { text: words, details } = songSelectFooter(newlines(text));
   // SongSelect's start with the song's title, on a line of its own.
   const head = /^\s*([^\n]+)\n[ \t]*\n/.exec(words);
   const title = details.ccli && head && !HEADER.test(head[1].trim()) && !SECTION_LINE.test(head[1].trim()) ? head[1].trim() : undefined;
@@ -254,7 +254,7 @@ export function parseLyrics(
     current = null;
   };
 
-  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const raw of newlines(text).split('\n')) {
     const line = raw.trimEnd();
     if (NOT_IN_ARRANGEMENT_LINE.test(line.trim())) {
       closeGroup();
@@ -291,6 +291,27 @@ export function parseLyrics(
   return { groups, arrangement };
 }
 
+/** A presentation with every line break in its words a newline: one from before Lumen read soft returns (see newlines). */
+export function withNewlines(p: Presentation): Presentation {
+  let found = false;
+  const said = <T extends string | undefined>(text: T): T => {
+    const lines = text && newlines(text);
+    found ||= lines !== text;
+    return lines as T;
+  };
+  const groups = p.groups.map((g) => ({
+    ...g,
+    slides: g.slides.map((sl) => ({
+      ...sl,
+      text: said(sl.text),
+      ...(sl.caption ? { caption: said(sl.caption) } : {}),
+      ...(sl.notes ? { notes: said(sl.notes) } : {}),
+      ...(sl.source ? { source: { ...sl.source, text: said(sl.source.text) } } : {}),
+    })),
+  }));
+  return found ? { ...p, groups, updatedAt: Date.now() } : p;
+}
+
 /**
  * Text with a new slide every `n` lines, for text with no blank lines between its slides
  * (lyrics copied from a web page, say). Blank lines and [Group] headers still start one.
@@ -298,7 +319,7 @@ export function parseLyrics(
 export function slidesEvery(text: string, n: number): string {
   const out: string[] = [];
   let lines = 0;
-  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const raw of newlines(text).split('\n')) {
     const line = raw.trim();
     if (!line || HEADER.test(line) || NOT_IN_ARRANGEMENT_LINE.test(line)) {
       if (out.length && out[out.length - 1] !== '') out.push('');
@@ -318,8 +339,8 @@ export function slidesEvery(text: string, n: number): string {
 
 /** A title for text: its first line that isn't a [Group] header, without closing punctuation. */
 export function titleFromText(text: string): string {
-  const line = text
-    .split(/\r?\n/)
+  const line = newlines(text)
+    .split('\n')
     .map((l) => l.trim())
     .find((l) => l && !HEADER.test(l));
   return (line ?? '')

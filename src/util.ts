@@ -43,8 +43,10 @@ export function nextOccurrence(hhmm: string, now = Date.now()): number {
   return d.getTime();
 }
 
+/** Made once: localeCompare with these options makes one for each comparison, which took 50 times as long. */
+const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 /** Names in the order a person would list them: "Psalm 23" before "Psalm 100", letter case aside. */
-export const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+export const byName = (a: string, b: string) => names.compare(a, b);
 
 /** "1 slide", "3 slides". */
 export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -94,6 +96,13 @@ export function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
   return el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
 }
+
+/**
+ * Text with every line break as a newline, as Lumen keeps it: Windows's, and the soft returns of Mac
+ * apps (ProPresenter's and Pages' are U+2028) and of PowerPoint and Word (a vertical tab). A browser
+ * draws nothing for those, so the lines would run together ("Lanterns lowharbor lights").
+ */
+export const newlines = (text: string) => text.replace(/\r\n?|[\v\f\u2028\u2029]/g, '\n');
 
 /**
  * A text file's words, whatever Windows saved it as: UTF-8, UTF-16 (Notepad's "Unicode", by its
@@ -163,4 +172,19 @@ export function followPointer(onMove: (e: PointerEvent) => void, onEnd: () => vo
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
+}
+
+/** A collapsed range at the text position under a point on screen, if there's text there. */
+export function caretRangeAt(x: number, y: number): Range | null {
+  const doc = document as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+  };
+  if (doc.caretRangeFromPoint) return doc.caretRangeFromPoint(x, y);
+  const pos = doc.caretPositionFromPoint?.(x, y);
+  if (!pos) return null;
+  const range = document.createRange();
+  range.setStart(pos.offsetNode, pos.offset);
+  range.collapse(true);
+  return range;
 }

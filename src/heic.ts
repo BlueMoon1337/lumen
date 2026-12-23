@@ -5,7 +5,7 @@
  * time one is needed. TIFF pictures become JPEGs too, or PNGs if they're see-through (a logo),
  * where the web view can read them: on a Mac.
  */
-import { decodeImage, releaseImage } from './pictures';
+import { canvasBlob, decodeImage, releaseImage } from './pictures';
 
 /** The longest side a converted photo keeps: plenty for a 4K screen, and much smaller files than a 48 MP original. */
 export const MAX_SIDE = 3840;
@@ -70,7 +70,7 @@ async function savedAs(type: 'image/jpeg' | 'image/png', file: File, image: Imag
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   releaseImage(image);
-  const saved = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, QUALITY));
+  const saved = await canvasBlob(canvas, type, QUALITY);
   if (!saved) throw new Error('The picture could not be saved');
   const name = `${file.name.replace(/\.(heic|heif|tiff?)$/i, '')}.${type === 'image/png' ? 'png' : 'jpg'}`;
   return new File([saved], name, { type, lastModified: file.lastModified });

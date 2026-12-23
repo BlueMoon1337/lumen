@@ -9,7 +9,7 @@ import { blankSlideLike, slideWordsOf, withWords } from './deckEdit';
 import { deckImagePaths, fileImage, renderDeckSlide, type Images } from './deckRender';
 import { parsePptx } from './import/pptx';
 import { readZip } from './import/zip';
-import { joinStep, type Step } from './history';
+import { editComing, joinStep, undoBatch, type Step } from './history';
 import { getMediaBlob, putMediaBlob } from './media';
 import { notify } from './notices';
 import { decodeImage, releaseImage } from './pictures';
@@ -143,17 +143,28 @@ const slideIn = (presentationId: string, slideId: string) => {
   return { p, slide: p?.groups.flatMap((g) => g.slides).find((sl) => sl.id === slideId) };
 };
 
+/** The newest state of each slide being changed little by little (a color being picked), by what's changing it. */
+const newest = new Map<string, EditableSlide>();
+
 /**
  * Keeps an edited slide: its model, a new picture, and its words. Saves of one slide happen in
- * the order they're made. Each is one step to undo.
+ * the order they're made. Each is one step to undo, except the small changes of one `control`
+ * (a color being picked, an arrow key tapped): they join, and only the newest gets a picture.
  */
-export function saveEditable(presentationId: string, slideId: string, editable: EditableSlide): Promise<void> {
-  return inTurn(slideId, async () => {
+export function saveEditable(presentationId: string, slideId: string, editable: EditableSlide, control?: string): Promise<void> {
+  const key = control ? `${slideId}|${control}` : null;
+  if (key) newest.set(key, editable);
+  const saved = inTurn(slideId, async () => {
+    if (key) {
+      if (newest.get(key) !== editable) return;
+      newest.delete(key);
+    }
     const { p, slide } = slideIn(presentationId, slideId);
     if (!p || !slide?.source) return;
     const source = await storeSlide(editable, deckFileOf(p, slide), slide.source.number);
-    useStore.getState().updateSlide(presentationId, slideId, { source });
+    undoBatch('Edit Slide', () => useStore.getState().updateSlide(presentationId, slideId, { source }), key);
   });
+  return editComing('Edit Slide', saved);
 }
 
 /** Slides told once that their words couldn't be laid out, so typing on doesn't repeat it. */
@@ -199,7 +210,10 @@ async function layOut(presentationId: string, slideId: string, step: Step) {
 }
 
 /** A new slide after `afterSlideId` with the same design as it (or the first slide). Returns its id. */
-export async function insertBlankSlide(presentationId: string, afterSlideId: string | null): Promise<string | null> {
+export const insertBlankSlide = (presentationId: string, afterSlideId: string | null): Promise<string | null> =>
+  editComing('New Slide', addBlankSlide(presentationId, afterSlideId));
+
+async function addBlankSlide(presentationId: string, afterSlideId: string | null): Promise<string | null> {
   const p = useStore.getState().presentations[presentationId];
   const slides = p?.groups.flatMap((g) => g.slides) ?? [];
   const like = slides.find((sl) => sl.id === afterSlideId && sl.source) ?? slides.find((sl) => sl.source);
@@ -210,7 +224,9 @@ export async function insertBlankSlide(presentationId: string, afterSlideId: str
   const now = useStore.getState().presentations[presentationId];
   if (!now) return null;
   const before = new Set(now.groups.flatMap((g) => g.slides.map((sl) => sl.id)));
-  useStore.getState().updatePresentation(presentationId, ops.insertSlides(now, afterSlideId ?? like.id, [slide]));
+  undoBatch('New Slide', () =>
+    useStore.getState().updatePresentation(presentationId, ops.insertSlides(now, afterSlideId ?? like.id, [slide])),
+  );
   const after = useStore.getState().presentations[presentationId]?.groups.flatMap((g) => g.slides) ?? [];
   return after.find((sl) => !before.has(sl.id))?.id ?? null;
 }

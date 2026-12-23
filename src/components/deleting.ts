@@ -63,7 +63,7 @@ export function deletePresentations(ids: string[]) {
       confirmLabel: 'Delete',
       danger: true,
     },
-    () => undoBatch(`Delete ${count(doomed.length, 'Presentation')}`, () => doomed.forEach((p) => st().deletePresentation(p.id))),
+    () => st().deletePresentations(doomed.map((p) => p.id)),
   );
 }
 

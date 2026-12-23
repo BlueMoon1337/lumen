@@ -10,7 +10,7 @@
  * media/<id>. Export ▸ Text… writes plain text in the lyrics format Reflow uses.
  */
 import { unzipSync, zipSync, type Zippable } from 'fflate';
-import { presentationToText } from './lyrics';
+import { presentationToText, withNewlines } from './lyrics';
 import { plainText } from './richText';
 import type { AppState } from './store';
 import { ownFiles, withoutMissingFiles } from './slideshows';
@@ -113,6 +113,23 @@ export function presentationText(p: Presentation): string {
   return `${p.title}\n\n${plainText(presentationToText(withWords))}\n`;
 }
 
+const isText = (...values: unknown[]) => values.every((v) => typeof v === 'string');
+const isList = <T>(list: T[] | undefined, sound: (item: T) => boolean) =>
+  Array.isArray(list) && list.every((item) => !!item && sound(item));
+
+/** Whether a file has what everything in the library has: a part without it, damaged or made wrongly by something else, would come in broken. */
+const isSound = (file: LumenFile) =>
+  isList(
+    file.presentations,
+    (p) =>
+      isText(p.id, p.title) &&
+      isList(p.groups, (g) => isText(g.id, g.name, g.color) && isList(g.slides, (sl) => isText(sl.id, sl.text))) &&
+      isList(p.arrangement ?? [], (id) => isText(id)),
+  ) &&
+  isList(file.themes, (t) => isText(t.id, t.name, t.background?.type)) &&
+  isList(file.media, (m) => isText(m.id, m.name, m.kind)) &&
+  (!file.playlist || (isText(file.playlist.name) && isList(file.playlist.items, (it) => isText(it.type))));
+
 /** Reads a Lumen file, zipped or not. Throws a message for the operator if it isn't one. */
 export function readLumenFile(bytes: Uint8Array): { file: LumenFile; blobs: Map<string, Uint8Array> } {
   let json: Uint8Array = bytes;
@@ -133,6 +150,7 @@ export function readLumenFile(bytes: Uint8Array): { file: LumenFile; blobs: Map<
   if (file?.format !== 'lumen' || !Array.isArray(file.presentations) || !Array.isArray(file.themes) || !Array.isArray(file.media))
     throw new Error('This isn’t a Lumen file.');
   if (file.version > 1) throw new Error('This file is from a newer Lumen. Update Lumen to open it.');
+  if (!isSound(file)) throw new Error('This Lumen file is damaged.');
   return { file, blobs };
 }
 
@@ -208,7 +226,7 @@ export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8
 
   const presentationIds = new Map<string, string>();
   const presentations = file.presentations.map((original): Presentation => {
-    const p = withoutMissingFiles(original, (id) => stored.has(id));
+    const p = withNewlines(withoutMissingFiles(original, (id) => stored.has(id)));
     const id = uid();
     presentationIds.set(p.id, id);
     const { hidden: _hidden, ...rest } = p;

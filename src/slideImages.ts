@@ -4,13 +4,13 @@
  */
 import { captionBoxTheme, CANVAS_H, CANVAS_W } from './components/Canvas';
 import { safeFileName } from './fileFormats';
-import { linePieces, startsWord, wordEnd } from './lineBreaks';
+import { isRtl, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
 import { getSequence } from './lyrics';
 import { getMediaBlob, loadMedia } from './media';
-import { decodeImage, picturesInTurn } from './pictures';
+import { canvasBlob, decodeImage, picturesInTurn } from './pictures';
 import type { AppState } from './store';
 import { resolveTheme, slideTheme } from './theme';
-import { bolder, parseRich, type Run } from './richText';
+import { bolder, joinRuns, parseRich, type Run } from './richText';
 import type { Slide, Theme, ThemeBackground } from './types';
 import { capitalizationOf, caseRuns, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shadowOf, shapeText } from './textEffects';
 
@@ -51,10 +51,15 @@ export function wrapLines(text: string, maxWidth: number, measure: (s: string) =
   return lines;
 }
 
+/** Where a line is in its paragraph: at its end (a justified paragraph's last line isn't spread out), and whether that reads from the right. */
+interface LineIn {
+  end: boolean;
+  rtl: boolean;
+}
+
 interface Block {
   lines: Run[][];
-  /** Whether each line ends its paragraph (a justified paragraph's last line isn't spread out). */
-  ends: boolean[];
+  about: LineIn[];
   /** Character Spacing for the words; the caption keeps its own, as on the screens (.slide-caption). */
   spacing: string;
   size: number;
@@ -71,7 +76,7 @@ const runFont = (t: Theme, size: number, weight: number, r: Pick<Run, 'b' | 'i'>
  * Splits formatted text into the lines CSS would show, as wrapLines does, keeping each word's
  * formatting: a line is a list of runs.
  */
-export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => number, ends?: boolean[]): Run[][] {
+export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => number, about: LineIn[] = []): Run[][] {
   const width = (line: Run[]) => line.reduce((sum, r) => sum + measure(r), 0);
   const trimEnd = (line: Run[]) => {
     const out = [...line];
@@ -103,10 +108,8 @@ export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => num
       } else line.push(part);
     });
     lines.push(trimEnd(line));
-    if (ends) {
-      while (ends.length < lines.length - 1) ends.push(false);
-      ends.push(true);
-    }
+    const rtl = isRtl(words.map((r) => r.text).join(''));
+    while (about.length < lines.length) about.push({ end: about.length === lines.length - 1, rtl });
   }
   return lines;
 }
@@ -120,8 +123,8 @@ function layout(ctx: Ctx, t: Theme, text: string, caption: string | undefined, s
     return ctx.measureText(r.text).width;
   };
   const add = (runs: Run[], px: number, weight: number, spacing: string, alpha: number, gapBefore: number) => {
-    const ends: boolean[] = [];
-    blocks.push({ lines: wrapRuns(runs, w, measure(px, weight, spacing), ends), ends, spacing, size: px, weight, alpha, gapBefore });
+    const about: LineIn[] = [];
+    blocks.push({ lines: wrapRuns(runs, w, measure(px, weight, spacing), about), about, spacing, size: px, weight, alpha, gapBefore });
   };
   add(caseRuns(parseRich(text), capitalizationOf(t)), size, t.fontWeight, `${t.letterSpacing ?? 0}px`, 1, 0);
   if (caption) {
@@ -242,18 +245,23 @@ function drawText(ctx: Ctx, t: Theme, words: string, caption?: string, scrolledM
     b.lines.forEach((line, li) => {
       // CSS centres the glyphs in each line box.
       const baseline = y + (lineH - ascent - descent) / 2 + ascent;
-      const widths = line.map((r) => {
+      const { end, rtl } = b.about[li];
+      // Justified: the room left over goes between the words, except on a paragraph's last line.
+      const gaps = t.textAlign === 'justify' && !end && !scroll ? line.filter((r) => !r.text.trim()).length : 0;
+      // The words between two changes of formatting are drawn together, so the browser puts Hebrew and Arabic in order.
+      const parts = leftToRight(gaps ? line : joinRuns(line), rtl);
+      ctx.direction = rtl ? 'rtl' : 'ltr';
+      const widths = parts.map((r) => {
         ctx.font = runFont(t, b.size, b.weight, r);
         return ctx.measureText(r.text).width;
       });
       const total = widths.reduce((sum, w) => sum + w, 0);
+      const spread = gaps && (width - total) / gaps;
       const left = inner.x + dx;
-      // Justified: the room left over goes between the words, except on a paragraph's last line.
-      const gaps = line.filter((r) => !r.text.trim()).length;
-      const spread = t.textAlign === 'justify' && !b.ends[li] && gaps > 0 && !scroll ? (width - total) / gaps : 0;
       let x = {
         left,
-        justify: left,
+        // A paragraph's last line begins at its own side.
+        justify: rtl && !gaps ? left + width - total : left,
         center: left + (width - total) / 2,
         right: left + width - total,
       }[t.textAlign];
@@ -262,7 +270,7 @@ function drawText(ctx: Ctx, t: Theme, words: string, caption?: string, scrolledM
         ctx.fillStyle = lines;
         ctx.fillRect(x - padX, baseline - ascent, total + spread * gaps + padX * 2, ascent + descent);
       }
-      line.forEach((r, k) => {
+      parts.forEach((r, k) => {
         ctx.font = runFont(t, b.size, b.weight, r);
         // A justified line's spaces take their share of the room left over (and their underline with them).
         const w = widths[k] + (r.text.trim() ? 0 : spread);
@@ -447,7 +455,7 @@ export async function slideImages(
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       ctx.globalCompositeOperation = 'source-over';
     }
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, `image/${format}`, 0.92));
+    const blob = await canvasBlob(canvas, `image/${format}`, 0.92);
     if (!blob) throw new Error('A slide image could not be made.');
     out.push({
       name: `${title} ${String(i + 1).padStart(digits, '0')}.${format === 'jpeg' ? 'jpg' : 'png'}`,

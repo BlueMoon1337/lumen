@@ -21,19 +21,22 @@ export function applyStyles(theme: Theme, ...styles: (TextStyle | undefined)[]):
   return out;
 }
 
-/** Themes with a presentation's own background, kept so the same inputs give the same theme. */
-const withBackground = new WeakMap<Theme, WeakMap<ThemeBackground, Theme>>();
+/** Themes with a style or a background over them, kept: the same two give the same theme, and what's drawn with it needn't be drawn again. */
+const made = new WeakMap<Theme, WeakMap<TextStyle | ThemeBackground, Theme>>();
+function kept<T extends TextStyle | ThemeBackground>(theme: Theme, over: T | undefined, make: (over: T) => Theme): Theme {
+  if (!over) return theme;
+  let from = made.get(theme);
+  if (!from) made.set(theme, (from = new WeakMap()));
+  let out = from.get(over);
+  if (!out) from.set(over, (out = make(over)));
+  return out;
+}
 
 /** Theme, then the presentation's background and formatting, then the slide's formatting. */
 export function slideTheme(theme: Theme, p: Presentation | undefined, slide: Slide | undefined): Theme {
-  const styled = applyStyles(theme, p?.style, slide?.style);
-  const bg = p?.background;
-  if (!bg) return styled;
-  let byBg = withBackground.get(styled);
-  if (!byBg) withBackground.set(styled, (byBg = new WeakMap()));
-  let out = byBg.get(bg);
-  if (!out) byBg.set(bg, (out = { ...styled, background: bg }));
-  return out;
+  let out = theme;
+  for (const style of [p?.style, slide?.style]) out = kept(out, style, (over) => applyStyles(out, over));
+  return kept(out, p?.background, (background) => ({ ...out, background }));
 }
 
 export function toFrameBackground(bg: ThemeBackground): FrameBackground | null {

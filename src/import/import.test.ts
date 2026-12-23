@@ -110,6 +110,18 @@ describe('ProPresenter 7 import', () => {
     expect(p.groups[1].slides[0].text).toBe('Coro éfinal');
   });
 
+  it('reads a soft return, as ProPresenter saves one typed on a Mac, as a new line', () => {
+    const soft = 'Lanterns low\\uc0\\u8232 harbor lights\\uc0\\u8232 \\u8220 home\\u8221 ';
+    const song = parseProPresenter7(
+      concat([str(3, 'Song'), group('G1', 'Verse 1', [0, 0, 1], ['C1', 'C2']), cue('C1', [soft], soft), cue('C2', [soft, 'Second box'])]),
+    );
+    const [one, two] = song.groups[0].slides;
+    expect(one).toMatchObject({ text: 'Lanterns low\nharbor lights\n“home”', notes: 'Lanterns low\nharbor lights\n“home”' });
+    expect(two.text).toBe('Lanterns low\nharbor lights\n“home”\nSecond box');
+    expect(rtfToText(rtf(soft))).toBe('Lanterns low\nharbor lights\n“home”');
+    expect(rtfToParagraphs(rtf(soft)).map((p) => p.runs.map((r) => r.text))).toEqual([['Lanterns low'], ['harbor lights'], ['“home”']]);
+  });
+
   it('uses the selected arrangement', () => {
     expect(p.arrangement).toEqual([0, 1, 0]);
   });
@@ -533,6 +545,23 @@ describe('ProPresenter playlists', () => {
 
   it('reads zips with ProPresenter’s Zip64 layout', () => {
     expect([...readZip(zip).keys()]).toEqual(['Alabanza Uno.pro', 'data']);
+  });
+
+  it('says when a zipped file is damaged, wherever it is', () => {
+    const whole = zipSync({ 'words.txt': strToU8('Lanterns low, harbor lights. '.repeat(40)) });
+    const text = (z: Uint8Array) => new TextDecoder().decode(readZip(z).get('words.txt'));
+    expect(text(whole)).toContain('harbor lights');
+    const said = new Set<string>();
+    for (let at = 0; at < whole.length; at++) {
+      const bad = whole.slice();
+      bad[at] ^= 0xff;
+      try {
+        readZip(bad);
+      } catch (e) {
+        said.add((e as Error).message.replace(/\(.*\)| in .*/, ''));
+      }
+    }
+    expect([...said].sort()).toEqual(['Not a zip archive.', 'The file is damaged .', 'Unsupported compression']);
   });
 
   it('reads playlists, folders, headers and arrangement choices', () => {

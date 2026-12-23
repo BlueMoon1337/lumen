@@ -50,6 +50,8 @@
   --ok: var(--green);
 
   color-scheme: dark;
+  /* A Windows contrast theme's colors would take over the slides on the screens too, and hide which slide, layers and mode are on. */
+  forced-color-adjust: none;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, sans-serif;
   font-size: 13px;
   color: var(--text);
@@ -381,6 +383,36 @@ kbd {
   grid-template-areas:
     'tb tb tb'
     'outline canvas inspector';
+}
+
+/* ---- A part of the window, or all of it, that couldn't be drawn ---- */
+
+.broken-part,
+.broken-window {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 100%;
+  padding: 16px;
+  overflow: auto;
+  text-align: center;
+}
+
+.toolbar.broken-part {
+  flex-direction: row;
+}
+
+.broken-part p,
+.broken-window p,
+.broken-window h2 {
+  margin: 0;
+  max-width: 480px;
+}
+
+.broken-window .btn.primary {
+  margin-bottom: 18px;
 }
 
 /* ---- Pane dividers ---- */
@@ -1039,6 +1071,11 @@ body.resizing-y * {
 
 .item-row:hover {
   background: rgba(255, 255, 255, 0.04);
+}
+
+/* A long library: rows out of sight aren't laid out or painted. */
+.item-list[data-edit-scope='library'] .item-row {
+  content-visibility: auto;
 }
 
 .item-row.selected {
@@ -1971,7 +2008,9 @@ body.resizing-y * {
   border-left: 1px solid #454545;
 }
 
-.float-toolbar button {
+/* The toolbar's own buttons, not the ones in the panels that drop down from them. */
+.float-toolbar > button,
+.float-toolbar > .popover-anchor > button {
   width: 58px;
   height: 36px;
   display: grid;
@@ -1983,12 +2022,15 @@ body.resizing-y * {
   cursor: pointer;
 }
 
-.float-toolbar button:hover:not(:disabled),
-.float-toolbar button.active {
+.float-toolbar > button:hover:not(:disabled),
+.float-toolbar > .popover-anchor > button:hover:not(:disabled),
+.float-toolbar > button.active,
+.float-toolbar > .popover-anchor > button.active {
   background: rgba(255, 255, 255, 0.1);
 }
 
-.float-toolbar button:disabled {
+.float-toolbar > button:disabled,
+.float-toolbar > .popover-anchor > button:disabled {
   opacity: 0.35;
   cursor: default;
 }
@@ -2048,7 +2090,7 @@ body.resizing-y * {
 
 .media-choices {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
   max-height: 260px;
   overflow-y: auto;
@@ -3143,6 +3185,17 @@ body.resizing-y * {
   paint-order: stroke fill;
 }
 
+/* Each line reads the way its own words do: a Hebrew one's full stop is at its left. */
+.slide-text,
+.slide-caption,
+.text-editing,
+.text-editing div,
+.message-banner,
+.reflow-input,
+.text-import-text {
+  unicode-bidi: plaintext;
+}
+
 .slide-caption {
   margin-top: 0.5em;
   opacity: 0.85;
@@ -4147,8 +4200,9 @@ body.resizing-y * {
 
 .msl-label {
   flex: 1;
-  display: flex;
-  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .msl-item.with-thumb .msl-label {
@@ -4156,6 +4210,9 @@ body.resizing-y * {
 }
 
 .msl-detail {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-2);
   font-size: 13px;
 }

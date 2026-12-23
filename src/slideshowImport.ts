@@ -4,11 +4,11 @@ import { deckImagePaths, fileImage, renderDeckSlide } from './deckRender';
 import { parsePptx } from './import/pptx';
 import { readZip } from './import/zip';
 import { putMediaBlob } from './media';
-import { decodeImage, picturesInTurn } from './pictures';
+import { canvasBlob, decodeImage, picturesInTurn } from './pictures';
 import { SLIDESHOW_LIBRARY_ID, SLIDESHOW_LIBRARY_NAME } from './slideshows';
 import { useStore } from './store';
 import type { Category, Group, PresentationSource, Slide } from './types';
-import { uid } from './util';
+import { newlines, uid } from './util';
 
 /** The PowerPoint & Keynote library, made if it isn't there (or was deleted). */
 export function slideshowLibrary(): Category {
@@ -68,8 +68,9 @@ export async function createSlideshow(data: ImportedSlideshow): Promise<string> 
   const slideOf = (sl: ImportedSlide): Slide => ({
     id: uid(),
     text: '',
-    notes: sl.notes || undefined,
-    source: { picture: pictures.get(sl.number)!, text: sl.text, number: sl.number, ...(file ? { file } : {}) },
+    // Keynote's words have its soft returns.
+    notes: newlines(sl.notes) || undefined,
+    source: { picture: pictures.get(sl.number)!, text: newlines(sl.text), number: sl.number, ...(file ? { file } : {}) },
   });
   const byNumber = new Map(data.slides.map((sl) => [sl.number, sl]));
   const used = new Set<number>();
@@ -198,5 +199,5 @@ async function fitPicture(blob: Blob): Promise<Blob> {
   const h = bitmap.height * k;
   ctx.drawImage(bitmap, (PICTURE_W - w) / 2, (PICTURE_H - h) / 2, w, h);
   bitmap.close();
-  return new Promise((resolve) => canvas.toBlob((b) => resolve(b ?? blob), 'image/jpeg', 0.9));
+  return (await canvasBlob(canvas, 'image/jpeg', 0.9)) ?? blob;
 }

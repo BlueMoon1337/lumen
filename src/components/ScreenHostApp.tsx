@@ -4,6 +4,7 @@ import { blendMask, colorFilter, cornerPinTransform, screenLayout, targetRect, u
 import { useRemoteFrame } from '../sync';
 import type { FontMeta, OutputFrame, ScreenConfig, ScreenKind, ScreenOutput, TestPattern } from '../types';
 import { OutputView } from './Canvas';
+import { Guard } from './Guard';
 import { StageView } from './StageView';
 
 /** Shared behaviour for output windows: hide the cursor when idle, double-click for fullscreen. */
@@ -281,11 +282,14 @@ function OutputRegion({
             background: alphaKey === 'off' ? (screen.screenColor ?? '#000') : '#000',
           }}
         >
-          {screen.kind === 'stage' ? (
-            <StageView frame={shown} layout={shown?.stageLayouts?.[screen.id]} />
-          ) : (
-            <OutputView frame={shown} screenColor={screen.screenColor} alphaKey={alphaKey} look={shown?.looks?.[screen.id]} />
-          )}
+          {/* A slide that can't be drawn leaves the screen empty until the next, not for good. */}
+          <Guard of={shown}>
+            {screen.kind === 'stage' ? (
+              <StageView frame={shown} layout={shown?.stageLayouts?.[screen.id]} />
+            ) : (
+              <OutputView frame={shown} screenColor={screen.screenColor} alphaKey={alphaKey} look={shown?.looks?.[screen.id]} />
+            )}
+          </Guard>
           {pattern && <TestPatternView pattern={pattern} label={screen.name} width={layout.width} height={layout.height} />}
         </div>
         {tools?.identify && (

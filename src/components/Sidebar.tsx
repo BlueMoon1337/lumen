@@ -1,4 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { byName, foldText } from '../util';
 import { importFiles } from '../commands';
 import { libraryIcon } from '../libraryIcons';
@@ -16,7 +26,6 @@ import {
   presentationsMenu,
   addedNotice,
 } from './menus';
-import { undoBatch } from '../history';
 import { actedOn, clickSelection, isExtending, useLibrarySelection, usePlaylistSelection } from '../selection';
 import {
   draggedIds,
@@ -143,7 +152,7 @@ function Collections() {
                 return;
               }
               const ids = draggedIds(e, DRAG_PRESENTATION, DRAG_PRESENTATION_IDS);
-              if (ids.length) undoBatch('Move to Library', () => ids.forEach((id) => s.updatePresentation(id, { category: lib.id })));
+              if (ids.length) s.updatePresentations(ids, { category: lib.id });
               else void importFiles(Array.from(e.dataTransfer.files), lib.id);
             }}
           />
@@ -350,7 +359,6 @@ function LibraryItems() {
   const selectedItem = useStore((s) => s.selectedPlaylistItemId);
   const liveId = useStore((s) => s.live.slide?.presentationId);
   const announcementId = useStore((s) => s.live.announcement?.presentationId);
-  const s = useStore.getState();
   const [filter, setFilter] = useState('');
   const [dropping, setDropping] = useState(false);
   const highlighted = useLibrarySelection((st) => st.ids);
@@ -364,13 +372,16 @@ function LibraryItems() {
       .filter((p) => !q || foldText(p.title).includes(q))
       .sort((a, b) => byName(a.title, b.title));
   }, [presentations, category, filter]);
-  const order = useMemo(() => list.map((p) => p.id), [list]);
+  const order = useRef<string[]>([]);
+  order.current = useMemo(() => list.map((p) => p.id), [list]);
   // The highlight is only ever of rows that are shown, so Delete never takes a hidden one.
   useEffect(() => {
     const sel = useLibrarySelection.getState();
-    const shown = sel.ids.filter((id) => order.includes(id));
+    const there = new Set(list.map((p) => p.id));
+    const shown = sel.ids.filter((id) => there.has(id));
     if (shown.length !== sel.ids.length) useLibrarySelection.setState({ ids: shown });
-  }, [order]);
+  }, [list]);
+  const several = useMemo(() => (highlighted.length > 1 ? new Set(highlighted) : null), [highlighted]);
 
   return (
     <div
@@ -396,49 +407,17 @@ function LibraryItems() {
       />
       <ul className="item-list" tabIndex={-1} data-edit-scope="library">
         {list.map((p) => (
-          <li
+          <LibraryRow
             key={p.id}
-            className={`item-row ${(highlighted.length > 1 ? highlighted.includes(p.id) : selectedId === p.id && !selectedItem) ? 'selected' : ''}`}
-            draggable
-            onDragStart={(e) => {
-              // A highlighted presentation takes the rest of the highlight with it.
-              const ids = actedOn(useLibrarySelection.getState(), order, p.id);
-              e.dataTransfer.setData(DRAG_PRESENTATION, p.id);
-              e.dataTransfer.setData(DRAG_PRESENTATION_IDS, JSON.stringify(ids));
-              setDragLabel(e, ids.length > 1 ? `${ids.length} presentations` : p.title);
-            }}
-            onClick={(e) => {
-              useLibrarySelection.setState(clickSelection(useLibrarySelection.getState(), order, p.id, e));
-              // ⌘- and ⇧-clicks only highlight; a plain click opens it, as before.
-              if (!isExtending(e)) s.select(p.id);
-            }}
-            onContextMenu={(e) => {
-              const sel = useLibrarySelection.getState();
-              if (!sel.ids.includes(p.id)) useLibrarySelection.setState({ ids: [p.id], anchor: p.id });
-              const ids = actedOn(useLibrarySelection.getState(), order, p.id);
-              if (ids.length > 1) return openContextMenu(e, presentationsMenu(ids));
-              s.select(p.id);
-              openContextMenu(e, presentationMenu(p));
-            }}
-          >
-            <ItemIcon category={p.category} announcements={p.destination === 'announcements'} />
-            <span className="list-label">{p.title}</span>
-            <span className="row-actions">
-              <IconButton
-                icon="plus"
-                title={`Add to “${activePlaylistName}”`}
-                onClick={() => {
-                  const ids = actedOn(useLibrarySelection.getState(), order, p.id);
-                  addedNotice(
-                    s.addManyToPlaylist(ids),
-                    ids.length,
-                    useStore.getState().playlists.find((pl) => pl.id === useStore.getState().activePlaylistId)?.name,
-                  );
-                }}
-              />
-            </span>
-            {(liveId === p.id || announcementId === p.id) && <span className="live-dot" title="Live" />}
-          </li>
+            id={p.id}
+            title={p.title}
+            category={p.category}
+            announcements={p.destination === 'announcements'}
+            selected={several ? several.has(p.id) : selectedId === p.id && !selectedItem}
+            live={liveId === p.id || announcementId === p.id}
+            playlistName={activePlaylistName}
+            order={order}
+          />
         ))}
         {list.length === 0 && (
           <li className="empty">{filter ? 'No matches.' : 'Drop ProPresenter .pro or .txt lyric files here, or press + to add.'}</li>
@@ -448,6 +427,74 @@ function LibraryItems() {
     </div>
   );
 }
+
+/** A presentation in the library's list. A long library is a thousand of these, so each is drawn again only when it changes. */
+const LibraryRow = memo(function LibraryRow({
+  id,
+  title,
+  category,
+  announcements,
+  selected,
+  live,
+  playlistName,
+  order,
+}: {
+  id: string;
+  title: string;
+  category: Category;
+  announcements: boolean;
+  selected: boolean;
+  live: boolean;
+  playlistName: string;
+  /** The rows as listed, for a ⇧-click's range and what's dragged or deleted with this one. */
+  order: RefObject<string[]>;
+}) {
+  const s = useStore.getState();
+  const acted = () => actedOn(useLibrarySelection.getState(), order.current, id);
+  return (
+    <li
+      className={`item-row ${selected ? 'selected' : ''}`}
+      draggable
+      onDragStart={(e) => {
+        // A highlighted presentation takes the rest of the highlight with it.
+        const ids = acted();
+        e.dataTransfer.setData(DRAG_PRESENTATION, id);
+        e.dataTransfer.setData(DRAG_PRESENTATION_IDS, JSON.stringify(ids));
+        setDragLabel(e, ids.length > 1 ? `${ids.length} presentations` : title);
+      }}
+      onClick={(e) => {
+        useLibrarySelection.setState(clickSelection(useLibrarySelection.getState(), order.current, id, e));
+        // ⌘- and ⇧-clicks only highlight; a plain click opens it, as before.
+        if (!isExtending(e)) s.select(id);
+      }}
+      onContextMenu={(e) => {
+        if (!useLibrarySelection.getState().ids.includes(id)) useLibrarySelection.setState({ ids: [id], anchor: id });
+        const ids = acted();
+        if (ids.length > 1) return openContextMenu(e, presentationsMenu(ids));
+        s.select(id);
+        openContextMenu(e, presentationMenu(useStore.getState().presentations[id]));
+      }}
+    >
+      <ItemIcon category={category} announcements={announcements} />
+      <span className="list-label">{title}</span>
+      <span className="row-actions">
+        <IconButton
+          icon="plus"
+          title={`Add to “${playlistName}”`}
+          onClick={() => {
+            const ids = acted();
+            addedNotice(
+              s.addManyToPlaylist(ids),
+              ids.length,
+              useStore.getState().playlists.find((pl) => pl.id === useStore.getState().activePlaylistId)?.name,
+            );
+          }}
+        />
+      </span>
+      {live && <span className="live-dot" title="Live" />}
+    </li>
+  );
+});
 
 function PlaylistItems() {
   const playlist = useStore((s) => s.playlists.find((p) => p.id === s.activePlaylistId) ?? s.playlists[0]);

@@ -117,7 +117,7 @@ npm run format       # Prettier
 
 ## Features
 
-- **Library** of songs, scripture and announcements, with search across titles and lyrics. Drop `.txt` lyric files on it to import them.
+- **Library** of songs, scripture and announcements, with search across titles and lyrics (a phrase is found where it runs on to the next line, too). Drop `.txt` lyric files on it to import them.
 - **Playlists** for each service, with headers and drag-and-drop ordering. Advancing past the last slide continues into the next item.
 - **Slide grid** or list with group colors (Verse, Chorus, Bridge…). Click a slide to put it live.
 - **Edit mode** to move and resize the text box, type directly on the slide, and give a slide its own background, formatting, caption and stage notes.
@@ -143,7 +143,8 @@ npm run format       # Prettier
 - **File menu** like ProPresenter's: new presentations, playlists and libraries; import songs, folders, media, text from the clipboard and Bibles; export presentations, bundles, text, slide images, playlists and themes (see The File menu below).
 - **Edit menu** like ProPresenter's, for text fields and for slides: select several slides (⌘-click, ⇧-click, Select All) and cut, copy, paste (or paste and match style), duplicate or delete them, or copy and paste their text style (see The Edit menu below).
 - **Deleting** that asks first for anything holding other things, goes straight away for a slide, and can always be undone (see Deleting below).
-- **Persistence**: everything saves automatically, and Settings backs the whole library up to a file and restores it.
+- **Persistence**: everything saves automatically, and Settings backs the whole library up to a file and restores it. If the saved library can't be opened, Lumen says so and starts with the sample one, and keeps the one it couldn't open: **Settings ▸ Library** saves it to a file or deletes it.
+- **Keeps going**: a slide or panel that can't be shown says so in its own place, with **Try Again**; the rest of the window and the screens carry on.
 
 ## Slides, groups and labels
 
@@ -480,7 +481,7 @@ Each slide keeps its words (top to bottom), which **Search** finds and the stage
 Open a slide in **Edit** (double-click it, or the Edit button). Instead of Lumen's text box, the slide's own shapes, pictures and text boxes are there to change:
 
 - **Click** a shape, picture or text box to select it; **drag** it to move (it snaps to the middle of the slide, with a yellow guide; ⌘ or Ctrl moves it freely; arrow keys nudge, Shift by 10; **Center** in the toolbar, right-click menu or inspector centers it), drag the **handles** to resize (Shift, and pictures, keep their shape) and the round handle above to **turn** it (Shift: 15° steps). The slide's design (its master and layout: backgrounds, bands, logos) stays put and can't be selected.
-- **Double-click** a text box (or press Return) to type in it. Its fonts, sizes and colors stay as they are; select words and use **B**, **I**, **U** or a color swatch in the inspector to change just them. Click outside or press Escape when done.
+- **Double-click** a text box (or press Return) to type in it. Its fonts, sizes and colors stay as they are; select words and use **B**, **I**, **U** or a color swatch in the inspector to change just them. Text pasted or dropped from elsewhere takes the look of the words around it. Click outside or press Escape when done.
 - The inspector's **Shape** tab has the position, size and angle; Front, Forward, Backward and Back; the text's font, size, color, bold, italic, underline, alignment and vertical alignment (for the whole box); and fill and line colors. With nothing selected it's **Slide Design**, with the slide's background color.
 - The buttons above the slide add a **text box**, a **shape** (rectangle, rounded rectangle, oval, triangles, line) or a **picture** (from a file or the media bin).
 - Edit's **Cut**, **Copy**, **Paste**, **Duplicate** and **Delete** (and the keys) work on the selected shape, or on the slide when nothing is selected. Right-click a shape for them, and for its order.
@@ -592,8 +593,9 @@ src/
   labels.ts        group presets and slide labels
   layers.ts        the layers in clear-column order, clearing them, and the default Clear Groups
   heic.ts          recognising HEIC photos and converting them to JPEG (natively, or with libheif), and TIFF pictures on a Mac
-  pictures.ts      opening pictures to draw on a canvas, a few at a time (a photo takes some 50 MB opened)
-  lineBreaks.ts    where a line of text may break, for text drawn on a canvas: between words, and in Chinese, Japanese and Korean
+  pictures.ts      opening pictures to draw on a canvas, a few at a time (a photo takes some 50 MB opened), and saving a canvas as one
+  lineBreaks.ts    where a line of text may break and the order its words are drawn in, for text drawn on a canvas:
+                   between words, in Chinese, Japanese and Korean, and from the right in Hebrew and Arabic
   volume.ts        how loud a video or track plays, before and after the capture takes its sound
   theme.ts         theme → presentation → slide formatting, backgrounds, copyright line
   fonts.ts         font menus, Copperplate fallback chain, reading font files, loading added fonts
@@ -622,6 +624,7 @@ src/
   desktop.ts       connects the shared code to the desktop app (window.lumenDesktop)
   liveFrame.ts     pushes each new frame to output windows and the operator's monitor
   media.ts         IndexedDB storage for images and videos
+  mime.ts          what kind of file a media file is, by its name
   screens.ts       screen setup: matching outputs to displays, corner pin and color math
   outputs.ts       display detection and hot-plug, opening and closing output windows (desktop app windows or browser popups)
   components/
@@ -658,6 +661,7 @@ src/
     menus          what each right-click menu offers
     TransitionPicker  transition panel (Slide / Group / Presentation / Global / Media tabs) with a live preview,
                    and the buttons that open it
+    Guard          keeps an error while drawing in its own part of the window: a message and Try Again there, the rest as it was
     ScreenHostApp  output window (#/screen): every output on one display, each in its region, with its share of a
                    grouped screen, edge blend, delay, color, corner pin, identify and test patterns.
                    #/output and #/stage show the first audience or stage screen, e.g. as a browser source in OBS

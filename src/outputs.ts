@@ -59,8 +59,8 @@ export interface DesktopBridge {
   /**
    * Media files in Documents ▸ Lumen ▸ Media ▸ Assets (or Audio): the name a file would get there
    * (its own, or numbered if a different file has it), and whether that file is there already.
+   * `head` and `tail`: the file's first and last bytes, so a different file of the same name and size isn't taken for it.
    */
-  /** `head` and `tail`: the file's first and last bytes, so a different file of the same name and size isn't taken for it. */
   finderFile(
     folder: LumenFolder,
     name: string,
@@ -122,7 +122,6 @@ export interface DesktopBridge {
     slides: { text: string; notes: string; skipped: boolean }[];
   }>;
   keynoteImage(id: string, index: number): Promise<ArrayBuffer>;
-  /** Settings ▸ Open at Login: whether Lumen starts when the operator logs in, and changing it. */
   /** Lumen Remote (src/remote.ts): tells the desktop app what Player can play… */
   setRemoteStatus(status: RemoteStatus): void;
   /** …and Player's requests ("random-countdown", "outro", "fade-music" with its length). */
@@ -133,6 +132,7 @@ export interface DesktopBridge {
   remotePlayers?(): Promise<PairedPlayer[]>;
   remoteUnpair?(id: string): Promise<void>;
   remoteCancelPairing?(): Promise<void>;
+  /** Settings ▸ Open at Login: whether Lumen starts when the operator logs in, and changing it. */
   openAtLogin(): Promise<boolean>;
   setOpenAtLogin(on: boolean): Promise<void>;
   keynotePptx(id: string): Promise<ArrayBuffer>;

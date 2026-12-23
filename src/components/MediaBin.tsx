@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { memo, useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { loadMedia, useMedia } from '../media';
 import { useThumbnail } from '../thumbnails';
@@ -6,7 +6,8 @@ import { convertPhotos } from '../heic';
 import { dismiss, notify } from '../notices';
 import { undoBatch } from '../history';
 import { isImportFile } from '../commands';
-import { mimeFromName, useStore } from '../store';
+import { mimeFromName } from '../mime';
+import { useStore } from '../store';
 import { fitsTab, type MediaItem, type MediaPlaylist } from '../types';
 import { foldText, formatDuration } from '../util';
 import { CameraFill, MediaThumb } from './Canvas';
@@ -508,7 +509,7 @@ const length = (seconds: number) => formatDuration(Math.round(seconds) * 1000);
  * A media bin item: a still of it, its name, and for a video its length. Drag it onto a slide or a
  * media playlist, or onto another item to put it there (before or after it, by which half).
  */
-function MediaTile({
+const MediaTile = memo(function MediaTile({
   item,
   live,
   logo,
@@ -655,7 +656,7 @@ function MediaTile({
       </div>
     </div>
   );
-}
+});
 
 export function MediaContent() {
   const filter = useStore((s) => s.mediaFilter);
