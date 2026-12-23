@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { setLiveVideoElement } from '../liveVideo';
 import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
+import { every } from '../steadyTimer';
 import { useStore } from '../store';
 import { countdownFade, countdownVolume } from '../countdowns';
 import type { VideoClock } from '../types';
@@ -156,11 +157,11 @@ export function MediaClock() {
   useEffect(() => {
     const v = ref.current;
     if (!v || !fadeOut || !media) return;
-    const tick = window.setInterval(() => {
+    const stop = every(50, () => {
       if (Number.isFinite(v.duration) && v.duration > 0) setVolume(v, countdownVolume(v.duration - v.currentTime, fadeOut));
-    }, 50);
+    });
     return () => {
-      window.clearInterval(tick);
+      stop();
       setVolume(v, 1);
     };
   }, [fadeOut, media]);

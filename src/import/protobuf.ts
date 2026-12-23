@@ -2,6 +2,8 @@
  * A minimal Protocol Buffers wire-format reader. ProPresenter 7 files are
  * protobuf messages; reading them field by field avoids bundling its schema.
  */
+import { composed } from '../util';
+
 export interface PbField {
   field: number;
   wire: number;
@@ -66,7 +68,7 @@ export class PbMessage {
 
   string(field: number): string | undefined {
     const b = this.bytes(field);
-    return b && utf8.decode(b);
+    return b && composed(utf8.decode(b));
   }
 
   number(field: number): number | undefined {

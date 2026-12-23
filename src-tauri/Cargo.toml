@@ -45,7 +45,7 @@ strip = true
 # macOS: display names from AppKit and Edit's Spelling and Transformations menus. Same versions Tauri itself uses.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSDictionary", "NSString", "NSValue"] }
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSDictionary", "NSProcessInfo", "NSString", "NSValue"] }
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder", "NSGraphics", "NSMenu", "NSMenuItem", "NSScreen", "objc2-core-foundation"] }
 
 # Windows: WebView2's settings (lib.rs turns its browser keys off) and the displays' names
@@ -53,7 +53,7 @@ objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder", "
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
-windows = { version = "0.62", features = ["Win32_Devices_Display", "Win32_Foundation"] }
+windows = { version = "0.62", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_System_Power"] }
 
 # Linux: lets the web view open cameras (the Video Input layer). Same version wry uses.
 [target.'cfg(target_os = "linux")'.dependencies]

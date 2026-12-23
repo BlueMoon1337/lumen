@@ -18,6 +18,7 @@ import { mimeFromName } from './mime';
 import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScreens } from './screens';
 import { defaultThemes, seedMessages, seedPlaylist, seedPresentations } from './seed';
 import * as ops from './slideOps';
+import { after } from './steadyTimer';
 import type { SlideScope } from './slideOps';
 import { effectsOf } from './textEffects';
 import { applyStyles, resolveTheme } from './theme';
@@ -63,7 +64,7 @@ import type {
 } from './types';
 import { fitsTab, type LibraryIcon } from './types';
 import { versesLibrary } from './libraryIcons';
-import { nextOccurrence, uid } from './util';
+import { fileTitle, nextOccurrence, uid } from './util';
 import { dismiss, notify } from './notices';
 
 /** The part of the state that is saved and exported. */
@@ -495,7 +496,7 @@ const initialTimer: TimerState = {
   remainingMs: 5 * 60_000,
 };
 
-let timerEnd: ReturnType<typeof setTimeout> | undefined;
+let timerEnd: (() => void) | undefined;
 /** The longest a browser's timer waits (about 25 days): given longer, it fires at once. */
 const LONGEST_WAIT = 2 ** 31 - 1;
 
@@ -504,20 +505,17 @@ const LONGEST_WAIT = 2 ** 31 - 1;
  * start again. Music it's fading out (Countdown Fade) goes with it.
  */
 function whenTimerEnds(endsAt: number | null) {
-  clearTimeout(timerEnd);
+  timerEnd?.();
   timerEnd = undefined;
   if (endsAt == null) return;
-  timerEnd = setTimeout(
-    () => {
-      const s = useStore.getState();
-      if (!s.timer.running || s.timer.endsAt !== endsAt) return;
-      if (Date.now() < endsAt) return whenTimerEnds(endsAt);
-      // Back to its length, ready to start again; the stage shows 0:00 for a moment (shownTimer).
-      useStore.setState({ timer: { ...s.timer, running: false, endsAt: null, remainingMs: s.timer.durationMs, endedAt: Date.now() } });
-      if (countdownFade(s.settings).timer && s.live.audioId) s.clearLayers(['audio']);
-    },
-    Math.min(LONGEST_WAIT, Math.max(0, endsAt - Date.now())),
-  );
+  timerEnd = after(Math.min(LONGEST_WAIT, Math.max(0, endsAt - Date.now())), () => {
+    const s = useStore.getState();
+    if (!s.timer.running || s.timer.endsAt !== endsAt) return;
+    if (Date.now() < endsAt) return whenTimerEnds(endsAt);
+    // Back to its length, ready to start again; the stage shows 0:00 for a moment (shownTimer).
+    useStore.setState({ timer: { ...s.timer, running: false, endsAt: null, remainingMs: s.timer.durationMs, endedAt: Date.now() } });
+    if (countdownFade(s.settings).timer && s.live.audioId) s.clearLayers(['audio']);
+  });
 }
 
 export function activePlaylist(s: LibraryData): Playlist | undefined {
@@ -921,7 +919,7 @@ function mergeParsed(
   return { groups, arrangement };
 }
 
-/** The library's songs, their soft returns line breaks (see withNewlines). One that's damaged is left as it is. */
+/** The library's songs, their words as Lumen keeps them (see withNewlines). One that's damaged is left as it is. */
 const softReturns = (all: Record<string, Presentation>): Record<string, Presentation> =>
   Object.fromEntries(
     Object.entries(all).map(([id, p]) => {
@@ -953,6 +951,8 @@ export function mergeSaved(persisted: unknown, current: AppState): AppState {
 /** The library's place in local storage, and where one that Lumen couldn't read is put aside. */
 const LIBRARY = 'lumen-library';
 const UNREAD = 'lumen-unread';
+/** Words being typed that aren't in the library yet (see typing.ts). */
+export const TYPING = 'lumen-typing';
 
 /** Libraries Lumen couldn't open with: where they're kept, as they were, until deleted in Settings ▸ Library. */
 export const unreadLibraries = (): string[] =>
@@ -1079,6 +1079,8 @@ export function libraryStorage(): PersistStorage<LibraryData> | undefined {
     // Another app or window in front, the page going, or a shortcut that may be Quit.
     for (const event of ['pagehide', 'beforeunload', 'blur', 'visibilitychange']) window.addEventListener(event, write, true);
     window.addEventListener('keydown', (e) => (e.metaKey || e.ctrlKey || e.altKey) && write(), true);
+    // The pointer out of the page may be on its way to the window's close button, or the menu bar's Quit.
+    if (typeof document !== 'undefined') document.documentElement.addEventListener('mouseleave', write);
   }
 
   return {
@@ -1107,6 +1109,7 @@ export function libraryStorage(): PersistStorage<LibraryData> | undefined {
     removeItem: (name) => {
       erased = true;
       localStorage.removeItem(name);
+      localStorage.removeItem(TYPING);
     },
   };
 }
@@ -1639,7 +1642,7 @@ export const useStore = create<AppState>()(
                   ? 'audio'
                   : null;
             if (!kind) continue;
-            const item: MediaItem = { id: uid(), name: file.name.replace(/\.[^.]+$/, ''), kind, mime: mime || file.type };
+            const item: MediaItem = { id: uid(), name: fileTitle(file.name), kind, mime: mime || file.type };
             // Countdowns (imported into their tab, or named like one) hold their last frame rather than loop.
             if (kind === 'video' && (options?.countdown || isCountdownName(item.name)))
               Object.assign(item, { countdown: true, playback: 'stop' });

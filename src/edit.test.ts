@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { TRANSFORMS } from './components/editCommands';
 import { clearHistory, installHistory, undo } from './history';
 import { useStore } from './store';
 
@@ -93,5 +94,14 @@ describe('undoing a new playlist', () => {
     expect(s().mediaFilter).toBe('playlist');
     undo();
     expect(s()).toMatchObject({ mediaFilter: 'all', mediaPlaylistId: null });
+  });
+});
+
+describe('Edit ▸ Transformations', () => {
+  it('capitalize each word once, with accents that aren’t part of their letter', () => {
+    expect(TRANSFORMS.capitalize('GRANDE ES TU FIDELIDAD, ¿quién como tú?')).toBe('Grande Es Tu Fidelidad, ¿Quién Como Tú?');
+    expect(TRANSFORMS.capitalize('don’t well-known')).toBe('Don’t Well-Known');
+    // Guaraní's g̃ and an accent a Mac keeps apart: neither starts a word after it.
+    expect(TRANSFORMS.capitalize('g\u0303uahẽ cancio\u0301n')).toBe('G\u0303uahẽ Cancio\u0301n');
   });
 });

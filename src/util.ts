@@ -98,11 +98,25 @@ export function isTypingTarget(el: EventTarget | null): boolean {
 }
 
 /**
- * Text with every line break as a newline, as Lumen keeps it: Windows's, and the soft returns of Mac
- * apps (ProPresenter's and Pages' are U+2028) and of PowerPoint and Word (a vertical tab). A browser
- * draws nothing for those, so the lines would run together ("Lanterns lowharbor lights").
+ * Text with each accented letter one character, as Lumen keeps it. Names of files on a Mac, and words
+ * from some PDFs, have the accent as a character of its own after the letter (and Korean and Japanese
+ * ones in pieces): they look the same, but "Canción" isn't then the "Canción" there already is, nor
+ * [Introducción] an intro. Only those are changed, not the old forms of Chinese characters too.
  */
-export const newlines = (text: string) => text.replace(/\r\n?|[\v\f\u2028\u2029]/g, '\n');
+export const composed = (text: string) =>
+  /[\u0300-\u036f\u1100-\u11ff\u3099\u309a]/.test(text)
+    ? text.replace(/[^\s\u0300-\u036f\u3099\u309a][\u0300-\u036f\u3099\u309a]+|[\u1100-\u11ff]+/g, (s) => s.normalize('NFC'))
+    : text;
+
+/** A file's name without its extension: a title for what's in it. */
+export const fileTitle = (name: string) => composed(name.replace(/\.[^.]+$/, ''));
+
+/**
+ * Text as Lumen keeps it (see composed), with every line break a newline: Windows's, and the soft
+ * returns of Mac apps (ProPresenter's and Pages' are U+2028) and of PowerPoint and Word (a vertical
+ * tab). A browser draws nothing for those, so the lines would run together ("Lanterns lowharbor lights").
+ */
+export const newlines = (text: string) => composed(text.replace(/\r\n?|[\v\f\u2028\u2029]/g, '\n'));
 
 /**
  * A text file's words, whatever Windows saved it as: UTF-8, UTF-16 (Notepad's "Unicode", by its

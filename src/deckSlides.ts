@@ -6,10 +6,9 @@
  */
 import type { Deck, DeckElement, DeckSlide, EditableSlide } from './deck';
 import { blankSlideLike, slideWordsOf, withWords } from './deckEdit';
-import { deckImagePaths, fileImage, renderDeckSlide, type Images } from './deckRender';
-import { parsePptx } from './import/pptx';
+import { deckImagePaths, fileImage, fitTables, readDeck, renderDeckSlide, type Images } from './deckRender';
 import { readZip } from './import/zip';
-import { editComing, joinStep, undoBatch, type Step } from './history';
+import { editComing, joinStep, lastStep, undoBatch, type Step } from './history';
 import { getMediaBlob, putMediaBlob } from './media';
 import { notify } from './notices';
 import { decodeImage, releaseImage } from './pictures';
@@ -34,7 +33,7 @@ function openDeck(fileId: string): Promise<OpenDeck> {
       const blob = await getMediaBlob(fileId);
       if (!blob) throw new Error('The PowerPoint file this slide came from is missing, so it can’t be edited.');
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      return { deck: parsePptx(bytes), files: readZip(bytes, (n) => n.startsWith('ppt/media/')) };
+      return { deck: readDeck(bytes), files: readZip(bytes, (n) => n.startsWith('ppt/media/')) };
     })();
     open.catch(() => decks.delete(fileId));
     decks.set(fileId, open);
@@ -182,6 +181,15 @@ export function layOutWords(presentationId: string, step: Step = null): Promise<
   return Promise.all(waiting.map((sl) => inTurn(sl.id, () => layOut(presentationId, sl.id, step)))).then(() => undefined);
 }
 
+/**
+ * Reflows a presentation as `words`, then puts those typed into laid-out slides on them (they wait
+ * in their text until then): undone with the reflow that typed them.
+ */
+export function reflowWords(presentationId: string, words: string) {
+  useStore.getState().setPresentationText(presentationId, words);
+  void layOutWords(presentationId, lastStep());
+}
+
 async function layOut(presentationId: string, slideId: string, step: Step) {
   const { p, slide } = slideIn(presentationId, slideId);
   if (!p || !slide?.source || !slide.text.trim()) return;
@@ -191,8 +199,10 @@ async function layOut(presentationId: string, slideId: string, step: Step) {
   try {
     const editable = await loadEditable(p, slide);
     const next = withWords(editable.slide, text);
-    if (next) laid = await storeSlide({ ...editable, slide: next }, deckFileOf(p, slide), source.number);
-    else why = 'It has no text box: add one in Edit mode, and type its words there.';
+    if (next) {
+      next.elements = next.elements.map(fitTables);
+      laid = await storeSlide({ ...editable, slide: next }, deckFileOf(p, slide), source.number);
+    } else why = 'It has no text box: add one in Edit mode, and type its words there.';
   } catch (e) {
     why = e instanceof Error ? e.message : String(e);
   }

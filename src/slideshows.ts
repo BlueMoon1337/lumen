@@ -1,5 +1,5 @@
 /**
- * Presentations made from PowerPoint (.pptx) and Keynote (.key) files. Each slide becomes a
+ * Presentations made from PowerPoint (.pptx…) and Keynote (.key) files. Each slide becomes a
  * picture of itself, shown on the slide layer in place of text: PowerPoint slides drawn by Lumen
  * from the file (src/import/pptx.ts, src/deckRender.ts), Keynote slides exported by Keynote (on
  * a Mac). Each slide keeps its words, for search and the stage display, and its speaker notes as
@@ -12,6 +12,11 @@ import type { Presentation, PresentationSource, Slide } from './types';
 
 export const SLIDESHOW_LIBRARY_ID = 'slideshows';
 export const SLIDESHOW_LIBRARY_NAME = 'PowerPoint & Keynote';
+
+/** PowerPoint's files: presentations, shows (which it opens playing), and either with macros. */
+export const POWERPOINT_FILES = ['pptx', 'ppsx', 'pptm', 'ppsm'];
+/** Those of PowerPoint 97–2003, which can't be read. */
+export const OLD_POWERPOINT_FILES = ['ppt', 'pps'];
 
 /** Made from a PowerPoint or Keynote file: its slides are pictures, so there's no Reflow. */
 export const isSlideshow = (p: Pick<Presentation, 'source'> | undefined | null) => !!p?.source;

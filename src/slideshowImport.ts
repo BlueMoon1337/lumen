@@ -1,14 +1,13 @@
 /** Importing PowerPoint and Keynote files: see src/slideshows.ts. */
 import type { Deck } from './deck';
-import { deckImagePaths, fileImage, renderDeckSlide } from './deckRender';
-import { parsePptx } from './import/pptx';
+import { deckImagePaths, fileImage, readDeck, renderDeckSlide } from './deckRender';
 import { readZip } from './import/zip';
 import { putMediaBlob } from './media';
 import { canvasBlob, decodeImage, picturesInTurn } from './pictures';
 import { SLIDESHOW_LIBRARY_ID, SLIDESHOW_LIBRARY_NAME } from './slideshows';
 import { useStore } from './store';
 import type { Category, Group, PresentationSource, Slide } from './types';
-import { newlines, uid } from './util';
+import { fileTitle, newlines, uid } from './util';
 
 /** The PowerPoint & Keynote library, made if it isn't there (or was deleted). */
 export function slideshowLibrary(): Category {
@@ -38,6 +37,8 @@ export interface ImportedSlideshow {
   model?: Deck;
   /** Keynote: its PowerPoint export, which the slides are edited from. */
   pptx?: Blob;
+  /** What couldn't be drawn on its slides: how many charts and other objects, and pictures. */
+  undrawn?: { objects: number; pictures: number };
 }
 
 const SLIDE_GROUP_COLOR = '#5f6368';
@@ -107,15 +108,18 @@ const PICTURE_H = 1080;
 /** Reads a PowerPoint file and draws its slides. `progress` hears how many are done. */
 export async function readPowerPoint(file: File, progress?: (done: number, total: number) => void): Promise<ImportedSlideshow> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const deck = parsePptx(bytes);
+  const deck = readDeck(bytes);
   const files = readZip(bytes, (n) => n.startsWith('ppt/media/'));
   const shown = deck.slides.map((s, i) => ({ s, number: i + 1 })).filter(({ s }) => !s.hidden);
   if (!shown.length) throw new Error('it has no slides to show');
+  const unread = new Set<string>();
   const pictures = picturesInTurn(
     shown.map(({ s }) => [...deckImagePaths([s])]),
     async (path) => {
       const blob = fileImage(path, files);
-      return blob ? decodeImage(blob) : null;
+      const image = blob && (await decodeImage(blob));
+      if (!image) unread.add(path);
+      return image;
     },
   );
   const slides: ImportedSlide[] = [];
@@ -126,12 +130,13 @@ export async function readPowerPoint(file: File, progress?: (done: number, total
     progress?.(slides.length, shown.length);
   }
   return {
-    title: file.name.replace(/\.[^.]+$/, ''),
+    title: fileTitle(file.name),
     source: { kind: 'powerpoint', fileName: file.name, width: deck.width, height: deck.height, importedAt: Date.now() },
     sections: deck.sections ?? [],
     slides,
     file,
     model: deck,
+    undrawn: { objects: shown.reduce((sum, { s }) => sum + (s.undrawn ?? 0), 0), pictures: unread.size },
   };
 }
 
@@ -153,7 +158,7 @@ export async function readKeynote(file: File, progress?: (done: number, total: n
       progress?.(slides.length, shown.length);
     }
     return {
-      title: file.name.replace(/\.[^.]+$/, ''),
+      title: fileTitle(file.name),
       source: {
         kind: 'keynote',
         fileName: file.name,

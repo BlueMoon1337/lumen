@@ -78,6 +78,14 @@ function parseAttrs(s: string): Record<string, string> {
   return attrs;
 }
 
+/** An element that isn't in the file, for passing on what one in it amounts to. */
+export const element = (name: string, attrs: Record<string, string> = {}, of: XmlElement[] = []): XmlElement => ({
+  name,
+  attrs,
+  children: of,
+  text: '',
+});
+
 /** The first child with this local name (prefix ignored). */
 export function child(el: XmlElement | undefined, name: string): XmlElement | undefined {
   return el?.children.find((c) => local(c.name) === name);
@@ -113,9 +121,10 @@ export function attrOf(el: XmlElement | undefined, name: string): string | undef
   return undefined;
 }
 
+/** A number in an attribute. A share of 100,000 may be written as a percentage (Office's strict files do). */
 export function numAttr(el: XmlElement | undefined, name: string): number | undefined {
   const v = attrOf(el, name);
   if (v === undefined || v === '') return undefined;
-  const n = Number(v);
+  const n = v.endsWith('%') ? parseFloat(v) * 1000 : Number(v);
   return Number.isFinite(n) ? n : undefined;
 }

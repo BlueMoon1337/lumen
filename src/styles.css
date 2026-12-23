@@ -89,6 +89,9 @@ html.output-page,
 html.output-page body,
 html.output-page #root {
   background: #000;
+  /* A click or a drag there (the double-click for fullscreen) doesn't select words for the room to see. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 button,
@@ -2576,6 +2579,7 @@ body.resizing-y * {
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  outline: none;
 }
 
 .dialog.wide {
@@ -6439,6 +6443,22 @@ h3.looks-name {
   cursor: text;
   min-height: 1em;
   overflow-wrap: break-word;
+  orphans: 1;
+  widows: 1;
+}
+
+.deck-text-content [data-bullet]::before {
+  content: attr(data-bullet);
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: var(--bullet-room);
+  padding-right: 0.3em;
+  color: var(--bullet-color);
+  font-family: var(--bullet-font);
+  font-size: var(--bullet-size);
+  font-weight: var(--bullet-weight);
+  line-height: 0;
+  text-indent: 0;
 }
 
 .deck-loading,

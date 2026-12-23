@@ -11,6 +11,12 @@ const run = (text: string) => ({ text, b: false, i: false, u: false });
 describe('Text tab settings', () => {
   it('cases words as Capitalization says, across runs', () => {
     expect(caseRuns([run('amazing gr'), run('ace (how) sweet')], 'title').map((r) => r.text)).toEqual(['Amazing Gr', 'ace (How) Sweet']);
+    // As the screens do: a word starts after a dash, a hyphen or an ellipsis too, but not after an apostrophe.
+    const title = (text: string) => caseRuns([run(text)], 'title')[0].text;
+    expect(title('well-known')).toBe('Well-Known');
+    expect(title('santo…santo, dios—mi rey')).toBe('Santo…Santo, Dios—Mi Rey');
+    expect(title('¿quién como tú? don’t “stop” 2nd')).toBe('¿Quién Como Tú? Don’t “Stop” 2nd');
+    expect(caseRuns([run('po'), run('der, a'), run('mor')], 'title').map((r) => r.text)).toEqual(['Po', 'der, A', 'mor']);
     expect(caseRuns([run('Grace')], 'upper')[0].text).toBe('GRACE');
     expect(caseRuns([run('Grace')], 'lower')[0].text).toBe('grace');
     expect(caseRuns([run('Grace')], 'smallCaps')[0].text).toBe('Grace');

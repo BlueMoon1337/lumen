@@ -14,18 +14,27 @@ import { createSlideshow, readKeynote, readPowerPoint, slideshowLibrary } from '
 import { useStore } from './store';
 import type { EditableSlide } from './deck';
 import { renderDeckSlide } from './deckRender';
-import { slideWords } from './slideshows';
+import { OLD_POWERPOINT_FILES, POWERPOINT_FILES, slideWords } from './slideshows';
 import type { Category, FontMeta, Group, PlaylistItem, Slide, SlideSource } from './types';
-import { newlines, readTextFile, uid } from './util';
+import { fileTitle, newlines, readTextFile, uid } from './util';
 
 /** File types File ▸ Import ▸ File… and drag-and-drop accept. */
-export const IMPORT_ACCEPT = '.pro,.proplaylist,.txt,.rvbible,.lumen,.lumenbundle,.lumenplaylist,.lumenthemes,.pptx,.key,text/plain';
+const IMPORTED = [
+  'pro',
+  'proplaylist',
+  'txt',
+  'rvbible',
+  'lumen',
+  'lumenbundle',
+  'lumenplaylist',
+  'lumenthemes',
+  ...POWERPOINT_FILES,
+  'key',
+];
+export const IMPORT_ACCEPT = [...IMPORTED.map((e) => `.${e}`), 'text/plain'].join();
 
 /** Files `importFiles` takes (or explains it can't: old PowerPoint and ProPresenter 6), rather than the media bin. */
-export const isImportFile = (file: File) =>
-  ['pro', 'proplaylist', 'txt', 'rvbible', 'lumen', 'lumenbundle', 'lumenplaylist', 'lumenthemes', 'pptx', 'key', 'ppt', 'pro6'].includes(
-    extension(file),
-  );
+export const isImportFile = (file: File) => [...IMPORTED, ...OLD_POWERPOINT_FILES, 'pro6'].includes(extension(file));
 
 export interface LumenImportResult {
   presentationIds: string[];
@@ -103,7 +112,6 @@ export function newPresentation(category: Category = 'song', title?: string): st
 /** A new presentation's group: grey, as ProPresenter's. */
 const NEW_GROUP_COLOR = '#5f6368';
 
-const baseName = (file: File) => file.name.replace(/\.[^.]+$/, '');
 export const extension = (file: File) => file.name.toLowerCase().match(/\.([^.]+)$/)?.[1] ?? '';
 
 /** Songs set in Copperplate in ProPresenter get the matching Lumen theme: transparent, no shadow, wide text box. */
@@ -269,7 +277,7 @@ export async function addFontFiles(files: File[]): Promise<FontMeta[]> {
 }
 
 export async function importBibleFile(file: File): Promise<BibleMeta> {
-  const bible = parseRvBible(new Uint8Array(await file.arrayBuffer()), baseName(file));
+  const bible = parseRvBible(new Uint8Array(await file.arrayBuffer()), fileTitle(file.name));
   const meta: BibleMeta = {
     id: uid(),
     name: bible.name,
@@ -312,7 +320,8 @@ export function importFiles(
 async function importAll(files: File[], libraryOf: (file: File) => Category, into?: ImportInto) {
   if (!files.length) return;
   const working =
-    files.length > 3 || files.some((f) => ['rvbible', 'proplaylist', 'lumenbundle', 'lumenplaylist', 'pptx', 'key'].includes(extension(f)))
+    files.length > 3 ||
+    files.some((f) => ['rvbible', 'proplaylist', 'lumenbundle', 'lumenplaylist', ...POWERPOINT_FILES, 'key'].includes(extension(f)))
       ? notify(`Importing ${files.length} file${files.length === 1 ? '' : 's'}…`, 'info', 0)
       : null;
   const s = useStore.getState();
@@ -320,6 +329,9 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
   const bibles: string[] = [];
   const playlists: string[] = [];
   const missing: string[] = [];
+  /** Slideshows with something on their slides that couldn't be drawn, and what. */
+  const undrawn: string[] = [];
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   let presentations = 0;
   let themes = 0;
   let sharedThemes = 0;
@@ -336,7 +348,7 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
     try {
       switch (extension(file)) {
         case 'pro': {
-          const data = parseProPresenter7(new Uint8Array(await file.arrayBuffer()), baseName(file));
+          const data = parseProPresenter7(new Uint8Array(await file.arrayBuffer()), fileTitle(file.name));
           const r = await reuseOrCreate(data, category);
           if (r.reused) reused++;
           else presentations++;
@@ -349,9 +361,9 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
           const { text, title, details } = readLyrics(newlines(await readTextFile(file)));
           // Export ▸ Text… puts the title first, on a line of its own, and names the file after it: a title, not a slide.
           const head = /^([^\n]+)\n[ \t]*\n/.exec(text);
-          const titled = !title && head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === baseName(file);
+          const titled = !title && head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === fileTitle(file.name);
           lastId = s.createPresentation(
-            { title: title ?? (titled ? head[1].trim() : baseName(file)), category, ...details },
+            { title: title ?? (titled ? head[1].trim() : fileTitle(file.name)), category, ...details },
             titled ? text.slice(head[0].length) : text,
           );
           brought.push(lastId);
@@ -390,19 +402,29 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
           break;
         }
         case 'pptx':
+        case 'ppsx':
+        case 'pptm':
+        case 'ppsm':
         case 'key': {
           // PowerPoint and Keynote presentations go in their own library, whichever is open.
           const progress = (done: number, total: number) =>
             working && renotify(working, `Importing ${file.name}: slide ${done} of ${total}…`);
-          const data = extension(file) === 'pptx' ? await readPowerPoint(file, progress) : await readKeynote(file, progress);
+          const data = extension(file) === 'key' ? await readKeynote(file, progress) : await readPowerPoint(file, progress);
           lastId = await createSlideshow(data);
+          const { objects = 0, pictures = 0 } = data.undrawn ?? {};
+          const left = [
+            objects && plural(objects, objects === 1 ? 'chart or other object' : 'charts or other object'),
+            pictures && plural(pictures, 'picture'),
+          ].filter(Boolean);
+          if (left.length) undrawn.push(`“${data.title}” has ${left.join(' and ')}`);
           brought.push(lastId);
           lastCategory = slideshowLibrary();
           presentations++;
           break;
         }
         case 'ppt':
-          throw new Error('PowerPoint 97–2003 files (.ppt) can’t be read. Open it in PowerPoint and save it as .pptx');
+        case 'pps':
+          throw new Error(`PowerPoint 97–2003 files (.${extension(file)}) can’t be read. Open it in PowerPoint and save it as .pptx`);
         case 'pro6':
           throw new Error('ProPresenter 6 files are not supported yet');
         default:
@@ -438,7 +460,6 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
     const where = useStore.getState().presentations[lastId]?.category ?? lastCategory;
     s.setUI({ sidebar: 'library', libraryCategory: where, mode: 'show' });
   }
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const done = [
     playlists.length && `playlist${playlists.length === 1 ? '' : 's'} ${playlists.map((n) => `“${n}”`).join(', ')}`,
     presentations && plural(presentations, playlists.length ? 'new song' : 'presentation'),
@@ -459,6 +480,13 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
     notify(`Imported ${done.join(' and ')}.${kept}`, 'success');
   }
   if (missing.length) notify(`Not included in the playlist file, so skipped: ${missing.join(', ')}`, 'error');
+  if (undrawn.length)
+    notify(
+      `${undrawn.join(', ')} that Lumen can’t draw, so ${undrawn.length === 1 ? 'its' : 'their'} slides show without. ` +
+        'In PowerPoint, cut each one and put it back with Paste Special ▸ Picture (PNG), then import the file again.',
+      'info',
+      15000,
+    );
   if (failed.length)
     notify(`Could not import ${failed.length === 1 ? failed[0] : `${failed.length} files:\n${failed.join('\n')}`}`, 'error');
 }

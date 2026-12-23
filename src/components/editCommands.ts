@@ -156,16 +156,18 @@ const deleteSelection = (el: TextElement) => {
 function selectWordAtCaret(el: TextElement) {
   if (!isInput(el) || el.selectionStart === null || el.selectionStart !== el.selectionEnd) return;
   const at = el.selectionStart;
-  const before = el.value.slice(0, at).match(/[\p{L}\p{N}'’]*$/u)?.[0].length ?? 0;
-  const after = el.value.slice(at).match(/^[\p{L}\p{N}'’]*/u)?.[0].length ?? 0;
+  const before = el.value.slice(0, at).match(/[\p{L}\p{M}\p{N}'’]*$/u)?.[0].length ?? 0;
+  const after = el.value.slice(at).match(/^[\p{L}\p{M}\p{N}'’]*/u)?.[0].length ?? 0;
   el.setSelectionRange(at - before, at + after);
 }
 
-const TRANSFORMS: Record<'upper' | 'lower' | 'capitalize', (text: string) => string> = {
+export const TRANSFORMS: Record<'upper' | 'lower' | 'capitalize', (text: string) => string> = {
   upper: (t) => t.toLocaleUpperCase(),
   lower: (t) => t.toLocaleLowerCase(),
   capitalize: (t) =>
-    t.toLocaleLowerCase().replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_, gap: string, letter: string) => gap + letter.toLocaleUpperCase()),
+    t
+      .toLocaleLowerCase()
+      .replace(/(^|[^\p{L}\p{M}\p{N}'’])(\p{L})/gu, (_, gap: string, letter: string) => gap + letter.toLocaleUpperCase()),
 };
 
 async function runOnText(cmd: EditCommand, el: TextElement, saved: SavedSelection) {

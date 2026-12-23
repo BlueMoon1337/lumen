@@ -19,6 +19,7 @@ import { notify } from './notices';
 import { asPixels, decodeImage } from './pictures';
 import { isRtl } from './lineBreaks';
 import { drawWords, loadFonts, wrapLines } from './slideImages';
+import { every } from './steadyTimer';
 import { ticks } from './textEffects';
 import { useStore } from './store';
 import { toFrameBackground } from './theme';
@@ -680,7 +681,8 @@ interface Sink {
 let session: {
   recorder: MediaRecorder;
   renderer: ScreenRenderer;
-  timer: number;
+  /** Stops drawing the frames. */
+  stopDrawing: () => void;
   sound: ReturnType<typeof soundTrack>;
   done: Promise<void>;
   /** The file couldn't be written to, so the recording stopped short. */
@@ -792,9 +794,9 @@ async function beginCapture(): Promise<boolean> {
         .then(resolve);
     };
   });
-  const timer = window.setInterval(() => renderer.draw(frame()), 1000 / fps);
+  const stopDrawing = every(1000 / fps, () => renderer.draw(frame()));
   recorder.start(1000);
-  session = { recorder, renderer, timer, sound, done, failed: () => failed };
+  session = { recorder, renderer, stopDrawing, sound, done, failed: () => failed };
   useCapture.setState({ recording: true, stopping: false, startedAt: Date.now(), file });
   return true;
 }
@@ -805,7 +807,7 @@ export async function stopCapture(): Promise<void> {
   if (!current) return;
   session = null;
   useCapture.setState({ stopping: true });
-  window.clearInterval(current.timer);
+  current.stopDrawing();
   if (current.recorder.state !== 'inactive') current.recorder.stop();
   current.sound?.stop();
   await current.done;

@@ -2,7 +2,7 @@
 //! src/outputs.ts): one per display, fullscreen and showing every output that goes to that
 //! display, or a plain window for an output with no display of its own.
 
-use crate::displays::monitor_id;
+use crate::displays::{monitor_id, put};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -70,9 +70,15 @@ fn operator_moved(app: &AppHandle) {
     });
 }
 
+/// Whether Lumen is showing on a screen.
+pub fn any_open(app: &AppHandle) -> bool {
+    !app.state::<Outputs>().open.lock().unwrap().is_empty()
+}
+
 fn tell_operator(app: &AppHandle) {
     let keys: Vec<String> = app.state::<Outputs>().open.lock().unwrap().keys().cloned().collect();
     let _ = app.emit_to("main", "outputs-changed", keys);
+    crate::awake::update(app);
 }
 
 #[tauri::command]
@@ -197,6 +203,7 @@ fn build(
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title(&r.title)
         .background_color(Color(0, 0, 0, 255))
+        .background_throttling(crate::KEEP_RUNNING)
         .disable_drag_drop_handler();
     builder = match target {
         Some(_) => builder.decorations(false).visible(false),
@@ -205,13 +212,13 @@ fn build(
     let win = builder.build()?;
     crate::camera::enable(&win);
     crate::no_browser_keys(&win);
+    crate::run_while_covered(&win);
     crate::crashes::watch(&win);
     // Windows and Linux give every window the app menu; outputs shouldn't have one.
     #[cfg(not(target_os = "macos"))]
     let _ = win.remove_menu();
     if let Some(m) = target {
-        win.set_position(*m.position())?;
-        win.set_size(*m.size())?;
+        put(&win, m, *m.position(), *m.size())?;
         win.show()?;
         // macOS: cover the display without the fullscreen animation or a new Space, like a presentation app.
         #[cfg(target_os = "macos")]
@@ -225,6 +232,28 @@ fn build(
         win.set_fullscreen_on_monitor(tauri::PhysicalPosition::new(m.position().x as f64, m.position().y as f64))?;
     }
     Ok(win)
+}
+
+/// The displays changed: each output still covers the whole of its own. One given a new resolution
+/// (a projector that settles on another after it's plugged in, say) kept a window of the old size,
+/// so the slide filled a corner of it, or ran off its edges.
+pub fn refit(app: &AppHandle) {
+    let monitors = app.available_monitors().unwrap_or_default();
+    let filling: Vec<(String, u32)> = app
+        .state::<Outputs>()
+        .open
+        .lock()
+        .unwrap()
+        .values()
+        .filter(|o| o.fills)
+        .filter_map(|o| Some((o.label.clone(), o.display?)))
+        .collect();
+    for (label, display) in filling {
+        let monitor = monitors.iter().find(|m| monitor_id(m) == display);
+        if let (Some(w), Some(m)) = (app.get_webview_window(&label), monitor) {
+            let _ = put(&w, m, *m.position(), *m.size());
+        }
+    }
 }
 
 /// Simple fullscreen puts an output window over its whole display (the way that worked), but it

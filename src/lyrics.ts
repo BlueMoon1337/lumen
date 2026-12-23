@@ -291,7 +291,7 @@ export function parseLyrics(
   return { groups, arrangement };
 }
 
-/** A presentation with every line break in its words a newline: one from before Lumen read soft returns (see newlines). */
+/** A presentation with its words as Lumen keeps them now (see newlines): one from before it read soft returns and loose accents. */
 export function withNewlines(p: Presentation): Presentation {
   let found = false;
   const said = <T extends string | undefined>(text: T): T => {
@@ -299,8 +299,10 @@ export function withNewlines(p: Presentation): Presentation {
     found ||= lines !== text;
     return lines as T;
   };
+  const title = said(p.title);
   const groups = p.groups.map((g) => ({
     ...g,
+    name: said(g.name),
     slides: g.slides.map((sl) => ({
       ...sl,
       text: said(sl.text),
@@ -309,7 +311,7 @@ export function withNewlines(p: Presentation): Presentation {
       ...(sl.source ? { source: { ...sl.source, text: said(sl.source.text) } } : {}),
     })),
   }));
-  return found ? { ...p, groups, updatedAt: Date.now() } : p;
+  return found ? { ...p, title, groups, updatedAt: Date.now() } : p;
 }
 
 /**
@@ -343,10 +345,9 @@ export function titleFromText(text: string): string {
     .split('\n')
     .map((l) => l.trim())
     .find((l) => l && !HEADER.test(l));
-  return (line ?? '')
-    .replace(/[.,;:!?]+$/, '')
-    .slice(0, 60)
-    .trim();
+  const title = [...(line ?? '').replace(/[.,;:!?]+$/, '')];
+  // By whole characters: half an emoji isn't one, and a file can't be named with it.
+  return title.slice(0, 60).join('').trim();
 }
 
 /** What a group with no name is called (Ungroup makes one, as in ProPresenter). */

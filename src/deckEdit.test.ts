@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DeckElement, DeckRun, DeckShape, DeckSlide } from './deck';
+import type { DeckElement, DeckGroup, DeckRun, DeckShape, DeckSlide } from './deck';
 import {
   addElement,
   blankSlideLike,
@@ -8,9 +8,11 @@ import {
   duplicateElement,
   elementAt,
   formatText,
+  growRows,
   hexOf,
   moveElement,
   newShape,
+  newShapeText,
   newTextBox,
   placeElement,
   resizeBox,
@@ -63,6 +65,38 @@ describe('the slide editor', () => {
     expect(moved.kind === 'group' && moved.children[0]).toMatchObject({ x: 15, y: 17 });
     const placed = placeElement(group, { x: 0, y: 0, w: 200, h: 50, rotation: 0 });
     expect(placed.kind === 'group' && placed.children[0]).toMatchObject({ x: 20, y: 5, w: 40, h: 10 });
+    // One lying on its side in it gets thicker as the group gets wider, about the same middle.
+    const onSide: DeckElement = { ...group, children: [rect(10, 40, 80, 20, { rotation: 90 })] };
+    const wide = placeElement(onSide, { x: 0, y: 0, w: 200, h: 100, rotation: 0 }) as DeckGroup;
+    expect(wide.children[0]).toMatchObject({ x: 60, y: 30, w: 80, h: 40, rotation: 90 });
+  });
+
+  it('makes a table’s rows as tall as their words need', () => {
+    // Two rows of two cells, and a tall one beside both.
+    const cells = [rect(0, 100, 50, 40), rect(50, 100, 50, 40), rect(100, 100, 50, 80), rect(0, 140, 50, 40), rect(50, 140, 50, 40)];
+    const table: DeckGroup = { kind: 'group', table: true, x: 0, y: 100, w: 150, h: 80, ...box, children: cells };
+    const places = (needs: number[]) => {
+      const t = growRows(table, (c) => needs[cells.indexOf(c)]);
+      return [t.h, ...t.children.map((c) => `${c.y} ${c.h}`)];
+    };
+    expect(places([0, 0, 0, 0, 0])).toEqual([80, '100 40', '100 40', '100 80', '140 40', '140 40']);
+    expect(places([0, 70, 0, 0, 0])).toEqual([110, '100 70', '100 70', '100 110', '170 40', '170 40']);
+    // What one over both rows needs is made up by the last of them.
+    expect(places([50, 0, 120, 0, 0])).toEqual([120, '100 50', '100 50', '100 120', '150 70', '150 70']);
+  });
+
+  it('gives a shape’s first words the slide’s font, in a color that shows on it', () => {
+    const body = withText(100, 300, 'Words');
+    body.text!.paragraphs[0].runs[0] = { ...body.text!.paragraphs[0].runs[0], font: 'Arvo', size: 40, color: 'rgba(200, 0, 0, 1)' };
+    const look = (fill: DeckShape['fill']) => newShapeText(slide([body]), rect(0, 0, 100, 100, { fill })).paragraphs[0].empty;
+    expect(look({ kind: 'solid', color: 'rgba(68, 114, 196, 1)' })).toMatchObject({
+      font: 'Arvo',
+      size: 40,
+      color: 'rgba(255, 255, 255, 1)',
+    });
+    expect(look({ kind: 'solid', color: 'rgba(255, 230, 0, 1)' })?.color).toBe('rgba(0, 0, 0, 1)');
+    expect(look(null)?.color).toBe('rgba(200, 0, 0, 1)');
+    expect(look({ kind: 'solid', color: 'rgba(0, 0, 0, 0.2)' })?.color).toBe('rgba(200, 0, 0, 1)');
   });
 
   it('resizes from a handle, keeping the opposite side where it is', () => {
@@ -99,6 +133,13 @@ describe('the slide editor', () => {
     const bigger = formatText(shrunk.text, { size: 36, bold: true, align: 'right', color: 'rgba(255, 0, 0, 1)' });
     expect(bigger.fontScale).toBe(1);
     expect(textFormat(bigger)).toMatchObject({ size: 36, bold: true, align: 'right', color: 'rgba(255, 0, 0, 1)' });
+    // What goes with the size of its words (shown at half of what the file says) changes with them.
+    const [p] = shrunk.text.paragraphs;
+    const spaced = { ...p, spaceBefore: 20, spaceAfter: 10, runs: [{ ...p.runs[0], spacing: 4 }] };
+    const empty = { ...p, lineSpacing: { px: 30 }, runs: [], empty: { ...p.runs[0] } };
+    const [first, second] = formatText({ ...shrunk.text, paragraphs: [spaced, empty] }, { size: 36 }).paragraphs;
+    expect(first).toMatchObject({ spaceBefore: 15, spaceAfter: 7.5, runs: [{ size: 36, spacing: 3 }] });
+    expect(second).toMatchObject({ lineSpacing: { px: 45 }, emptySize: 36, empty: { size: 36 } });
   });
 
   it('keeps a slide’s design for a new blank slide', () => {
@@ -174,7 +215,19 @@ describe('the slide editor', () => {
       // A box with none of its words left is kept, empty, where it was.
       const none = withWords(s, 'Santo, santo\nes el Señor')!;
       expect(runsOf(none, 2)).toEqual([[]]);
+      expect((none.elements[2] as DeckShape).text!.paragraphs[0].empty).toEqual({ ...run(''), text: undefined });
       expect(none.text).toBe('Santo, santo\nes el Señor');
+    });
+
+    it('numbers a list’s lines again', () => {
+      const list = withText(0, 0, 'x');
+      const auto = { type: 'arabicPeriod', start: 1 };
+      list.text!.paragraphs = lines([run('Welcome')], [run('Prayer')]).map((p, i) => ({
+        ...p,
+        bullet: { text: `${i + 1}.`, scale: 1, auto },
+      }));
+      const next = withWords(slide([list]), 'Welcome\nSong\nPrayer')!.elements[0] as DeckShape;
+      expect(next.text!.paragraphs.map((p) => `${p.bullet!.text} ${p.runs[0].text}`)).toEqual(['1. Welcome', '2. Song', '3. Prayer']);
     });
 
     it('can’t put words on a slide with no text box', () => {

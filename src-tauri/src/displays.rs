@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager, Monitor, Runtime};
+use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
 
 /// One display, in the shape of `DetectedDisplay` in src/screens.ts.
 #[derive(Serialize, Clone, PartialEq, Debug)]
@@ -39,6 +39,25 @@ pub fn monitor_id(m: &Monitor) -> u32 {
     let mut h = DefaultHasher::new();
     (m.name(), m.position().x, m.position().y).hash(&mut h);
     (h.finish() & 0x7fff_ffff) as u32
+}
+
+/// A display's own pixels as macOS's points.
+fn points(position: PhysicalPosition<i32>, size: PhysicalSize<u32>, scale: f64) -> (LogicalPosition<f64>, LogicalSize<f64>) {
+    (position.to_logical(scale), size.to_logical(scale))
+}
+
+/// Moves and sizes a window to a place on a display, given in that display's pixels. macOS works in
+/// points, and Tauri turns pixels into them by the scale of the display the window is on, not the
+/// one it's going to: from a Retina screen, the output for a 1080p projector went half as far over at
+/// half the size, still on the operator's screen. So there it's given the points.
+pub fn put(window: &WebviewWindow, display: &Monitor, position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> tauri::Result<()> {
+    if cfg!(target_os = "macos") {
+        let (position, size) = points(position, size, display.scale_factor());
+        window.set_position(position)?;
+        return window.set_size(size);
+    }
+    window.set_position(position)?;
+    window.set_size(size)
 }
 
 /// What the operating system can add about a display, keyed by `native_key`.
@@ -333,9 +352,25 @@ pub fn watch(app: AppHandle) {
             std::thread::sleep(Duration::from_secs(1));
             let now = list(&app);
             if now != last {
+                crate::outputs::refit(&app);
                 let _ = app.emit_to("main", "displays-changed", &now);
                 last = now;
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_windows_by_the_display_they_go_to() {
+        // A 1080p projector to the right of a MacBook's Retina screen (1512 points wide, 3024 pixels).
+        let (at, size) = points(PhysicalPosition::new(1512, 0), PhysicalSize::new(1920, 1080), 1.0);
+        assert_eq!((at.x, at.y, size.width, size.height), (1512.0, 0.0, 1920.0, 1080.0));
+        // A 4K TV, shown as 1080p, to the right of a 1080p monitor.
+        let (at, size) = points(PhysicalPosition::new(3840, 0), PhysicalSize::new(3840, 2160), 2.0);
+        assert_eq!((at.x, at.y, size.width, size.height), (1920.0, 0.0, 1920.0, 1080.0));
+    }
 }

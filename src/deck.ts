@@ -2,7 +2,7 @@
  * Slides from PowerPoint (and, where it can be read, Keynote) as Lumen keeps them: each slide's
  * shapes, pictures and text with their positions, fills and formatting, resolved from the file's
  * masters, layouts and theme. Lumen draws them into pictures to show (src/deckRender.ts), and
- * keeps the model with the presentation, so they can be redrawn, searched and one day edited.
+ * keeps the model with the presentation, so they can be redrawn, searched and edited.
  *
  * Positions and sizes are pixels of a slide 1920 wide (its height follows the file's shape);
  * font sizes are pixels at that size too.
@@ -15,10 +15,19 @@ export type DeckColor = string;
 
 export type DeckFill =
   | { kind: 'solid'; color: DeckColor }
-  | { kind: 'gradient'; angle: number; radial: boolean; stops: { pos: number; color: DeckColor }[] }
-  | { kind: 'image'; image: string; crop?: DeckCrop; alpha?: number; tile?: boolean };
+  | {
+      kind: 'gradient';
+      angle: number;
+      radial: boolean;
+      /** Where a radial one starts, as fractions of the box; its middle if not given. */
+      center?: { x: number; y: number };
+      stops: { pos: number; color: DeckColor }[];
+    }
+  | { kind: 'image'; image: string; crop?: DeckCrop; alpha?: number; tile?: boolean | DeckTile; recolor?: DeckRecolor }
+  /** The slide's background, as if looking through what's behind the shape. */
+  | { kind: 'background' };
 
-/** How much of a picture is cut off each side, as fractions of it. */
+/** How much of a picture is cut off each side, as fractions of it; less than 0 leaves space there. */
 export interface DeckCrop {
   l: number;
   t: number;
@@ -26,10 +35,52 @@ export interface DeckCrop {
   b: number;
 }
 
+/** A picture repeated over a box: slide pixels to one of its own, and how far it's moved from the corner or side it starts at. */
+export interface DeckTile {
+  scaleX: number;
+  scaleY: number;
+  x: number;
+  y: number;
+  /** 0 (left, top) to 1 (right, bottom). */
+  alignX: number;
+  alignY: number;
+}
+
+/** PowerPoint's Color changes to a picture. */
+export interface DeckRecolor {
+  /** What black and white become, and the grays between them. */
+  duotone?: [DeckColor, DeckColor];
+  /** -1 to 1. */
+  bright?: number;
+  contrast?: number;
+  /** A color made see-through. */
+  clear?: DeckColor;
+}
+
+export interface DeckShadow {
+  color: DeckColor;
+  blur: number;
+  dx: number;
+  dy: number;
+}
+
+export interface DeckArrow {
+  type: 'triangle' | 'stealth' | 'arrow' | 'diamond' | 'oval';
+  /** Its width and length, as multiples of the line's width. */
+  w: number;
+  l: number;
+}
+
 export interface DeckStroke {
   color: DeckColor;
   width: number;
   dash?: number[];
+  cap?: 'round' | 'square';
+  /** Corners are round if not given. */
+  join?: 'miter' | 'bevel';
+  /** The arrowheads at its ends. */
+  start?: DeckArrow;
+  end?: DeckArrow;
 }
 
 export interface DeckRun {
@@ -43,11 +94,20 @@ export interface DeckRun {
   strike: boolean;
   color: DeckColor;
   caps: boolean;
-  /** Raised or lowered, as a fraction of the size (superscript 0.3, subscript -0.25). */
+  /** Raised or lowered, as a fraction of the size (superscript 0.3, subscript -0.25), and smaller. */
   baseline: number;
+  smallCaps?: boolean;
+  /** Extra space after each letter, in px. */
+  spacing?: number;
+  outline?: Pick<DeckStroke, 'color' | 'width'>;
+  highlight?: DeckColor;
+  shadow?: DeckShadow;
   /** A line break (<a:br/>), rather than text. */
   br?: boolean;
 }
+
+/** How words look. */
+export type DeckLook = Omit<DeckRun, 'text' | 'br'>;
 
 export interface DeckBullet {
   /** The bullet's text: a character, or the number ("3."). */
@@ -56,6 +116,8 @@ export interface DeckBullet {
   color?: DeckColor;
   /** Size as a fraction of the text's. */
   scale: number;
+  /** A number that follows from those before it: how it's written (PowerPoint's name for it), and its list's first. */
+  auto?: { type: string; start: number };
 }
 
 export interface DeckParagraph {
@@ -67,10 +129,17 @@ export interface DeckParagraph {
   lineSpacing: { factor: number } | { px: number };
   spaceBefore: number;
   spaceAfter: number;
+  /** Not drawn while there are no words. */
   bullet?: DeckBullet;
+  /** How deep in a list it is, from 0. */
+  level?: number;
   runs: DeckRun[];
-  /** The size of an empty paragraph's line. */
+  /** The size of an empty paragraph's line, and how words typed there look. */
   emptySize: number;
+  empty?: DeckLook;
+  /** Tab stops from the text area's left edge, and how far apart those after them are. */
+  tabs?: { x: number; align: 'left' | 'center' | 'right' }[];
+  tabSize?: number;
 }
 
 export interface DeckText {
@@ -81,8 +150,14 @@ export interface DeckText {
   /** PowerPoint's "shrink text on overflow", as it saved it. */
   fontScale: number;
   lineReduction: number;
-  /** Text rotated with the shape or not; vertical text isn't drawn vertically yet. */
-  vertical?: boolean;
+  /** Vertical text: turned a quarter clockwise, or the other way. */
+  turn?: 90 | 270;
+  /** Turned this much (degrees) more than its shape. */
+  rotation?: number;
+  /** The text as a block in the middle, its lines aligned within it. */
+  centered?: boolean;
+  columns?: number;
+  columnGap?: number;
 }
 
 /** A path in its own w × h box, scaled to the shape's. */
@@ -91,6 +166,8 @@ export interface DeckPath {
   h: number;
   fill: boolean;
   stroke: boolean;
+  /** Lighter (up to 1) or darker (down to -1) than the shape's fill. */
+  shade?: number;
   commands: (
     | { op: 'M' | 'L'; x: number; y: number }
     | { op: 'C'; x1: number; y1: number; x2: number; y2: number; x: number; y: number }
@@ -100,7 +177,10 @@ export interface DeckPath {
   )[];
 }
 
-export type DeckGeometry = { preset: string; adjust: Record<string, number> } | { paths: DeckPath[] };
+export type DeckGeometry =
+  | { preset: string; adjust: Record<string, number> }
+  /** `area` is where text goes, as fractions of the box; all of it if not given. */
+  | { paths: DeckPath[]; area?: { l: number; t: number; r: number; b: number } };
 
 interface DeckBox {
   x: number;
@@ -122,6 +202,9 @@ export interface DeckShape extends DeckBox {
   geometry: DeckGeometry;
   fill: DeckFill | null;
   stroke: DeckStroke | null;
+  shadow?: DeckShadow;
+  /** A table cell's own lines at its sides (left, top, right, bottom). */
+  borders?: { l?: DeckStroke; t?: DeckStroke; r?: DeckStroke; b?: DeckStroke };
   text?: DeckText;
 }
 
@@ -131,13 +214,19 @@ export interface DeckPicture extends DeckBox {
   image: string;
   crop?: DeckCrop;
   alpha?: number;
+  recolor?: DeckRecolor;
   geometry: DeckGeometry;
+  /** What shows behind a picture that's partly see-through. */
+  fill?: DeckFill;
   stroke: DeckStroke | null;
+  shadow?: DeckShadow;
 }
 
 export interface DeckGroup extends DeckBox {
   kind: 'group';
   children: DeckElement[];
+  /** A table: its children are its cells, whose rows grow with their words. */
+  table?: boolean;
 }
 
 export type DeckElement = DeckShape | DeckPicture | DeckGroup;
@@ -151,6 +240,8 @@ export interface DeckSlide {
   /** The speaker notes. */
   notes: string;
   hidden: boolean;
+  /** How many charts and other objects it has that Lumen can't draw. */
+  undrawn?: number;
 }
 
 /** One slide of a deck as Lumen keeps it for editing: the slide, and the deck's size. */

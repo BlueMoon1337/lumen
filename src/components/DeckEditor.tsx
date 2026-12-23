@@ -9,7 +9,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { DeckElement, DeckShape, DeckSlide, DeckText, EditableSlide } from '../deck';
+import type { DeckElement, DeckFill, DeckShape, DeckSlide, DeckText, EditableSlide } from '../deck';
 import {
   addElement,
   deleteElement,
@@ -20,8 +20,8 @@ import {
   moveElement,
   newPicture,
   newShape,
+  newShapeText,
   newTextBox,
-  paragraphOf,
   placeElement,
   resizeBox,
   restackElement,
@@ -32,18 +32,21 @@ import {
   SHAPE_PRESETS,
   textFormat,
   updateElement,
+  type Box,
   type HandleDir,
   type TextFormat,
 } from '../deckEdit';
 import { centerOn, snapToCenter, SNAP_PX } from '../snap';
-import { drawDeckSlide, deckImagePaths, type Images } from '../deckRender';
+import { drawDeckSlide, deckImagePaths, fitTables, type Images } from '../deckRender';
 import { imagesFor, loadEditable, makeKeynoteEditable, NeedsKeynote, saveEditable, storeSlideImage } from '../deckSlides';
-import { htmlToText, textToHtml } from '../deckTextDom';
+import { readText, showBullets, showText } from '../deckTextDom';
+import { textFrame } from '../deckShapes';
 import { convertPhotos } from '../heic';
 import { getMediaBlob, useMedia } from '../media';
 import { notify } from '../notices';
 import { deckFileOf } from '../slideshows';
 import { useStore } from '../store';
+import { endTyping, keepTyping } from '../typing';
 import type { Group, MediaItem, Presentation, Slide } from '../types';
 import { caretRangeAt, followPointer, newlines } from '../util';
 import { openContextMenu, type ContextEntries } from './ContextMenu';
@@ -285,7 +288,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
         let deg = (Math.atan2(at.y - cy, at.x - cx) * 180) / Math.PI + 90;
         if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
         changed = rotateElement(el, Math.round(deg));
-      } else changed = placeElement(el, resizeBox(el, how, dx, dy, ev.shiftKey || el.kind === 'picture'));
+      } else changed = resized(el, resizeBox(el, how, dx, dy, ev.shiftKey || el.kind === 'picture'));
       next = updateElement(from, i, () => changed);
       setDrag(next);
     };
@@ -314,17 +317,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
     if (!element || element.kind !== 'shape' || selected === null || !shown) return;
     if (!element.text) {
       // A shape without text gets an empty paragraph to type into.
-      const look = { ...newTextBox(shown, width, height).text!.paragraphs[0].runs[0], text: '' };
-      const { text: _t, ...rest } = look;
-      const text: DeckText = {
-        paragraphs: [paragraphOf('', rest, 'center')],
-        insets: { l: 19, t: 10, r: 19, b: 10 },
-        anchor: 'middle',
-        wrap: true,
-        fontScale: 1,
-        lineReduction: 0,
-      };
-      setWork(updateElement(shown, selected, (x) => ({ ...(x as DeckShape), text })));
+      setWork(updateElement(shown, selected, (x) => ({ ...(x as DeckShape), text: newShapeText(shown, x as DeckShape) })));
     }
     setEditingText(true);
   };
@@ -557,6 +550,10 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
                   scale={scale}
                   left={left}
                   top={top}
+                  onTyping={(text, was) => {
+                    const before = JSON.stringify(was);
+                    keepTyping({ field: 'shape', presentation: p.id, slide: slide.id, shape: selected!, before, text });
+                  }}
                   onDone={(text) => {
                     setEditingText(false);
                     areaRef.current?.focus();
@@ -592,7 +589,15 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
         <div className="inspector-tabs">
           {(['shape', 'slide', 'presentation'] as const).map((t) => (
             <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-              {t === 'shape' ? (element ? KIND_NAMES[element.kind] : 'Slide Design') : t === 'slide' ? 'Slide' : 'Presentation'}
+              {t === 'shape'
+                ? element
+                  ? element.kind === 'group' && element.table
+                    ? 'Table'
+                    : KIND_NAMES[element.kind]
+                  : 'Slide Design'
+                : t === 'slide'
+                  ? 'Slide'
+                  : 'Presentation'}
             </button>
           ))}
         </div>
@@ -621,6 +626,10 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
 }
 
 const KIND_NAMES: Record<DeckElement['kind'], string> = { shape: 'Shape', picture: 'Picture', group: 'Group' };
+const FILL_NAMES: Record<DeckFill['kind'], string> = { solid: 'Color', gradient: 'Gradient', image: 'Picture', background: 'Background' };
+
+/** An element made another size: a table's rows grow if its words need more room then. */
+const resized = (e: DeckElement, box: Box) => fitTables(placeElement(e, box));
 
 /** Hit-testing the selected element first, so a selected shape under another can still be dragged. */
 function containsSelected(e: DeckElement, at: { x: number; y: number }) {
@@ -710,12 +719,15 @@ function DeckTextEditor({
   scale,
   left,
   top,
+  onTyping,
   onDone,
 }: {
   element: DeckShape;
   scale: number;
   left: number;
   top: number;
+  /** The words so far, as they're typed, and those before. */
+  onTyping: (text: DeckText, before: DeckText) => void;
   onDone: (text: DeckText) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -724,7 +736,7 @@ function DeckTextEditor({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.innerHTML = textToHtml(text);
+    showText(el, text, element.fill ? undefined : element.shadow);
     el.focus();
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -737,7 +749,8 @@ function DeckTextEditor({
   const finish = () => {
     if (done.current || !ref.current) return;
     done.current = true;
-    onDone(htmlToText(ref.current, text));
+    onDone(touched.current ? readText(ref.current, text) : text);
+    endTyping();
   };
   // Taken away without a blur (a menu command opening another slide, or Show), what was typed is
   // kept. Read in a layout cleanup, while the box is still on the page its look is read from.
@@ -749,30 +762,35 @@ function DeckTextEditor({
     return () => {
       if (!el || done.current || !touched.current) return;
       done.current = true;
-      latest.current(htmlToText(el, text));
+      latest.current(readText(el, text));
+      endTyping();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const justify = text.anchor === 'top' ? 'flex-start' : text.anchor === 'bottom' ? 'flex-end' : 'center';
+  const frame = textFrame(element);
+  const { insets, columns = 1 } = text;
+  const place = { top: 'flex-start', left: 'flex-start', middle: 'center', center: 'center', bottom: 'flex-end', right: 'flex-end' };
+  const align = text.paragraphs[0]?.align;
   return (
     <div
       className="deck-text-edit"
       style={{
-        left: left + element.x * scale,
-        top: top + element.y * scale,
-        width: element.w * scale,
-        height: element.h * scale,
-        transform: element.rotation ? `rotate(${element.rotation}deg)` : undefined,
+        left: left + frame.x * scale,
+        top: top + frame.y * scale,
+        width: frame.w * scale,
+        height: frame.h * scale,
+        transform: frame.rotation ? `rotate(${frame.rotation}deg)` : undefined,
       }}
     >
       <div
         className="deck-text-box"
         style={{
-          width: element.w,
-          height: element.h,
+          width: frame.w,
+          height: frame.h,
           transform: `scale(${scale})`,
-          justifyContent: justify,
-          padding: `${text.insets.t}px ${text.insets.r}px ${text.insets.b}px ${text.insets.l}px`,
+          justifyContent: place[text.anchor],
+          alignItems: text.centered ? 'center' : text.wrap || !align || align === 'justify' ? undefined : place[align],
+          padding: `${insets.t}px ${insets.r}px ${insets.b}px ${insets.l}px`,
         }}
       >
         <div
@@ -781,9 +799,17 @@ function DeckTextEditor({
           contentEditable
           suppressContentEditableWarning
           spellCheck={useStore.getState().settings.spellcheck !== false}
-          style={{ whiteSpace: text.wrap ? 'pre-wrap' : 'pre' }}
+          style={{
+            whiteSpace: text.wrap ? 'pre-wrap' : 'pre',
+            minWidth: text.centered ? undefined : '100%',
+            ...(columns > 1 ? { columnCount: columns, columnGap: text.columnGap, columnFill: 'auto', height: '100%' } : {}),
+          }}
           onBlur={finish}
-          onInput={() => (touched.current = true)}
+          onInput={(e) => {
+            touched.current = true;
+            showBullets(e.currentTarget);
+            onTyping(readText(e.currentTarget, text), text);
+          }}
           onPaste={wordsOnly}
           onDrop={wordsOnly}
           {...ownWords}
@@ -900,8 +926,8 @@ function ElementInspector({
         <div className="deck-nums">
           <NumberField label="X" value={e.x} onCommit={(v) => onChange((x) => moveElement(x, v - x.x, 0))} />
           <NumberField label="Y" value={e.y} onCommit={(v) => onChange((x) => moveElement(x, 0, v - x.y))} />
-          <NumberField label="W" value={e.w} onCommit={(v) => onChange((x) => placeElement(x, { ...x, w: Math.max(1, v) }))} />
-          <NumberField label="H" value={e.h} onCommit={(v) => onChange((x) => placeElement(x, { ...x, h: Math.max(0, v) }))} />
+          <NumberField label="W" value={e.w} onCommit={(v) => onChange((x) => resized(x, { ...x, w: Math.max(1, v) }))} />
+          <NumberField label="H" value={e.h} onCommit={(v) => onChange((x) => resized(x, { ...x, h: Math.max(0, v) }))} />
           <NumberField label="°" value={e.rotation} onCommit={(v) => onChange((x) => rotateElement(x, v))} />
         </div>
         <CenterButtons onCenter={onCenter} />
@@ -1015,7 +1041,7 @@ function ElementInspector({
             <ColorField
               label="Fill"
               color={fill?.kind === 'solid' ? fill.color : null}
-              none={fill && fill.kind !== 'solid' ? (fill.kind === 'gradient' ? 'Gradient' : 'Picture') : 'None'}
+              none={fill && fill.kind !== 'solid' ? FILL_NAMES[fill.kind] : 'None'}
               onChange={(c) => onChange((x) => setFill(x, { kind: 'solid', color: c }), 'fill')}
               onNone={() => onChange((x) => setFill(x, null))}
             />
@@ -1058,7 +1084,7 @@ function SlideDesign({ slide, onChange }: { slide: DeckSlide; onChange: (s: Deck
       <ColorField
         label="Color"
         color={bg?.kind === 'solid' ? bg.color : null}
-        none={bg?.kind === 'gradient' ? 'Gradient' : bg?.kind === 'image' ? 'Picture' : 'None'}
+        none={bg && bg.kind !== 'solid' ? FILL_NAMES[bg.kind] : 'None'}
         onChange={(c) => onChange({ ...slide, background: { kind: 'solid', color: c } }, 'background')}
         onNone={() => onChange({ ...slide, background: null })}
       />

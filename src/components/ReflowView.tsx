@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from 'react';
-import { layOutWords } from '../deckSlides';
-import { lastStep } from '../history';
+import { layOutWords, reflowWords } from '../deckSlides';
 import {
   bracketHeadings,
   getSequence,
@@ -14,6 +13,7 @@ import {
 } from '../lyrics';
 import { notify } from '../notices';
 import { useStore } from '../store';
+import { endTyping, keepTyping } from '../typing';
 import { count, newlines } from '../util';
 import type { Presentation } from '../types';
 import { EditOutline, Inspector, NoPresentation } from './EditView';
@@ -29,15 +29,6 @@ function typeInto(el: HTMLTextAreaElement, text: string): boolean {
   } catch {
     return false;
   }
-}
-
-/**
- * Reflows `value`, then puts the words typed into laid-out slides on them (they wait in their
- * text until then): undone with the reflow that typed them.
- */
-function reflow(id: string, value: string) {
-  useStore.getState().setPresentationText(id, value);
-  void layOutWords(id, lastStep());
 }
 
 export function ReflowView() {
@@ -101,14 +92,14 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
   const commit = (value: string) => {
     const before = useStore.getState().presentations[p.id];
     const read = withOldNames(value);
-    reflow(p.id, read);
+    reflowWords(p.id, read);
     let after = useStore.getState().presentations[p.id];
     if (!before || !after) return;
     const renames = renamedGroups(before, after);
     renames.forEach((name, old) => renamed.current.set(old, name));
     // Renamed again ([Coro] taken back to [Cor] by Undo): a repeat under a name it had before still repeats it.
     if (renames.size && withOldNames(value) !== read) {
-      reflow(p.id, withOldNames(value));
+      reflowWords(p.id, withOldNames(value));
       after = useStore.getState().presentations[p.id] ?? after;
     }
     known.current = presentationToText(after);
@@ -140,7 +131,9 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
   useEffect(
     () => () => {
       clearTimeout(pending.current);
-      if (dirty.current) reflow(p.id, withOldNames(latest.current));
+      if (!dirty.current) return;
+      reflowWords(p.id, withOldNames(latest.current));
+      endTyping();
     },
     [p.id],
   );
@@ -166,11 +159,13 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
     setText(value);
     if (rewriting.current) return;
     dirty.current = true;
+    keepTyping({ field: 'reflow', presentation: p.id, before: known.current, text: withOldNames(value) });
     clearTimeout(pending.current);
     const later = () => {
       if (typingHeader()) return void (pending.current = setTimeout(later, 300));
       commit(latest.current);
       dirty.current = false;
+      endTyping();
     };
     pending.current = setTimeout(later, 300);
   };

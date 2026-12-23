@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
+import { useKeyboardInside } from './keyboardInside';
 
 /**
  * Lumen's own confirm, prompt and alert boxes. The Mac app's web view has none of the
@@ -71,6 +72,8 @@ export function AskHost() {
 function AskBox({ ask }: { ask: Pending }) {
   const [value, setValue] = useState(ask.defaultValue ?? '');
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useKeyboardInside(box);
   const answer = (a: string | null) => {
     if (useAsk.getState().pending === ask) useAsk.setState({ pending: null });
     ask.resolve(a);
@@ -116,7 +119,7 @@ function AskBox({ ask }: { ask: Pending }) {
       onKeyDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <div className={`dialog ask ${ask.kind}`} role="alertdialog" aria-modal="true" aria-label={ask.title}>
+      <div ref={box} className={`dialog ask ${ask.kind}`} role="alertdialog" aria-modal="true" aria-label={ask.title} tabIndex={-1}>
         <div className="dialog-body">
           <h2 className="ask-title">{ask.title}</h2>
           {ask.message && <p className="ask-message">{ask.message}</p>}

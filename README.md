@@ -120,7 +120,7 @@ npm run format       # Prettier
 - **Library** of songs, scripture and announcements, with search across titles and lyrics (a phrase is found where it runs on to the next line, too). Drop `.txt` lyric files on it to import them.
 - **Playlists** for each service, with headers and drag-and-drop ordering. Advancing past the last slide continues into the next item.
 - **Slide grid** or list with group colors (Verse, Chorus, Bridge…). Click a slide to put it live.
-- **Edit mode** to move and resize the text box, type directly on the slide, and give a slide its own background, formatting, caption and stage notes.
+- **Edit mode** to move and resize the text box, type directly on the slide, and give a slide its own background, formatting, caption and stage notes. Words still being typed when Lumen quits are on their slide when it opens again.
 - **Bold, italic and underlined words**: while typing on a slide (Edit mode or Quick Edit), select words and press **B**, **I** or **U** (or ⌘B, ⌘I, ⌘U; with nothing selected, the word at the caret). They show on the screens, thumbnails, the stage display's slide, recordings and slide images, and appear as `<b>`, `<i>` and `<u>` in Reflow, so they move with the words. While the words are being edited, ⌘Z and Edit ▸ Undo take back the typing and formatting, not the presentation's last change.
 - **Reflow** where the lyrics text is the whole presentation: groups, slides, arrangement, captions and stage notes. Edit-mode changes survive reflowing.
 - **Themes** with font, size, colors, shadow, outline, alignment, margins, a lower-third box, and color, gradient or media backgrounds. Text shrinks automatically to fit. In Edit Theme, the Background switch **Media from the Media bin replaces it** can be turned off so the theme's background stays up over media playing from the Media bin (which keeps playing underneath), e.g. scripture on black during a looping video. Per-presentation formatting from the Text button sits on top of the theme.
@@ -250,10 +250,10 @@ In the desktop app it's in the menu bar; in a browser it's under **More ▸ File
 - **New Presentation** (⌘N) asks for its name (like New Playlist and New Library), then makes a presentation in the open library with one blank slide in a group called "Group", on no background (transparent, so it shows over whatever media is playing), and opens it in Edit mode, as ProPresenter does. Its **Background** in the Presentation tab can be None (transparent), a color, or the theme's; a slide's own background still wins.
 - **New Playlist** and **New Library** ask for a name. Libraries can be renamed (double-click) and deleted like playlists, and a presentation can be moved between them by dragging it onto one or from its **Library** menu. Right-click a library ▸ **Icon** to give it the box, Scripture, PowerPoint, treble clef or music notes icon.
 - **Import ▸**
-  - **File…** (⇧⌘I): ProPresenter `.pro` presentations and `.proplaylist` playlists, `.txt` lyrics, `.rvbible` Bibles, PowerPoint `.pptx` and Keynote `.key` files, and Lumen's own exports. Songs go into the open library; PowerPoint and Keynote presentations into the PowerPoint & Keynote library.
+  - **File…** (⇧⌘I): ProPresenter `.pro` presentations and `.proplaylist` playlists, `.txt` lyrics, `.rvbible` Bibles, PowerPoint `.pptx`, `.ppsx`, `.pptm` and `.ppsm` and Keynote `.key` files, and Lumen's own exports. Songs go into the open library; PowerPoint and Keynote presentations into the PowerPoint & Keynote library.
   - **Library…**: choose a folder (a ProPresenter library folder, or any folder of `.pro` and `.txt` files). It becomes a new library named after the folder.
   - **Media…**: images (iPhone HEIC photos become JPEG) and videos to the media bin, and audio to the Audio tab.
-  - **PowerPoint or Keynote…**: `.pptx` and `.key` presentations (see Importing PowerPoint and Keynote).
+  - **PowerPoint or Keynote…**: PowerPoint and `.key` presentations (see Importing PowerPoint and Keynote).
   - **Text from Clipboard…**: the copied text in a window, with a title, a library, and where new slides start: at blank lines, or every 1, 2 or 4 lines. `[Chorus]`-style headers make groups. **Paste** reads the clipboard again.
   - **Import Bible…**: a ProPresenter `.rvbible`, for Bible mode.
 - **Export ▸** (the first four export the selected presentation; right-click a presentation for them too)
@@ -452,6 +452,8 @@ Open **Configure Screens…** from the Screens menu (desktop app), the More menu
 
 **About HDMI.** Computers report a display's name, size, refresh rate and whether it's built in, but not which cable or port it uses, so Lumen can't tell HDMI apart from DisplayPort, USB-C or an adapter. It shows "External (HDMI, DisplayPort, USB-C…)" for every screen that isn't built in. Set the display to extend the desktop, not mirror it, in the computer's display settings, or there is no second screen to send output to. Wireless displays (AirPlay, Miracast) work the same way once they extend the desktop.
 
+**Left alone.** While an output is on (or a capture is recording), Lumen keeps the computer's screens from dimming, going to sleep or starting the screen saver, so a slide can stay up through a whole sermon. Lumen also runs on at full speed while another app covers its controls. Putting the computer to sleep yourself, or closing its lid, still does.
+
 **Browser vs desktop app.** The desktop app opens, moves and closes output windows by itself whenever displays change. A browser closes and updates windows by itself, but can only open them when you click. After a reload, or after a screen is plugged in, click the Audience or Stage button again; it turns orange when outputs are waiting to open. Chrome and Edge can list your displays and open outputs fullscreen on them once you allow it with **Detect Screens**. Firefox and Safari can't, so drag the window to the projector there.
 
 ## Importing from ProPresenter
@@ -462,19 +464,26 @@ Use **File ▸ Import ▸ File…** (⇧⌘I), the import buttons in the Library
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `.pro` (ProPresenter 7 presentation)     | Title, groups with their names and colors, slide text (from every text box), slide notes, the selected arrangement, CCLI details (author, publisher, year, song number, "show on screen"), the transition (kind, direction and length), slide labels with their colors, and each slide's text boxes. A slide with one text box in one format becomes a Lumen text slide in that box's place, font, size, color and alignment (the format most slides use is the presentation's). A slide with several boxes, or mixed fonts, sizes or colors in a box, is kept laid out as it was, over whatever is behind it, and edits like a PowerPoint slide (double-click it). Backgrounds and media don't import; your Lumen theme supplies them. Text in any language comes in as written, including Russian, Greek, Polish or Japanese from ProPresenter on Windows. |
 | `.proplaylist` (ProPresenter 7 playlist) | Each playlist inside (folders included) with its headers and songs in order. Songs come from the copies bundled in the file and import like `.pro` files, using the arrangement the playlist item chose. Media cues and placeholders are skipped.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `.rvbible` (ProPresenter Bible)          | The whole translation, stored on this computer so lookups work offline. Pick it in **Bible** mode and type references in the Bible's language or in English: `Juan 3:16-18`, `Sal 23`, `1 Co 13`, `John 3:16`. A space works for the colon (`Juan 3 16`), a verse's part reads as the verse (`Juan 3:16a`), and a book's number can be written as a word (`Primera de Juan 1:9`, `1ra Juan`, `First John`). Manage imported Bibles in Settings.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `.rvbible` (ProPresenter Bible)          | The whole translation, stored on this computer so lookups work offline. Pick it in **Bible** mode and type references in the Bible's language or in English: `Juan 3:16-18`, `Sal 23`, `1 Co 13`, `John 3:16`. A space works for the colon (`Juan 3 16`), a verse's part reads as the verse (`Juan 3:16a`), a book's number can be written as a word (`Primera de Juan 1:9`, `1ra Juan`, `First John`), and a range written out (`Juan 3:16 al 18`, `Efesios 2:8, 9`). Manage imported Bibles in Settings.                                                                                                                                                                                                                                                                                                                                                   |
 | `.txt`                                   | Lyrics in the Reflow format below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Songs already in your library (same title and slides) are reused rather than duplicated, so re-importing is safe. ProPresenter 6 files (`.pro6`) aren't supported yet. Bible text and media stay on the computer; library backups don't include them. Check that your licence covers projecting the translations you import.
 
 ## Importing PowerPoint and Keynote
 
-Use **File ▸ Import ▸ PowerPoint or Keynote…**, **Import ▸ File…**, or drag `.pptx` and `.key` files onto the sidebar. They go into the **PowerPoint & Keynote** library (it's made again if you deleted it), whichever library is open.
+Use **File ▸ Import ▸ PowerPoint or Keynote…**, **Import ▸ File…**, or drag PowerPoint and `.key` files onto the sidebar. They go into the **PowerPoint & Keynote** library (it's made again if you deleted it), whichever library is open.
 
-- **PowerPoint (`.pptx`)**, from PowerPoint, Google Slides or Keynote's export, on any computer. Lumen reads the file and draws each slide as a 1920×1080 picture: the slide master's and layout's shapes, backgrounds (colors, gradients, pictures), shapes and drawn outlines, groups, pictures with their crops, and text with its fonts, sizes, colors, bullets and numbering, spacing and alignment. Animations, videos, charts and SmartArt aren't drawn, and fonts the computer doesn't have fall back to similar ones (install the presentation's fonts for the closest match). A slide that isn't 16:9 sits in the middle on black.
+- **PowerPoint (`.pptx`, `.ppsx`, `.pptm`, `.ppsm`)**, from PowerPoint, Google Slides or Keynote's export, on any computer. Lumen reads the file and draws each slide as a 1920×1080 picture:
+  - the slide master's and layout's shapes, and backgrounds (colors, gradients, patterns, pictures);
+  - all of PowerPoint's built-in shapes and those drawn by hand, with their fills, lines, arrowheads and shadows; groups; pictures with their crops and color changes;
+  - tables in their style, SmartArt, and the pictures of Excel sheets and other embedded objects;
+  - text with its fonts, sizes, colors, outlines, highlights and shadows, bullets and numbering, tabs, columns, spacing and alignment, also on its side.
+
+  Animations, videos and charts aren't drawn, nor pictures in the old Windows and Mac formats (WMF, EMF, PICT) or, except on a Mac, TIFF. Lumen says so when a presentation has some, and what to do: paste them back in as pictures in PowerPoint. Fonts the computer doesn't have fall back to similar ones (install the presentation's fonts for the closest match). A slide that isn't 16:9 sits in the middle on black.
+
 - **Keynote (`.key`)**, in the Mac desktop app with Keynote installed. Lumen asks Keynote to export the slides as pictures, and a PowerPoint copy to edit them from; the first time, macOS asks whether Lumen may control Keynote (change it later in **System Settings ▸ Privacy & Security ▸ Automation**). Elsewhere, export from Keynote with **File ▸ Export To ▸ PowerPoint** and import that.
 
-Each slide keeps its words (top to bottom), which **Search** finds and the stage display's Current and Next Slide Text show, and its speaker notes as the slide's notes for the stage. PowerPoint's sections become groups; otherwise the slides are in one group. Hidden (skipped) slides are left out. PowerPoint 97–2003 `.ppt` files can't be read; save them as `.pptx` first.
+Each slide keeps its words (top to bottom), which **Search** finds and the stage display's Current and Next Slide Text show, and its speaker notes as the slide's notes for the stage. PowerPoint's sections become groups; otherwise the slides are in one group. Hidden (skipped) slides are left out. PowerPoint 97–2003 `.ppt` and `.pps` files and ones with a password can't be read; save them as `.pptx`, without a password, first. Presentations imported by an older Lumen keep the pictures it drew: import them again for what newer ones draw better.
 
 ### Editing PowerPoint and Keynote slides
 
@@ -587,6 +596,8 @@ src/
   types.ts         data model: presentations, themes, playlists, live state, output frame
   store.ts         Zustand store: library, playlists, slide editing, live control, timer (saved to localStorage)
   lyrics.ts        text ⇄ groups/slides/arrangement parser
+  steadyTimer.ts   timers (fades, recording, timed slides) that keep their pace while Lumen's window is covered or minimized
+  typing.ts        words being typed on a slide, kept until they're in the library: Lumen may quit first
   history.ts       undo and redo: each store action is a step, typing joins into one, names for the Edit menu
   slideOps.ts      slide and group edits shared by menus, inspector and keys: assign a group, paste a text style, transitions
   transitions.ts   transition kinds, which one a slide uses, labels, mapping ProPresenter's effects
@@ -606,7 +617,9 @@ src/
   slideshows.ts    PowerPoint and Keynote presentations: their slides' words, the files they keep, which file a slide edits from
   slideshowImport.ts  importing them: drawing PowerPoint slides, having Keynote export its slides, the library
   deck.ts          Lumen's model of a PowerPoint deck: shapes, pictures and text, resolved from masters and layouts
-  deckRender.ts    draws a deck's slides onto a canvas (shapes, gradients, pictures, wrapped text, bullets)
+  deckRender.ts    draws a deck's slides onto a canvas (shapes, gradients, pictures, shadows, wrapped text, bullets)
+  deckShapes.ts    PowerPoint's shapes worked out from their formulas (the built-in ones are in presetShapes.json)
+  deckNumbers.ts   the numbers of automatically numbered lists
   deckEdit.ts      editing a deck slide: hit-testing, moving, resizing and turning, restacking, new shapes, text formatting
   deckSlides.ts    a slide's model to edit (saved, or from its PowerPoint file), saving it and redrawing its picture
   deckTextDom.ts   a text box as HTML for typing in it, and back
@@ -617,7 +630,8 @@ src/
   updates.ts       the Update button's state: checking at start-up and every six hours, installing
   capture.ts       Screens ▸ Capture: drawing an audience screen onto a canvas, its sound, recording to a file
   import/          readers for ProPresenter .pro (protobuf + RTF), .proplaylist and .rvbible (zip of USX books),
-                   PowerPoint .pptx (pptx.ts, with a small XML reader in xml.ts),
+                   PowerPoint .pptx (pptx.ts, with its colors, fills and lines in pptxStyle.ts, text in pptxText.ts, tables
+                   in pptxTable.ts, symbol fonts' characters in symbols.ts, and a small XML reader in xml.ts),
                    and a zip reader that tolerates ProPresenter's Zip64 layout
   frame.ts         derives the OutputFrame from the store
   sync.ts          sends frames from the operator window to output windows (desktop app events or BroadcastChannel)
@@ -672,6 +686,7 @@ src-tauri/          the desktop app (Tauri, Rust)
   src/displays.rs  display list with real names (macOS: from AppKit), hot-plug watcher
   src/outputs.rs   output windows: one fullscreen per display, or a window per output without one
   src/camera.rs    lets the web views open cameras (Video Input)
+  src/awake.rs     keeps the computer's screens on while an output is on or a capture is recording
   src/media_server.rs  plays media files to Lumen's own windows, on several ports (a web view opens six connections to each)
   src/menu.rs      menu bar: File (New, Import, Export), and where the other menus go
   src/view.rs      the View menu

@@ -400,6 +400,12 @@ describe('the desktop Open panel', () => {
 });
 
 describe('text from the clipboard', () => {
+  it('is titled by its first line, in whole characters', () => {
+    expect(titleFromText('[Verse 1]\nMorning light, \nnew mercy')).toBe('Morning light');
+    // The 60th character is an emoji, which is two in a string.
+    expect(titleFromText(`${'a'.repeat(59)}🎵 and on`)).toBe(`${'a'.repeat(59)}🎵`);
+  });
+
   it('can start a slide every few lines', () => {
     expect(slidesEvery('a\nb\nc\nd\ne', 2)).toBe('a\nb\n\nc\nd\n\ne');
     // Headers and blank lines still start a slide.
@@ -581,6 +587,24 @@ describe('text files', () => {
       expect(lines(newest())[0]).toBe('Café’s grace');
       s().deletePresentation(newest());
     }
+  });
+
+  it('from a Mac, with the accents loose in their names and words, are read as if typed here', async () => {
+    const loose = (text: string) => text.normalize('NFD');
+    const file = new File([loose('Introducción\nLuz y canción\n\nPré-Refrão\nSeñor\n\n[Coro]\nAmén')], loose('Canción.txt'));
+    await importFiles([file]);
+    const p = Object.values(s().presentations).find((x) => x.title === 'Canción')!;
+    expect(p.groups.map((g) => [g.name, ...g.slides.map((sl) => sl.text)])).toEqual([
+      ['Introducción', 'Luz y canción'],
+      ['Pré-Refrão', 'Señor'],
+      ['Coro', 'Amén'],
+    ]);
+    // One Lumen exported has its title on the first line, as its name says.
+    const back = new File([presentationText(p)], loose('Canción.txt'));
+    s().deletePresentation(p.id);
+    await importFiles([back]);
+    const again = Object.values(s().presentations).find((x) => x.title === 'Canción')!;
+    expect(getSequence(again).map((e) => e.slide.text)).toEqual(['Luz y canción', 'Señor', 'Amén']);
   });
 
   it('exported with Export ▸ Text… import back as they were, the title as the title', async () => {

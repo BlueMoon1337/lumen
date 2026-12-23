@@ -7,25 +7,29 @@ import type { Capitalization, LinkedSource, ListStyle, TextEffects, Theme } from
 export const capitalizationOf = (t: Pick<Theme, 'uppercase' | 'capitalization'>): Capitalization =>
   t.capitalization ?? (t.uppercase ? 'upper' : 'none');
 
+let splitter: Intl.Segmenter | undefined;
+/**
+ * Where the words of a text start, as the web view splits them for Title Case on the screens:
+ * "well-known" is two words, and so are "Santo…santo" and "Dios—mi"; "don't" is one.
+ */
+function wordStarts(text: string): Set<number> {
+  if (typeof Intl.Segmenter !== 'function') return new Set([...text.matchAll(/(?:^|\s)(?=\S)/g)].map((m) => m.index + m[0].length));
+  splitter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
+  return new Set([...splitter.segment(text)].map((s) => s.index));
+}
+
 /** Words cased as Capitalization says, across runs (Title Case as CSS capitalize does it: each word's first letter). */
 export function caseRuns<R extends { text: string }>(runs: R[], cap: Capitalization): R[] {
   if (cap === 'upper') return runs.map((r) => ({ ...r, text: r.text.toUpperCase() }));
   if (cap === 'lower') return runs.map((r) => ({ ...r, text: r.text.toLowerCase() }));
   if (cap !== 'title') return runs;
-  let start = true;
+  const starts = wordStarts(runs.map((r) => r.text).join(''));
+  let at = 0;
   return runs.map((r) => {
     let out = '';
     for (const ch of r.text) {
-      if (/\s/.test(ch)) {
-        start = true;
-        out += ch;
-      } else if (start && /\p{L}/u.test(ch)) {
-        out += ch.toUpperCase();
-        start = false;
-      } else {
-        out += ch;
-        if (/[\p{L}\p{N}]/u.test(ch)) start = false;
-      }
+      out += starts.has(at) ? ch.toUpperCase() : ch;
+      at += ch.length;
     }
     return { ...r, text: out };
   });

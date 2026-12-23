@@ -3,6 +3,7 @@
 //! the display list, output windows, the menus, Save panels, the clipboard and capture files
 //! (see the `DesktopBridge` in src/outputs.ts and src/desktop.ts).
 
+mod awake;
 mod camera;
 mod capture;
 mod crashes;
@@ -25,8 +26,35 @@ mod updates;
 mod view;
 mod window;
 
+use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::window::Color;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// macOS (14 and later) stops a hidden window's web view after a few minutes: with the controls
+/// minimized, an announcement loop stood still. Lumen's windows run on. (Windows ignores this.)
+pub(crate) const KEEP_RUNNING: BackgroundThrottlingPolicy = BackgroundThrottlingPolicy::Disabled;
+
+/// macOS also counts a window as hidden while another app covers it, or it's left on another
+/// desktop: its timers run once a second and it hardly draws, so a recording froze and music faded
+/// in steps. This has it count as showing. (WebKit's own switch for it isn't in its public headers,
+/// so it's looked for first.)
+pub(crate) fn run_while_covered(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    let _ = window.with_webview(|webview| unsafe {
+        use objc2::runtime::AnyObject;
+        use objc2::{msg_send, sel};
+        // SAFETY: the window's WKWebView, on the main thread while it's open.
+        let Some(view) = (webview.inner() as *mut AnyObject).as_ref() else {
+            return;
+        };
+        let known: bool = msg_send![view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)];
+        if known {
+            let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
+        }
+    });
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
 
 /// Opens the window filling the main screen (the one with the menu bar), as ProPresenter's does: all
 /// of it but the menu bar and the Dock, which stay showing (a maximized window covered them on macOS).
@@ -42,11 +70,11 @@ fn fill_work_area(window: &tauri::WebviewWindow) {
         .or_else(|| window.current_monitor().ok().flatten());
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
-        let _ = window.set_position(area.position);
         if cfg!(windows) {
+            let _ = window.set_position(area.position);
             let _ = window.maximize();
         } else {
-            let _ = window.set_size(area.size);
+            let _ = displays::put(window, &monitor, area.position, area.size);
         }
     }
 }
@@ -94,6 +122,7 @@ pub fn run() {
         .manage(files::ExportFolder::default())
         .manage(files::OpenedFiles::default())
         .manage(capture::Capture::default())
+        .manage(awake::Awake::default())
         .manage(keynote::KeynoteExports::default())
         .manage(remote::Remote::default())
         .on_permission_request(camera::on_permission_request)
@@ -174,6 +203,7 @@ pub fn run() {
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(1000.0, 640.0)
                 .background_color(Color(0x1d, 0x1d, 0x1d, 255))
+                .background_throttling(KEEP_RUNNING)
                 // Files dropped on the window go to the page (import songs, media and Bibles by dragging).
                 .disable_drag_drop_handler();
             // macOS: the window buttons sit inside the toolbar, as in ProPresenter.
@@ -186,6 +216,7 @@ pub fn run() {
             fill_work_area(&main);
             camera::enable(&main);
             no_browser_keys(&main);
+            run_while_covered(&main);
             crashes::watch(&main);
 
             startup::refresh();

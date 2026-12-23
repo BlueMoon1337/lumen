@@ -1,7 +1,8 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { DeckElement, DeckShape } from '../deck';
-import { fontStack, parsePptx } from './pptx';
+import { parsePptx } from './pptx';
+import { fontStack } from './pptxText';
 import { parseXml, path, attrOf } from './xml';
 
 // ---- A small PowerPoint file, built here: one master, one layout, three slides ----

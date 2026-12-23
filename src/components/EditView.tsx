@@ -31,6 +31,7 @@ import {
   type Mark,
 } from '../richText';
 import { inkFor, resolveTheme, slideTheme, toFrameBackground } from '../theme';
+import { endTyping, keepTyping } from '../typing';
 import type { Category, ColorLabel, Group, MediaItem, Presentation, Slide, Theme, ThemeBackground } from '../types';
 import {
   BackgroundFill,
@@ -477,6 +478,7 @@ function TextEditor({
   fontSize,
   initial,
   caretAt,
+  onTyping,
   onSave,
   onDone,
 }: {
@@ -485,6 +487,8 @@ function TextEditor({
   initial: string;
   /** Where it was double-clicked: the caret goes there. Without it (Enter, the T button), all the text is selected. */
   caretAt: { x: number; y: number } | null;
+  /** The words so far, as they're typed. */
+  onTyping: (text: string) => void;
   /** The words so far, when Lumen goes to the background while they're being typed. */
   onSave: (text: string) => void;
   onDone: (text: string) => void;
@@ -505,6 +509,7 @@ function TextEditor({
       if (!el || finished.current || cancelled.current || !touched.current) return;
       const text = richFromDom(el, baseOf(theme));
       if (text !== saved.current) keep.current(text);
+      endTyping();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -537,18 +542,22 @@ function TextEditor({
         style={slideTextStyle(theme, fontSize)}
         onBlur={(e) => {
           const text = cancelled.current || !ref.current ? before.current : richFromDom(ref.current, baseOf(theme));
-          // Switching to another app keeps the editing (and the caret) for coming back, and so does a menu
-          // (More's Edit ▸ Paste works on these words; the menu gives the focus back); the words are kept meanwhile.
-          const toMenu = e.relatedTarget instanceof Element && !!e.relatedTarget.closest('.context-menu');
-          if (!cancelled.current && (toMenu || !document.hasFocus())) {
+          // Switching to another app keeps the editing (and the caret) for coming back, and so does a menu (More's
+          // Edit ▸ Paste works on these words) or a window (Settings), which give the focus back; the words are kept meanwhile.
+          const over = e.relatedTarget instanceof Element && !!e.relatedTarget.closest('.context-menu, .dialog-backdrop');
+          if (!cancelled.current && (over || !document.hasFocus())) {
             saved.current = text;
             onSave(text);
           } else {
             finished.current = true;
             onDone(text);
+            endTyping(cancelled.current);
           }
         }}
-        onInput={() => (touched.current = true)}
+        onInput={(e) => {
+          touched.current = true;
+          onTyping(richFromDom(e.currentTarget, baseOf(theme)));
+        }}
         onPaste={pastePlain}
         onDrop={pastePlain}
         {...dragWords}
@@ -894,6 +903,7 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
                   fontSize={editSize}
                   initial={slide.text}
                   caretAt={caretAt}
+                  onTyping={(text) => keepTyping({ field: 'slide', presentation: p.id, slide: slide.id, before: slide.text, text })}
                   onSave={(text) => text !== slide.text && s.updateSlide(p.id, slide.id, { text })}
                   onDone={(text) => {
                     setEditing(false);

@@ -7,7 +7,7 @@
 import { zipSync } from 'fflate';
 import { create } from 'zustand';
 import { extension, IMPORT_ACCEPT, importFiles, importLabel, newPresentation, type ImportInto } from '../commands';
-import { ownFiles } from '../slideshows';
+import { ownFiles, POWERPOINT_FILES } from '../slideshows';
 import {
   EXTENSIONS,
   encodeJson,
@@ -146,7 +146,7 @@ export async function importLibraryCommand() {
 
 /** Import ▸ PowerPoint or Keynote…: slideshows, into the PowerPoint & Keynote library. */
 export async function importSlideshowCommand() {
-  const files = await pickFiles('.pptx,.key', true, 'PowerPoint and Keynote Presentations');
+  const files = await pickFiles([...POWERPOINT_FILES, 'key'].map((e) => `.${e}`).join(), true, 'PowerPoint and Keynote Presentations');
   if (files.length) await importFiles(files);
 }
 

@@ -25,7 +25,7 @@ export function readZip(bytes: Uint8Array, filter: (name: string) => boolean = (
       break;
     }
   }
-  if (eocd < 0) throw new Error('Not a zip archive.');
+  if (eocd < 0) throw new Error('It’s damaged, only partly downloaded, or not the kind of file its name says.');
 
   let count = u16(eocd + 10);
   let cdOffset = u32(eocd + 16);

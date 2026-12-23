@@ -20,6 +20,12 @@ describe('presentation files in Libraries', () => {
     ).toEqual(['Libraries/Songs/Oceans 2.lumen', 'Libraries/Songs/Oceans.lumen', 'Libraries/Titles/Titles Sunday.lumen']);
   });
 
+  it('are numbered for titles that are one name on a Mac’s disk: in other letter case, or with loose accents', () => {
+    const plan = plannedFiles([pres('a', 'Canción'), pres('b', 'CANCIÓN'), pres('c', 'Cancio\u0301n')], () => 'Songs', {});
+    const names = Object.values(plan).map((f) => f.name.normalize('NFC').toLowerCase());
+    expect(names.sort()).toEqual(['canción 2.lumen', 'canción 3.lumen', 'canción.lumen']);
+  });
+
   it('keep the name they were written with when a namesake comes along', () => {
     const plan = plannedFiles([pres('new', 'Oceans'), pres('old', 'Oceans')], () => 'Songs', {
       old: { folder: 'Libraries/Songs', name: 'Oceans.lumen', at: 1 },

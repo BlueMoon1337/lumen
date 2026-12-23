@@ -382,8 +382,42 @@ describe('Bible references', () => {
       ['First John', '1JN'],
       ['1st John', '1JN'],
       ['Primera Corintios', '1CO'],
+      ['1era de Juan', '1JN'],
+      ['S. Juan', 'JHN'],
+      ['St. John', 'JHN'],
+      ['Slm', 'PSA'],
     ])
       expect(findBook(query, books)?.code, query).toBe(code);
+  });
+
+  it('finds a book by its Bible’s own name before another’s English one, in any alphabet', () => {
+    const named = (names: Record<string, string>): BibleBookMeta[] =>
+      Object.entries(names).map(([code, name]) => ({ code, name, short: name, abbr: '', verses: Array(50).fill(20) }));
+    // Judas is Jude, though "Jud" starts Judges too; Ezequiel comes after Ezra.
+    const spanish = named({ JDG: 'Jueces', EZR: 'Esdras', EZK: 'Ezequiel', PHP: 'Filipenses', JAS: 'Santiago', JUD: 'Judas' });
+    expect(['Jud', 'Judg', 'Ez', 'Flp', 'Stg', 'Sant'].map((q) => findBook(q, spanish)?.code)).toEqual([
+      ...['JUD', 'JDG', 'EZK', 'PHP', 'JAS', 'JAS'],
+    ]);
+    const others = named({ PSA: 'Псалтирь', JHN: '요한복음', ACT: 'Πράξεις', ROM: 'रोमियों' });
+    expect(['Псал', '요한복음', '요한', 'πραξεις', 'रोमियों', 'John'].map((q) => findBook(q, others)?.code)).toEqual([
+      ...['PSA', 'JHN', 'JHN', 'ACT', 'ROM', 'JHN'],
+    ]);
+    expect(parseReference('रोमियों 8:18', others)).toMatchObject({ book: { code: 'ROM' }, chapter: 8, verse: 18 });
+  });
+
+  it('reads references written out, with verses listed, or typed on a Chinese keyboard', () => {
+    for (const written of ['Juan capítulo 3 versículo 16', 'Juan cap. 3, v. 16', 'John chapter 3 verse 16', 'John 3v16', 'Juan ３：１６'])
+      expect(ref(written), written).toBe('San Juan 3:16');
+    for (const written of ['Juan 3:16 al 18', 'Juan 3:16 a 18', 'John 3:16 to 18', 'Juan 3 versículos 16 al 18', 'Juan 3:16-17, 18'])
+      expect(ref(written), written).toBe('San Juan 3:16-18');
+    expect(ref('Juan 3:16, 17')).toBe('San Juan 3:16-17');
+    expect(ref('Juan 3:16 y 17')).toBe('San Juan 3:16-17');
+    expect(ref('Juan 2 y 3')).toBe('San Juan 2-3');
+    // A comma after the chapter is a colon, as Germans write it; verses apart aren't a range.
+    expect(ref('Juan 3, 4')).toBe('San Juan 3:4');
+    expect(ref('Juan 3:16, 18')).toMatch(/Type a reference/);
+    // What's wrong with one that says more than there is, is what's said.
+    expect(ref('Juan 9')).toBe('San Juan has 4 chapters.');
   });
 
   it('parses verses, ranges and whole chapters', () => {
@@ -561,7 +595,11 @@ describe('ProPresenter playlists', () => {
         said.add((e as Error).message.replace(/\(.*\)| in .*/, ''));
       }
     }
-    expect([...said].sort()).toEqual(['Not a zip archive.', 'The file is damaged .', 'Unsupported compression']);
+    expect([...said].sort()).toEqual([
+      'It’s damaged, only partly downloaded, or not the kind of file its name says.',
+      'The file is damaged .',
+      'Unsupported compression',
+    ]);
   });
 
   it('reads playlists, folders, headers and arrangement choices', () => {

@@ -13,6 +13,11 @@ use tauri::{AppHandle, Manager};
 #[derive(Default)]
 pub struct Capture(Mutex<Option<(PathBuf, File)>>);
 
+/// Whether one is being made.
+pub fn recording(app: &AppHandle) -> bool {
+    app.state::<Capture>().0.lock().is_ok_and(|open| open.is_some())
+}
+
 /// A Save To choice ("downloads", "documents", "desktop", "movies", or a folder's path) as a folder.
 fn folder(app: &AppHandle, which: &str) -> Result<PathBuf, String> {
     let paths = app.path();
@@ -60,6 +65,7 @@ pub async fn capture_open(app: AppHandle, capture: tauri::State<'_, Capture>, fo
         .map_err(|e| format!("Couldn’t save {}: {e}", path.display()))?;
     let shown = path.display().to_string();
     *capture.0.lock().map_err(|e| e.to_string())? = Some((path, file));
+    crate::awake::update(&app);
     Ok(shown)
 }
 
@@ -77,8 +83,10 @@ pub async fn capture_write(capture: tauri::State<'_, Capture>, request: Request<
 
 /// Finishes the file.
 #[tauri::command]
-pub async fn capture_close(capture: tauri::State<'_, Capture>) -> Result<(), String> {
-    if let Some((path, file)) = capture.0.lock().map_err(|e| e.to_string())?.take() {
+pub async fn capture_close(app: AppHandle, capture: tauri::State<'_, Capture>) -> Result<(), String> {
+    let open = capture.0.lock().map_err(|e| e.to_string())?.take();
+    crate::awake::update(&app);
+    if let Some((path, file)) = open {
         file.sync_all().map_err(|e| format!("Couldn’t finish {}: {e}", path.display()))?;
     }
     Ok(())

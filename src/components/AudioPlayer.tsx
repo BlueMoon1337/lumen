@@ -4,6 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { countdownFade, countdownVolume, songCrossfade } from '../countdowns';
 import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
+import { every } from '../steadyTimer';
 import { nextAudio, useStore } from '../store';
 import { setVolume, volumeOf } from '../volume';
 import { liveVideoElement } from './MediaClock';
@@ -80,7 +81,7 @@ export function AudioPlayer() {
   const el = (i: number) => refs[i].current;
   // Volume fades under way, by player; the Audio layer clearing; a crossfade asked for (the
   // playlist's next track coming in early); the player fading in.
-  const ramps = useRef(new Map<HTMLAudioElement, number>());
+  const ramps = useRef(new Map<HTMLAudioElement, () => void>());
   const clearing = useRef(false);
   const crossNext = useRef(false);
   const incoming = useRef<HTMLAudioElement | null>(null);
@@ -113,8 +114,7 @@ export function AudioPlayer() {
   };
 
   const stopRamp = (a: HTMLAudioElement) => {
-    const id = ramps.current.get(a);
-    if (id !== undefined) window.clearInterval(id);
+    ramps.current.get(a)?.();
     ramps.current.delete(a);
   };
   const ramp = (a: HTMLAudioElement, rising: boolean, ms: number, done?: () => void) => {
@@ -129,7 +129,7 @@ export function AudioPlayer() {
         done?.();
       }
     };
-    ramps.current.set(a, window.setInterval(step, 30));
+    ramps.current.set(a, every(30, step));
     step();
   };
   /** Stops a player and empties it, unless it has become the Audio layer's again. */
@@ -150,7 +150,7 @@ export function AudioPlayer() {
     () => () => {
       element = null;
       elements = [];
-      ramps.current.forEach((id) => window.clearInterval(id));
+      ramps.current.forEach((stop) => stop());
     },
     [],
   );
@@ -225,7 +225,7 @@ export function AudioPlayer() {
   useEffect(() => {
     if (!crossfade.on || !audioId || paused) return;
     let asked = false;
-    const tick = window.setInterval(() => {
+    return every(100, () => {
       const a = el(curRef.current);
       if (asked || !a || a.paused || a.loop || clearing.current || !Number.isFinite(a.duration) || a.duration <= 0) return;
       // A short track (a jingle) plays to its end: crossfading it would take most of it away.
@@ -237,8 +237,7 @@ export function AudioPlayer() {
         return;
       crossNext.current = true;
       s.audioEnded();
-    }, 100);
-    return () => window.clearInterval(tick);
+    });
   }, [crossfade.on, crossfade.seconds, audioId, restart, paused]);
 
   // Countdown Fade: a countdown video on the Media layer, or the Timers tab's countdown, takes the
@@ -290,8 +289,7 @@ export function AudioPlayer() {
     };
     // At once too, so music starting (or brought back) late in a countdown starts at its faded volume.
     step();
-    const tick = window.setInterval(step, 50);
-    return () => window.clearInterval(tick);
+    return every(50, step);
   }, [videoCountdown, timerRunning, audioId, cur, fadeSettings.seconds]);
 
   // A countdown pushed back (rewound) after it ended brings back the music it took away, where it

@@ -10,6 +10,7 @@ import { encodeJson, presentationFile, safeFileName } from './fileFormats';
 import type { LumenFolder } from './outputs';
 import { unreadLibraries, useStore } from './store';
 import type { Presentation } from './types';
+import { composed } from './util';
 
 /** Each presentation's file, as written last: its folder, name, and the presentation's updatedAt then. */
 type Written = Record<string, { folder: LumenFolder; name: string; at: number }>;
@@ -28,8 +29,8 @@ const load = (): Written => {
 const libraryFolder = (name: string): LumenFolder => `Libraries/${safeFileName(name, 'Library')}`;
 
 const pathOf = (f: { folder: string; name: string }) => `${f.folder}/${f.name}`;
-/** The same for names that differ only in letter case: one and the same file on a Mac's or Windows' disk. */
-const placeOf = (f: { folder: string; name: string }) => pathOf(f).toLowerCase();
+/** The same for names that differ only in letter case, or how their accents are written: one and the same file on a Mac's disk. */
+const placeOf = (f: { folder: string; name: string }) => composed(pathOf(f)).toLowerCase();
 
 /** Where a presentation's file goes: its library's folder, and its title (numbered when two match). */
 export function plannedFiles(
@@ -45,14 +46,14 @@ export function plannedFiles(
     const folder = libraryFolder(libraryName(p.category));
     const base = safeFileName(p.title);
     let name = `${base}.lumen`;
-    for (let n = 2; taken.has(`${folder}/${name}`.toLowerCase()); n++) name = `${base} ${n}.lumen`;
+    for (let n = 2; taken.has(placeOf({ folder, name })); n++) name = `${base} ${n}.lumen`;
     const was = written[p.id];
     // Its own name is the title, or the title numbered ("Oceans 2"), not one the title only starts ("Amazing Grace" renamed "Amazing").
     const own =
       was?.folder === folder &&
       (was.name === `${base}.lumen` || (was.name.startsWith(base) && /^ \d+\.lumen$/.test(was.name.slice(base.length))));
-    if (was && own && !taken.has(`${folder}/${was.name}`.toLowerCase())) name = was.name;
-    taken.add(`${folder}/${name}`.toLowerCase());
+    if (was && own && !taken.has(placeOf(was))) name = was.name;
+    taken.add(placeOf({ folder, name }));
     out[p.id] = { folder, name };
   }
   return out;

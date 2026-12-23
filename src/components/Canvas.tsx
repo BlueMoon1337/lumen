@@ -5,6 +5,7 @@ import { useFontsVersion } from '../fonts';
 import { liveVideoElement } from '../liveVideo';
 import { parseRich } from '../richText';
 import { useMedia } from '../media';
+import { every } from '../steadyTimer';
 import { toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
 import { maskClip } from '../looks';
@@ -365,11 +366,11 @@ function MediaFill({
     const v = video.current;
     // A muted copy (the screens, the preview) has no sound to fade: nothing to do every 50 ms.
     if (!v || !fadeOut || muted) return;
-    const tick = window.setInterval(() => {
+    const stop = every(50, () => {
       if (Number.isFinite(v.duration) && v.duration > 0) v.volume = countdownVolume(v.duration - v.currentTime, fadeOut);
-    }, 50);
+    });
     return () => {
-      window.clearInterval(tick);
+      stop();
       v.volume = 1;
     };
   }, [fadeOut, media, muted]);

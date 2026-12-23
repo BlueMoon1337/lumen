@@ -7,7 +7,7 @@ import { OutputView } from './Canvas';
 import { Guard } from './Guard';
 import { StageView } from './StageView';
 
-/** Shared behaviour for output windows: hide the cursor when idle, double-click for fullscreen. */
+/** Shared behaviour for output windows: hide the cursor when idle, double-click for fullscreen, and no right-click menu for the room to see. */
 function useOutputWindowChrome(title: string) {
   const [idle, setIdle] = useState(false);
   useEffect(() => {
@@ -24,15 +24,36 @@ function useOutputWindowChrome(title: string) {
       if (document.fullscreenElement) void document.exitFullscreen();
       else void document.documentElement.requestFullscreen().catch(() => {});
     };
+    const onMenu = (e: Event) => e.preventDefault();
     window.addEventListener('mousemove', onMove);
     window.addEventListener('dblclick', onDbl);
+    window.addEventListener('contextmenu', onMenu);
     return () => {
       clearTimeout(t);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('dblclick', onDbl);
+      window.removeEventListener('contextmenu', onMenu);
     };
   }, []);
   return idle;
+}
+
+/** Keeps the computer from dimming the screens, or starting its screen saver on them, during a long slide. (The desktop app does that itself: src-tauri/src/awake.rs.) */
+function useStayOn() {
+  useEffect(() => {
+    if (window.lumenDesktop || !navigator.wakeLock) return;
+    let held: Promise<WakeLockSentinel | null> | undefined;
+    // The browser lets go of it whenever the window is hidden, so it's asked again each time it shows.
+    const hold = () => {
+      if (!document.hidden) held = navigator.wakeLock.request('screen').catch(() => null);
+    };
+    hold();
+    document.addEventListener('visibilitychange', hold);
+    return () => {
+      document.removeEventListener('visibilitychange', hold);
+      void held?.then((lock) => lock?.release());
+    };
+  }, []);
 }
 
 /** Loads the fonts the operator added, so slides render in them here too. */
@@ -316,6 +337,7 @@ export default function ScreenHostApp() {
   const shown = route.entries.map((e) => resolve(frame, e)).filter((r): r is Resolved => !!r);
   const title = shown.length ? `Lumen · ${[...new Set(shown.map((r) => r.screen.name))].join(' + ')}` : 'Lumen';
   const idle = useOutputWindowChrome(title);
+  useStayOn();
 
   return (
     <div className={`output-window ${idle ? 'idle' : ''}`}>

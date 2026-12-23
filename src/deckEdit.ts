@@ -6,7 +6,19 @@
  * Elements are addressed by their place in `slide.elements`. The slide master's and layout's
  * shapes (the slide's design, `template`) stay put; the slide's own can be changed.
  */
-import type { DeckElement, DeckFill, DeckParagraph, DeckRun, DeckShape, DeckSlide, DeckStroke, DeckText } from './deck';
+import type {
+  DeckElement,
+  DeckFill,
+  DeckGroup,
+  DeckLook,
+  DeckParagraph,
+  DeckRun,
+  DeckShape,
+  DeckSlide,
+  DeckStroke,
+  DeckText,
+} from './deck';
+import { numbered } from './deckNumbers';
 
 export const MIN_ELEMENT = 8;
 
@@ -81,15 +93,41 @@ export function resizeBox(box: Box, dir: HandleDir, dx: number, dy: number, keep
 
 /** Puts an element in a new box: a group's shapes are scaled into it, text keeps its size. */
 export function placeElement(e: DeckElement, box: Box): DeckElement {
-  if (e.kind !== 'group') return { ...e, ...box };
+  const placed = { ...e, ...box };
+  if (placed.kind !== 'group') return placed;
   const sx = e.w ? box.w / e.w : 1;
   const sy = e.h ? box.h / e.h : 1;
-  const fit = (c: DeckElement): DeckElement => {
-    const placed = { ...c, x: box.x + (c.x - e.x) * sx, y: box.y + (c.y - e.y) * sy, w: c.w * sx, h: c.h * sy };
-    if (placed.kind === 'group') placed.children = placed.children.map(fit);
-    return placed;
+  placed.children = placed.children.map((c) => {
+    // One lying on its side gets longer as the group gets taller.
+    const onSide = Math.abs(Math.sin((c.rotation * Math.PI) / 180)) > Math.SQRT1_2;
+    const w = c.w * (onSide ? sy : sx);
+    const h = c.h * (onSide ? sx : sy);
+    const x = box.x + (c.x + c.w / 2 - e.x) * sx - w / 2;
+    const y = box.y + (c.y + c.h / 2 - e.y) * sy - h / 2;
+    return placeElement(c, { x, y, w, h, rotation: c.rotation });
+  });
+  return placed;
+}
+
+/** A table with its rows as tall as their cells need. One over several rows makes the last of them taller. */
+export function growRows(table: DeckGroup, needs: (cell: DeckShape) => number): DeckGroup {
+  const tops = [...new Set(table.children.map((c) => c.y))].sort((a, b) => a - b);
+  const heights = tops.map((y, i) => (tops[i + 1] ?? table.y + table.h) - y);
+  const upTo = (i: number) => heights.slice(0, i).reduce((sum, h) => sum + h, 0);
+  /** The first row a cell is in, and the one after its last. */
+  const rowsOf = (c: DeckElement) => {
+    const from = tops.indexOf(c.y);
+    const to = tops.findIndex((y, i) => i > from && y > c.y + c.h - 0.5);
+    return [from, to < 0 ? tops.length : to];
   };
-  return { ...e, ...box, children: e.children.map(fit) };
+  const places = table.children.map((cell) => ({ cell, rows: rowsOf(cell) }));
+  for (const { cell, rows } of [...places].sort((a, b) => a.rows[1] - a.rows[0] - (b.rows[1] - b.rows[0])))
+    if (cell.kind === 'shape') heights[rows[1] - 1] += Math.max(0, needs(cell) - (upTo(rows[1]) - upTo(rows[0])));
+  return {
+    ...table,
+    h: upTo(tops.length),
+    children: places.map(({ cell, rows }) => ({ ...cell, y: table.y + upTo(rows[0]), h: upTo(rows[1]) - upTo(rows[0]) })),
+  };
 }
 
 export const rotateElement = (e: DeckElement, degrees: number): DeckElement => ({ ...e, rotation: ((degrees % 360) + 360) % 360 });
@@ -135,7 +173,7 @@ export function addElement(slide: DeckSlide, e: DeckElement): { slide: DeckSlide
 // ---- Making new things --------------------------------------------------------------------------
 
 /** The text a new text box or shape starts with: the slide's own body text's look, or plain. */
-function textLook(slide: DeckSlide): Omit<DeckRun, 'text'> {
+function textLook(slide: DeckSlide): DeckLook {
   const runs = slide.elements.flatMap(function all(e): DeckRun[] {
     if (e.kind === 'group') return e.children.flatMap(all);
     return e.kind === 'shape' && e.text && !e.template && e.placeholder !== 'title' && e.placeholder !== 'ctrTitle'
@@ -156,7 +194,7 @@ function textLook(slide: DeckSlide): Omit<DeckRun, 'text'> {
   };
 }
 
-export function paragraphOf(text: string, look: Omit<DeckRun, 'text'>, align: DeckParagraph['align'] = 'left'): DeckParagraph {
+function paragraphOf(text: string, look: DeckLook, align: DeckParagraph['align'] = 'left'): DeckParagraph {
   return {
     align,
     marginLeft: 0,
@@ -166,6 +204,7 @@ export function paragraphOf(text: string, look: Omit<DeckRun, 'text'>, align: De
     spaceAfter: 0,
     runs: text ? [{ ...look, text }] : [],
     emptySize: look.size,
+    ...(text ? {} : { empty: look }),
   };
 }
 
@@ -192,6 +231,22 @@ export function newTextBox(slide: DeckSlide, width: number, height: number, text
       fontScale: 1,
       lineReduction: 0,
     },
+  };
+}
+
+/** Text to type in a shape that has none: white on a dark one, as PowerPoint's, or else the slide's usual. */
+export function newShapeText(slide: DeckSlide, shape: DeckShape): DeckText {
+  const look = textLook(slide);
+  const on = shape.fill?.kind === 'solid' ? hexOf(shape.fill.color) : null;
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(on?.hex.slice(i, i + 2) ?? '', 16));
+  const color = !on || on.alpha < 0.5 ? look.color : 0.3 * r + 0.59 * g + 0.11 * b < 160 ? 'rgba(255, 255, 255, 1)' : 'rgba(0, 0, 0, 1)';
+  return {
+    paragraphs: [paragraphOf('', { ...look, color }, 'center')],
+    insets: { l: 19, t: 10, r: 19, b: 10 },
+    anchor: 'middle',
+    wrap: true,
+    fontScale: 1,
+    lineReduction: 0,
   };
 }
 
@@ -259,7 +314,7 @@ export interface TextFormat {
 /** How a text box's text looks, from its first run (what the inspector shows). */
 export function textFormat(t: DeckText): TextFormat {
   const p = t.paragraphs.find((x) => x.runs.some((r) => r.text)) ?? t.paragraphs[0];
-  const r = p?.runs.find((x) => x.text) ?? p?.runs[0];
+  const r = p?.runs.find((x) => x.text) ?? p?.empty ?? p?.runs[0];
   return {
     font: r?.font ?? 'sans-serif',
     size: (r?.size ?? p?.emptySize ?? 48) * t.fontScale,
@@ -284,6 +339,13 @@ export function formatText(t: DeckText, patch: Partial<TextFormat>): DeckText {
   const current = textFormat(t).size;
   const k = patch.size !== undefined && current > 0 ? patch.size / current : 1;
   const scaled = patch.size !== undefined;
+  const resize = scaled ? t.fontScale * k : 1;
+  const restyle = <T extends DeckLook>(r: T): T => ({
+    ...r,
+    ...runPatch,
+    size: r.size * resize,
+    ...(r.spacing ? { spacing: r.spacing * resize } : {}),
+  });
   return {
     ...t,
     anchor: patch.anchor ?? t.anchor,
@@ -292,9 +354,13 @@ export function formatText(t: DeckText, patch: Partial<TextFormat>): DeckText {
     paragraphs: t.paragraphs.map((p) => ({
       ...p,
       align: patch.align ?? p.align,
-      emptySize: scaled ? p.emptySize * t.fontScale * k : p.emptySize,
-      lineSpacing: scaled && 'px' in p.lineSpacing ? { px: p.lineSpacing.px * t.fontScale * k } : p.lineSpacing,
-      runs: p.runs.map((r) => ({ ...r, ...runPatch, ...(scaled ? { size: r.size * t.fontScale * k } : {}) })),
+      emptySize: p.emptySize * resize,
+      // The space between paragraphs is of the size they're shown at, as their words are; lines of a fixed height aren't.
+      spaceBefore: p.spaceBefore * resize,
+      spaceAfter: p.spaceAfter * resize,
+      lineSpacing: 'px' in p.lineSpacing ? { px: p.lineSpacing.px * k } : p.lineSpacing,
+      runs: p.runs.map(restyle),
+      ...(p.empty ? { empty: restyle(p.empty) } : {}),
     })),
   };
 }
@@ -379,6 +445,14 @@ function retype(runs: DeckRun[], text: string): DeckRun[] {
   const out = runs.map((r, k) => ({ ...r, text: parts[k] })).filter((r) => r.text);
   return out.length ? out : [{ ...runs[0], text: '' }];
 }
+
+/** A paragraph with none of its words left: those typed there later look like its first. */
+const emptied = (p: DeckParagraph): DeckParagraph => {
+  const first = p.runs.find((r) => r.text) ?? p.runs[0];
+  if (!first) return p;
+  const { text: _text, br: _br, ...empty } = first;
+  return { ...p, runs: [], emptySize: empty.size, empty };
+};
 
 /** A run like `like` with `text`, for a line typed in. */
 const runLike = (like: DeckRun, text: string): DeckRun => {
@@ -486,7 +560,7 @@ export function withWords(slide: DeckSlide, words: string): DeckSlide | null {
       if (kept.length && (left || !worded)) out.push(own(kept.flatMap((runs, k) => (k && br ? [br, ...runs] : runs))));
       out.push(...after);
     }
-    box.shape.text.paragraphs = out.length ? out : [{ ...box.paragraphs[0].para, runs: [] }];
+    box.shape.text.paragraphs = numbered(out.length ? out : [emptied(box.paragraphs[0].para)]);
   }
   next.text = slideWordsOf(next);
   return next;

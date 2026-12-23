@@ -9,8 +9,9 @@ import {
   type ReactNode,
 } from 'react';
 import { notify } from '../notices';
-import { followPointer } from '../util';
+import { composed, followPointer } from '../util';
 import { isAsking } from './Ask';
+import { useKeyboardInside } from './keyboardInside';
 
 const paths = {
   plus: 'M12 5v14M5 12h14',
@@ -177,9 +178,18 @@ export function Dialog({
     },
     [from],
   );
+  const box = useRef<HTMLDivElement>(null);
+  useKeyboardInside(box);
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`dialog ${wide ? 'wide' : ''} ${className}`} role="dialog" aria-label={title}>
+      <div
+        ref={box}
+        className={`dialog ${wide ? 'wide' : ''} ${className}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+      >
         <header className="dialog-header">
           <h2>{title}</h2>
           <IconButton icon="close" title="Close" onClick={onClose} />
@@ -442,7 +452,7 @@ export async function pickFolder(extensions: string[]): Promise<{ name: string; 
   const bridge = window.lumenDesktop;
   if (bridge) {
     const r = await bridge.openFiles({ extensions, kind: 'Folder', multiple: true, folder: true }).catch(opened);
-    return { name: r.folder ?? '', files: r.files };
+    return { name: composed(r.folder ?? ''), files: r.files };
   }
   const files = await new Promise<File[]>((resolve) => {
     const input = document.createElement('input');
@@ -454,7 +464,7 @@ export async function pickFolder(extensions: string[]): Promise<{ name: string; 
     input.click();
   });
   const wanted = (f: File) => extensions.some((ext) => f.name.toLowerCase().endsWith(`.${ext}`)) && !f.name.startsWith('.');
-  return { name: files[0]?.webkitRelativePath.split('/')[0] ?? '', files: files.filter(wanted) };
+  return { name: composed(files[0]?.webkitRelativePath.split('/')[0] ?? ''), files: files.filter(wanted) };
 }
 
 /** Saves a file through the browser's downloads. The desktop app saves with a Save panel instead (src/components/fileCommands.ts). */
@@ -618,7 +628,7 @@ export function setDragPreview(e: DragPoint, source: HTMLElement, count = 1) {
 export function setDragLabel(e: DragPoint, label: string) {
   const chip = document.createElement('div');
   chip.className = 'drag-chip';
-  chip.textContent = label.length > 40 ? `${label.slice(0, 39)}…` : label;
+  chip.textContent = label.length > 40 ? `${[...label].slice(0, 39).join('')}…` : label;
   startGhost(e, chip, -12, -12);
 }
 

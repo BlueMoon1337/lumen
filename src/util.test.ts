@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { byName, count, diskFileName, isComposing, localDay, shortcutKey, typesCharacter, windowsSafeName } from './util';
+import {
+  byName,
+  composed,
+  count,
+  diskFileName,
+  fileTitle,
+  isComposing,
+  localDay,
+  newlines,
+  shortcutKey,
+  typesCharacter,
+  windowsSafeName,
+} from './util';
 
 describe('names and counts', () => {
   it('lists names as a person would: numbers by value, letter case aside', () => {
@@ -13,6 +25,17 @@ describe('names and counts', () => {
   });
   it('counts one or several', () => {
     expect([count(1, 'slide'), count(0, 'slide'), count(3, 'slide')]).toEqual(['1 slide', '0 slides', '3 slides']);
+  });
+});
+
+describe('accents', () => {
+  it('are one character with their letter, however a Mac or a PDF wrote them', () => {
+    const loose = 'Cancio\u0301n del nin\u0303o, A\u030angstro\u0308m; \u1112\u1161\u11ab\u1100\u1173\u11af; \u304b\u3099';
+    expect(composed(loose)).toBe('Canción del niño, Ångström; 한글; が');
+    expect(newlines('Dios\u2028Sen\u0303or')).toBe('Dios\nSeñor');
+    expect(fileTitle('Alabare\u0301.v2.txt')).toBe('Alabaré.v2');
+    // With no letter of its own (Guaraní's g̃), it stays with it; so do old forms of Chinese characters, and an accent alone.
+    for (const same of ['g\u0303uahe\u0303'.replace('e\u0303', 'ẽ'), '\ufa19', ' \u0301', '🎵']) expect(composed(same)).toBe(same);
   });
 });
 

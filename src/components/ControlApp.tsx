@@ -9,8 +9,10 @@ import { checkMediaFiles, deleteUnusedBlobs } from '../media';
 import { dismiss, notify, useNotices } from '../notices';
 import { startScreenManager } from '../outputs';
 import { startPlayerRemote } from '../remote';
+import { after } from '../steadyTimer';
 import { openSampleLibrary, unreadLibraries, useStore, type AppState } from '../store';
 import { editorHistoryState, onEditorHistory } from '../richText';
+import { resumeTyping } from '../typing';
 import { isTypingTarget, shortcutKey } from '../util';
 import { AskHost, isAsking } from './Ask';
 import { AudioPlayer } from './AudioPlayer';
@@ -239,13 +241,11 @@ function useAutoAdvance() {
   );
   useEffect(() => {
     if (!slide || !slideSeconds) return;
-    const t = setTimeout(() => useStore.getState().advanceLayer('slide'), slideSeconds * 1000);
-    return () => clearTimeout(t);
+    return after(slideSeconds * 1000, () => useStore.getState().advanceLayer('slide'));
   }, [slide, slideSeconds]);
   useEffect(() => {
     if (!announcement || !announcementSeconds) return;
-    const t = setTimeout(() => useStore.getState().advanceLayer('announcement'), announcementSeconds * 1000);
-    return () => clearTimeout(t);
+    return after(announcementSeconds * 1000, () => useStore.getState().advanceLayer('announcement'));
   }, [announcement, announcementSeconds]);
 }
 
@@ -478,6 +478,8 @@ function OperatorWindow() {
   const fonts = useStore((s) => s.fonts);
 
   useEffect(() => startFrameSync(), []);
+  // Words still being typed when Lumen closed.
+  useEffect(() => void resumeTyping().catch(() => {}), []);
   // Settings ▸ Highlight Color.
   const highlight = useStore((s) => s.settings.highlight);
   useEffect(() => {
