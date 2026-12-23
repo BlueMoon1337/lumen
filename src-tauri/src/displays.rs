@@ -46,15 +46,19 @@ pub fn points(position: PhysicalPosition<i32>, size: PhysicalSize<u32>, scale: f
     (position.to_logical(scale), size.to_logical(scale))
 }
 
-/// Moves and sizes a window to a place on a display, given in that display's pixels. macOS works in
-/// points, and Tauri turns pixels into them by the scale of the display the window is on, not the
-/// one it's going to: from a Retina screen, the output for a 1080p projector went half as far over at
-/// half the size, still on the operator's screen. So there it's given the points.
-pub fn put(window: &WebviewWindow, display: &Monitor, position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> tauri::Result<()> {
+/// Moves and sizes a window to a place on a display, given in that display's pixels (it has this
+/// scale). macOS works in points, and Tauri turns pixels into them by the scale of the display the
+/// window is on, not the one it's going to: from a Retina screen, the output for a 1080p projector
+/// went half as far over at half the size, still on the operator's screen. So there it's given the
+/// points.
+///
+/// A Mac window's size changes from its bottom left corner, so there it's moved last: moved first,
+/// its top ended up too high as it grew, and too low as it shrank.
+pub fn put(window: &WebviewWindow, scale: f64, position: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> tauri::Result<()> {
     if cfg!(target_os = "macos") {
-        let (position, size) = points(position, size, display.scale_factor());
-        window.set_position(position)?;
-        return window.set_size(size);
+        let (position, size) = points(position, size, scale);
+        window.set_size(size)?;
+        return window.set_position(position);
     }
     window.set_position(position)?;
     window.set_size(size)

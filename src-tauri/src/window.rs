@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use serde::Deserialize;
 use tauri::menu::{CheckMenuItem, IsMenuItem, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, Wry};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, Wry};
 
 /// Where windows go: a share of the screen's work area, as (x, y, width, height) fractions.
 type Share = (f64, f64, f64, f64);
@@ -81,6 +81,11 @@ pub fn is_output_command(id: &str) -> bool {
 }
 
 type Rect = (PhysicalPosition<i32>, PhysicalSize<u32>);
+/// A place on a display with this scale, in its pixels.
+type Place = (Rect, f64);
+
+/// The smallest the inside of the operator window can be.
+pub const SMALLEST: LogicalSize<f64> = LogicalSize::new(1000.0, 640.0);
 
 pub struct WindowMenu {
     outputs: Submenu<Wry>,
@@ -93,7 +98,7 @@ pub struct WindowMenu {
     windows: Mutex<Vec<(String, CheckMenuItem<Wry>)>>,
     /// Each window's place before Lumen moved it, for Return to Previous Size, and where Lumen put
     /// it (so moving it again still returns to where it started).
-    previous: Mutex<HashMap<String, (Rect, Rect)>>,
+    previous: Mutex<HashMap<String, (Place, Rect)>>,
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<(Submenu<Wry>, WindowMenu)> {
@@ -217,35 +222,73 @@ fn rect(w: &WebviewWindow) -> Option<Rect> {
     Some((w.outer_position().ok()?, w.outer_size().ok()?))
 }
 
+/// The share of a work area, in whole pixels: at least as large as the window can be, and moved to
+/// stay in the area then (the bottom half of a 1080p screen is shorter than Lumen can be).
+fn share_of(area: &tauri::PhysicalRect<i32, u32>, share: Share, least: PhysicalSize<u32>) -> Rect {
+    let part = |start: i32, whole: u32, from: f64, part: f64, least: u32| {
+        let size = ((whole as f64 * part).round() as u32).max(least);
+        let from = (whole as f64 * from).round() as i32;
+        (start + from.min(whole as i32 - size as i32).max(0), size)
+    };
+    let (x, width) = part(area.position.x, area.size.width, share.0, share.2, least.width);
+    let (y, height) = part(area.position.y, area.size.height, share.1, share.3, least.height);
+    (PhysicalPosition::new(x, y), PhysicalSize::new(width, height))
+}
+
+/// What a window's frame adds to its inside, on a display with this scale.
+fn frame(w: &WebviewWindow, scale: f64) -> PhysicalSize<u32> {
+    let ratio = scale / w.scale_factor().unwrap_or(scale);
+    match (w.outer_size(), w.inner_size()) {
+        (Ok(outer), Ok(inner)) => rescaled(
+            PhysicalSize::new(outer.width.saturating_sub(inner.width), outer.height.saturating_sub(inner.height)),
+            ratio,
+        ),
+        _ => PhysicalSize::new(0, 0),
+    }
+}
+
+fn rescaled(size: PhysicalSize<u32>, ratio: f64) -> PhysicalSize<u32> {
+    let of = |n: u32| (n as f64 * ratio).round() as u32;
+    PhysicalSize::new(of(size.width), of(size.height))
+}
+
+/// Puts a window somewhere, its frame included.
+fn move_to(w: &WebviewWindow, ((position, size), scale): Place) {
+    // The size a window is given is its inside; the frame takes the rest.
+    let frame = frame(w, scale);
+    let inside = PhysicalSize::new(size.width.saturating_sub(frame.width), size.height.saturating_sub(frame.height));
+    let _ = crate::displays::put(w, scale, position, inside);
+}
+
+/// The smallest a window can be on a display with this scale, its frame included.
+fn least(w: &WebviewWindow, scale: f64) -> PhysicalSize<u32> {
+    if w.label() != "main" {
+        return PhysicalSize::new(0, 0);
+    }
+    let (inside, frame): (PhysicalSize<u32>, _) = (SMALLEST.to_physical(scale), frame(w, scale));
+    PhysicalSize::new(inside.width + frame.width, inside.height + frame.height)
+}
+
 /// Puts a window at a share of a work area, remembering where it was.
-fn place(menu: &WindowMenu, w: &WebviewWindow, area: &tauri::PhysicalRect<i32, u32>, share: Share) {
+fn place(menu: &WindowMenu, w: &WebviewWindow, (area, scale): &(tauri::PhysicalRect<i32, u32>, f64), share: Share) {
     let _ = w.unmaximize();
     let Some(before) = rect(w) else { return };
-    let (ax, ay) = (area.position.x as f64, area.position.y as f64);
-    let (aw, ah) = (area.size.width as f64, area.size.height as f64);
-    let position = PhysicalPosition::new((ax + aw * share.0).round() as i32, (ay + ah * share.1).round() as i32);
-    let size = PhysicalSize::new((aw * share.2).round() as u32, (ah * share.3).round() as u32);
-    // set_size is the inside of the window; the frame takes the rest of the share.
-    let frame = match (w.outer_size(), w.inner_size()) {
-        (Ok(o), Ok(i)) => (o.width.saturating_sub(i.width), o.height.saturating_sub(i.height)),
-        _ => (0, 0),
-    };
-    let _ = w.set_position(position);
-    let _ = w.set_size(PhysicalSize::new(
-        size.width.saturating_sub(frame.0),
-        size.height.saturating_sub(frame.1),
-    ));
+    let was = w.scale_factor().unwrap_or(*scale);
+    let to = share_of(area, share, least(w, *scale));
+    move_to(w, (to, *scale));
     let mut previous = menu.previous.lock().unwrap();
     let start = match previous.get(w.label()) {
         // Moved again from where Lumen put it: Return to Previous Size still goes back to the start.
         Some((start, placed)) if *placed == before => *start,
-        _ => before,
+        _ => (before, was),
     };
-    previous.insert(w.label().to_string(), (start, (position, size)));
+    previous.insert(w.label().to_string(), (start, to));
 }
 
-fn work_area(w: &WebviewWindow) -> Option<tauri::PhysicalRect<i32, u32>> {
-    Some(*w.current_monitor().ok()??.work_area())
+/// The part of a window's display that windows can use, and the display's scale.
+fn work_area(w: &WebviewWindow) -> Option<(tauri::PhysicalRect<i32, u32>, f64)> {
+    let display = w.current_monitor().ok()??;
+    Some((*display.work_area(), display.scale_factor()))
 }
 
 /// Runs a Window command (from the menu bar, or More ▸ Window).
@@ -288,16 +331,8 @@ pub fn run(app: &AppHandle, id: &str) {
         }
         "window-previous" => {
             let back = menu.previous.lock().unwrap().remove(w.label());
-            if let Some(((position, size), _)) = back {
-                let frame = match (w.outer_size(), w.inner_size()) {
-                    (Ok(o), Ok(i)) => (o.width.saturating_sub(i.width), o.height.saturating_sub(i.height)),
-                    _ => (0, 0),
-                };
-                let _ = w.set_position(position);
-                let _ = w.set_size(PhysicalSize::new(
-                    size.width.saturating_sub(frame.0),
-                    size.height.saturating_sub(frame.1),
-                ));
+            if let Some((start, _)) = back {
+                move_to(&w, start);
             }
         }
         _ => {
@@ -435,4 +470,55 @@ fn list_windows(app: &AppHandle) {
 /// Sends New Windowed Output's choice to the operator window.
 pub fn open_output(app: &AppHandle, id: &str) {
     let _ = app.emit_to("main", "menu", id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ANY: PhysicalSize<u32> = PhysicalSize::new(0, 0);
+
+    #[test]
+    fn shares_a_display_out_without_gaps() {
+        // A 1366×768 laptop to the left of another display, with a taskbar.
+        let area = tauri::PhysicalRect {
+            position: PhysicalPosition::new(-1366, 0),
+            size: PhysicalSize::new(1366, 728),
+        };
+        let quarters: Vec<Rect> = QUARTERS.iter().map(|s| share_of(&area, *s, ANY)).collect();
+        assert_eq!(quarters[0], (PhysicalPosition::new(-1366, 0), PhysicalSize::new(683, 364)));
+        assert_eq!(quarters[3], (PhysicalPosition::new(-683, 364), PhysicalSize::new(683, 364)));
+        assert_eq!(
+            share_of(&area, BOTTOM, ANY),
+            (PhysicalPosition::new(-1366, 364), PhysicalSize::new(1366, 364))
+        );
+    }
+
+    #[test]
+    fn keeps_a_window_that_cant_be_that_small_on_the_display() {
+        let area = tauri::PhysicalRect {
+            position: PhysicalPosition::new(0, 25),
+            size: PhysicalSize::new(1920, 1040),
+        };
+        let at = |x: i32, y: i32, width: u32, height: u32| (PhysicalPosition::new(x, y), PhysicalSize::new(width, height));
+        let least = SMALLEST.to_physical(1.0);
+        assert_eq!(share_of(&area, TOP, least), at(0, 25, 1920, 640));
+        // Its bottom edge was 120 pixels under the taskbar.
+        assert_eq!(share_of(&area, BOTTOM, least), at(0, 425, 1920, 640));
+        assert_eq!(share_of(&area, QUARTERS[3], least), at(920, 425, 1000, 640));
+        assert_eq!(share_of(&area, LEFT, least), at(0, 25, 1000, 1040));
+        // A display smaller than the window: from its top left corner, where the window can be moved by.
+        let small = tauri::PhysicalRect {
+            position: PhysicalPosition::new(0, 0),
+            size: PhysicalSize::new(800, 600),
+        };
+        assert_eq!(share_of(&small, QUARTERS[3], least), at(0, 0, 1000, 640));
+    }
+
+    #[test]
+    fn a_frame_takes_the_pixels_of_the_display_its_on() {
+        // A title bar of 28 points, from a display at 200% to one at 100%, and back.
+        assert_eq!(rescaled(PhysicalSize::new(0, 56), 0.5), PhysicalSize::new(0, 28));
+        assert_eq!(rescaled(PhysicalSize::new(16, 39), 1.5), PhysicalSize::new(24, 59));
+    }
 }

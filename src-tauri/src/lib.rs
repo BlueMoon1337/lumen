@@ -74,7 +74,7 @@ fn fill_work_area(window: &tauri::WebviewWindow) {
             let _ = window.set_position(area.position);
             let _ = window.maximize();
         } else {
-            let _ = displays::put(window, &monitor, area.position, area.size);
+            let _ = displays::put(window, monitor.scale_factor(), area.position, area.size);
         }
     }
 }
@@ -201,7 +201,7 @@ pub fn run() {
             let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("Lumen")
                 .inner_size(1440.0, 900.0)
-                .min_inner_size(1000.0, 640.0)
+                .min_inner_size(window::SMALLEST.width, window::SMALLEST.height)
                 .background_color(Color(0x1d, 0x1d, 0x1d, 255))
                 .background_throttling(KEEP_RUNNING)
                 // Files dropped on the window go to the page (import songs, media and Bibles by dragging).

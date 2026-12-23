@@ -228,7 +228,7 @@ fn build(
     #[cfg(not(target_os = "macos"))]
     let _ = win.remove_menu();
     if let Some(m) = target {
-        put(&win, m, *m.position(), *m.size())?;
+        put(&win, m.scale_factor(), *m.position(), *m.size())?;
         win.show()?;
         // macOS: cover the display without the fullscreen animation or a new Space, like a presentation app.
         #[cfg(target_os = "macos")]
@@ -258,7 +258,7 @@ pub fn refit(app: &AppHandle) {
     for (label, display) in filling {
         let monitor = monitors.iter().find(|m| monitor_id(m) == display);
         if let (Some(w), Some(m)) = (app.get_webview_window(&label), monitor) {
-            let _ = put(&w, m, *m.position(), *m.size());
+            let _ = put(&w, m.scale_factor(), *m.position(), *m.size());
         }
     }
 }
