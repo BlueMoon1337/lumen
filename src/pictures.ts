@@ -73,12 +73,24 @@ export function picturesInTurn(used: string[][], load: (key: string) => Promise<
 }
 
 /**
- * A canvas as a picture file. Chromium (Lumen on Windows) makes it once the page is idle, which it
- * can take a second to notice while nothing on the page changes. Asking for a frame tells it.
+ * A canvas as a picture file. Chromium (Lumen on Windows) makes it bit by bit in the time left over
+ * after a frame, and with nothing on the page changing there may be no frame for seconds. So frames
+ * are asked for until it's made.
  */
 export function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob | null> {
   return new Promise((resolve) => {
-    canvas.toBlob(resolve, type, quality);
-    requestAnimationFrame(() => {});
+    let made = false;
+    const frame = () => {
+      if (!made) requestAnimationFrame(frame);
+    };
+    canvas.toBlob(
+      (blob) => {
+        made = true;
+        resolve(blob);
+      },
+      type,
+      quality,
+    );
+    frame();
   });
 }
