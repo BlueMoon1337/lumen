@@ -232,10 +232,7 @@ fn build(
         win.show()?;
         // macOS: cover the display without the fullscreen animation or a new Space, like a presentation app.
         #[cfg(target_os = "macos")]
-        {
-            win.set_simple_fullscreen(true)?;
-            keep_menu_bar_and_dock(&win);
-        }
+        cover_display(&win);
         // Elsewhere, fullscreen on that display by name: Wayland ignores set_position, and plain
         // fullscreen would fill whichever display the window was put on (the operator's, often).
         #[cfg(not(target_os = "macos"))]
@@ -271,9 +268,9 @@ pub fn refit(app: &AppHandle) {
 /// whenever Lumen is in front. This brings them back, and lifts the output over its own display's
 /// menu bar instead, on every Space.
 #[cfg(target_os = "macos")]
-fn keep_menu_bar_and_dock(win: &WebviewWindow) {
+fn cover_display(win: &WebviewWindow) {
     let target = win.clone();
-    // Queued after the fullscreen change, which runs on the main thread too.
+    // Queued after the window is shown, which runs on the main thread too.
     let _ = win.run_on_main_thread(move || {
         use objc2::runtime::AnyObject;
         use objc2::{class, msg_send};
@@ -281,17 +278,22 @@ fn keep_menu_bar_and_dock(win: &WebviewWindow) {
         const ABOVE_MENU_BAR: isize = 25;
         // Can join all Spaces (1 << 0), stationary (1 << 4), left out of ⌘` (1 << 6), beside full-screen windows (1 << 8).
         const BEHAVIOR: usize = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
+        let Ok(ptr) = target.ns_window() else { return };
+        // SAFETY: the window's NSWindow, used on the main thread while the window is open.
+        let window = unsafe { &*(ptr as *mut AnyObject) };
+        // A display that's gone again already (a cable coming loose) leaves the window on none, and
+        // simple fullscreen takes for granted that it's on one: Lumen would stop. It has the
+        // display's place and size without it.
+        let screen: *mut AnyObject = unsafe { msg_send![window, screen] };
+        if !screen.is_null() {
+            let _ = target.set_simple_fullscreen(true);
+        }
         unsafe {
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
             if !app.is_null() {
                 // NSApplicationPresentationDefault: the menu bar and the Dock as the user has them.
                 let _: () = msg_send![&*app, setPresentationOptions: 0usize];
             }
-        }
-        let Ok(ptr) = target.ns_window() else { return };
-        // SAFETY: the window's NSWindow, used on the main thread while the window is open.
-        let window = unsafe { &*(ptr as *mut AnyObject) };
-        unsafe {
             let _: () = msg_send![window, setLevel: ABOVE_MENU_BAR];
             let _: () = msg_send![window, setCollectionBehavior: BEHAVIOR];
         }
