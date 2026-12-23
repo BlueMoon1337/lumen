@@ -6036,11 +6036,14 @@ h3.looks-name {
 .easy-text {
   position: absolute;
   inset: 0;
+  /* macOS 12's web view doesn't know cqw, so a fixed size comes first. */
+  padding: 5px 6px;
   padding: 2.5cqw 3cqw;
   overflow: hidden;
   background: #000;
   color: #fff;
   font-family: system-ui, sans-serif;
+  font-size: 15px;
   font-size: 7.2cqw;
   font-weight: 500;
   line-height: 1.22;
