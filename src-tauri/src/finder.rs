@@ -13,10 +13,10 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager};
 
 /// The folders media goes in, under Documents ▸ Lumen.
-const FOLDERS: [&str; 2] = ["Media/Assets", "Media/Audio"];
+pub(crate) const FOLDERS: [&str; 2] = ["Media/Assets", "Media/Audio"];
 
 /// Documents ▸ Lumen (the home folder's Lumen if there's no Documents folder).
-fn base(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn base(app: &AppHandle) -> Result<PathBuf, String> {
     let paths = app.path();
     let documents = paths.document_dir().or_else(|_| paths.home_dir()).map_err(|e| e.to_string())?;
     Ok(documents.join("Lumen"))
@@ -131,7 +131,7 @@ fn stamp(path: &Path) -> Option<String> {
     Some(format!("{}-{modified}", meta.len()))
 }
 
-fn check_name(name: &str) -> Result<(), String> {
+pub(crate) fn check_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
         return Err(format!("“{name}” isn’t a file name Lumen can save."));
     }
@@ -139,7 +139,7 @@ fn check_name(name: &str) -> Result<(), String> {
 }
 
 /// "Walk In.mp4" → "Walk In 2.mp4".
-fn numbered(name: &str, n: u32) -> String {
+pub(crate) fn numbered(name: &str, n: u32) -> String {
     match name.rsplit_once('.') {
         Some((stem, ext)) => format!("{stem} {n}.{ext}"),
         None => format!("{name} {n}"),

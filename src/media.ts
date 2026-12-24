@@ -68,8 +68,8 @@ function setMissing(id: string, missing: boolean) {
 /** Bumped when an item's file changes (reconnected), so whatever shows it loads it again. */
 const useMediaVersions = create<Record<string, number>>(() => ({}));
 
-/** Told when an item's file changes (reconnected) or goes (deleted), e.g. to drop its thumbnail. */
-export const mediaChangeListeners = new Set<(id: string) => void>();
+/** Told when an item's file changes (reconnected), so that its thumbnail is made and the screens load it again, or when it's `gone` for good. */
+export const mediaChangeListeners = new Set<(id: string, gone: boolean) => void>();
 
 /** How many times each item's file has changed, so a load begun before a change is ignored. */
 const generation = new Map<string, number>();
@@ -77,7 +77,7 @@ const generation = new Map<string, number>();
 /** Drops what's loaded for an item, so it loads again from its new file (and, when its contents
  * changed, makes its thumbnail again). */
 function forget(id: string, contentsChanged = true) {
-  if (contentsChanged) mediaChangeListeners.forEach((f) => f(id));
+  if (contentsChanged) mediaChangeListeners.forEach((f) => f(id, false));
   files.delete(id);
   generation.set(id, (generation.get(id) ?? 0) + 1);
   pending.delete(id);
@@ -90,8 +90,18 @@ function forget(id: string, contentsChanged = true) {
 
 export const putMediaBlob = (id: string, blob: Blob) => request('readwrite', (s) => s.put(blob, id));
 
+/**
+ * Items whose files stay in Documents ▸ Lumen when Undo or a restored backup takes the item away, as
+ * nobody deleted them: files that were there before the item, and those of what a backup replaced.
+ */
+export const leftAlone = new Set<string>();
+
+/** Items whose files are on their way back into their folder (deletedMedia.ts: Undo): they load once they're there. */
+export const returning = new Map<string, Promise<unknown>>();
+
 /** A stored item's bytes: kept by Lumen, or read from its file. Undefined when there are none (or the file is missing). */
 export async function getMediaBlob(id: string): Promise<Blob | undefined> {
+  await returning.get(id);
   const value = await request<unknown>('readonly', (s) => s.get(id));
   if (value instanceof Blob) return value;
   if (!isMediaFile(value) || !window.lumenDesktop?.lumenFileExists) return undefined;
@@ -103,6 +113,22 @@ export async function getMediaBlob(id: string): Promise<Blob | undefined> {
 export async function mediaFileOf(id: string): Promise<MediaFile | null> {
   const value = await request<unknown>('readonly', (s) => s.get(id));
   return isMediaFile(value) ? value : null;
+}
+
+/** The files stored items play from, but for the items `skip` names. */
+export async function mediaFiles(skip: (id: string) => boolean): Promise<MediaFile[]> {
+  const ids = await request<IDBValidKey[]>('readonly', (s) => s.getAllKeys());
+  const found = await Promise.all(ids.flatMap((id) => (typeof id === 'string' && !skip(id) ? [mediaFileOf(id)] : [])));
+  return found.filter((f) => f !== null);
+}
+
+/** Has an item load again, wherever it shows: its file has left its folder, or a screen is told that it's another. */
+export const reloadMedia = (id: string) => forget(id, false);
+
+/** An item's file has another name from now on. */
+export async function renameMediaFile(id: string, file: MediaFile) {
+  await request('readwrite', (s) => s.put(file, id));
+  forget(id);
 }
 
 /** Media is kept as files where the desktop app can keep them; in a browser, by the browser. */
@@ -136,7 +162,8 @@ export async function storeMediaFile(
   const head = new Uint8Array(await blob.slice(0, Math.min(SAMPLE, blob.size)).arrayBuffer());
   const tail = new Uint8Array(await blob.slice(Math.max(0, blob.size - SAMPLE)).arrayBuffer());
   const file = await desktop.finderFile(folder, name, blob.size, head, tail);
-  if (!file.saved) await desktop.writeFinderFile(folder, file.name, new Uint8Array(await blob.arrayBuffer()));
+  if (file.saved) leftAlone.add(id);
+  else await desktop.writeFinderFile(folder, file.name, new Uint8Array(await blob.arrayBuffer()));
   const kept: MediaFile = { folder, name: file.name, type: type || blob.type };
   await request('readwrite', (s) => s.put(kept, id));
   forget(id, !sameContents);
@@ -144,7 +171,7 @@ export async function storeMediaFile(
 
 export const deleteMediaBlob = (id: string) => {
   // Its thumbnail goes with it (thumbnails.ts listens).
-  mediaChangeListeners.forEach((f) => f(id));
+  mediaChangeListeners.forEach((f) => f(id, true));
   const cached = loaded.get(id);
   if (cached?.url.startsWith('blob:')) URL.revokeObjectURL(cached.url);
   loaded.delete(id);
@@ -152,8 +179,8 @@ export const deleteMediaBlob = (id: string) => {
 };
 
 /**
- * Deletes stored files nothing uses any more. Deleting media keeps its file until then (the
- * next launch), so Undo can bring it back. Files in Documents ▸ Lumen stay: they're yours.
+ * Deletes what's stored for items nothing uses any more. Deleting media keeps it until then (the
+ * next launch), so Undo can bring it back. (The file of one kept in Documents ▸ Lumen: deletedMedia.ts.)
  */
 export async function deleteUnusedBlobs(used: Set<string>): Promise<number> {
   const ids = await request<IDBValidKey[]>('readonly', (s) => s.getAllKeys());
@@ -213,6 +240,8 @@ export async function checkMediaFiles(onScreen: (id: string) => boolean): Promis
 }
 
 export function loadMedia(id: string): Promise<LoadedMedia | null> {
+  const back = returning.get(id);
+  if (back) return back.then(() => loadMedia(id));
   const cached = loaded.get(id);
   if (cached) return Promise.resolve(cached);
   let p = pending.get(id);

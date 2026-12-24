@@ -42,18 +42,19 @@ lto = true
 opt-level = "s"
 strip = true
 
-# macOS: display names from AppKit and Edit's Spelling and Transformations menus. Same versions Tauri itself uses.
+# macOS: display names from AppKit, Edit's Spelling and Transformations menus, and the Trash
+# (deleted.rs). Same versions Tauri itself uses.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSArray", "NSDictionary", "NSProcessInfo", "NSString", "NSValue"] }
+objc2-foundation = { version = "0.3", features = ["FoundationErrors", "NSArray", "NSDictionary", "NSError", "NSFileManager", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSResponder", "NSGraphics", "NSMenu", "NSMenuItem", "NSScreen", "objc2-core-foundation"] }
 
-# Windows: WebView2's settings (lib.rs turns its browser keys off) and the displays' names
-# (displays.rs). Same versions wry and tao use.
+# Windows: WebView2's settings (lib.rs turns its browser keys off), the displays' names
+# (displays.rs) and the Recycle Bin (deleted.rs). Same versions wry and tao use.
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
-windows = { version = "0.62", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_System_Power"] }
+windows = { version = "0.62", features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_UI_Shell"] }
 
 # Linux: lets the web view open cameras (the Video Input layer). Same version wry uses.
 [target.'cfg(target_os = "linux")'.dependencies]

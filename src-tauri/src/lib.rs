@@ -7,6 +7,7 @@ mod awake;
 mod camera;
 mod capture;
 mod crashes;
+mod deleted;
 mod disk_image;
 mod displays;
 mod edit;
@@ -166,6 +167,9 @@ pub fn run() {
             finder::read_lumen_file,
             finder::remove_lumen_file,
             finder::reveal_lumen_folder,
+            deleted::set_aside_media,
+            deleted::bring_back_media,
+            deleted::clear_deleted_media,
             files::read_clipboard_text,
             files::clipboard_files,
             files::clipboard_image,

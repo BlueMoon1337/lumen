@@ -5,6 +5,7 @@ import { startFrameSync, useLiveFrame } from '../liveFrame';
 import { checkForUpdates, startUpdateChecks } from '../updates';
 import { moveMediaToFolders } from '../finder';
 import { startLibraryFiles } from '../libraryFiles';
+import { clearDeletedMedia, startDeletedMedia, stillWaiting } from '../deletedMedia';
 import { checkMediaFiles, deleteUnusedBlobs } from '../media';
 import { dismiss, notify, useNotices } from '../notices';
 import { startScreenManager } from '../outputs';
@@ -495,14 +496,17 @@ function OperatorWindow() {
       }),
     [],
   );
+  // The files of deleted media leave Documents ▸ Lumen with it (the desktop app).
+  useEffect(() => startDeletedMedia(), []);
   useEffect(() => {
-    // Deleted media keeps its file for Undo until now. Imported slideshows keep theirs while they're here.
+    // Deleted media is kept for Undo until now. Imported slideshows keep their files while they're here.
     const clearAway = async () => {
       // Not while there's a library Lumen couldn't open: what only it uses would go.
       if (unreadLibraries().length) return;
+      await clearDeletedMedia();
       const { media, fonts, presentations } = useStore.getState();
       const own = Object.values(presentations).flatMap((p) => ownFiles(p).map((f) => f.id));
-      await deleteUnusedBlobs(new Set([...media.map((m) => m.id), ...fonts.map((f) => f.id), ...own]));
+      await deleteUnusedBlobs(new Set([...media.map((m) => m.id), ...fonts.map((f) => f.id), ...own, ...stillWaiting()]));
     };
     void clearAway()
       .catch(() => {})

@@ -13,7 +13,7 @@ import {
   type UnplacedRepeat,
 } from './lyrics';
 import { applyPresets, groupPresets, upgradeGroupPresets } from './labels';
-import { deleteMediaBlob, storeMediaFile } from './media';
+import { deleteMediaBlob, leftAlone, storeMediaFile } from './media';
 import { mimeFromName } from './mime';
 import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScreens } from './screens';
 import { defaultThemes, seedMessages, seedPlaylist, seedPresentations } from './seed';
@@ -1686,8 +1686,10 @@ export const useStore = create<AppState>()(
             const media = [...s.media, ...items.filter((m) => !s.media.some((x) => x.id === m.id))];
             return { media, ...requeued({ media, live: s.live }, s.audioPlaylists) };
           }),
-        // The file stays until the next launch (deleteUnusedBlobs), so Undo can bring it back.
-        deleteMedia: (id) =>
+        // What's stored of it stays until the next launch (deleteUnusedBlobs), so Undo can bring it back;
+        // in the desktop app, its file leaves its folder (deletedMedia.ts).
+        deleteMedia: (id) => {
+          leftAlone.delete(id);
           set((s) => ({
             media: s.media.filter((m) => m.id !== id),
             mediaPlaylists: s.mediaPlaylists.map((pl) => (pl.items.includes(id) ? { ...pl, items: pl.items.filter((x) => x !== id) } : pl)),
@@ -1728,7 +1730,8 @@ export const useStore = create<AppState>()(
             themes: s.themes.map((t) =>
               t.background.mediaId === id ? { ...t, background: { ...t.background, type: 'color', mediaId: undefined } } : t,
             ),
-          })),
+          }));
+        },
 
         updateMedia: (id, patch) => set((s) => ({ media: s.media.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
         markMedia: (tab, id, on) =>
@@ -2278,6 +2281,7 @@ export const useStore = create<AppState>()(
         },
 
         importLibrary: (data) => {
+          for (const m of [...get().media, ...data.media]) leftAlone.add(m.id);
           const libraries = librariesFor(data.libraries, data.presentations);
           const countdown = data.settings?.countdown;
           const upgraded = upgradeTransitions(data);

@@ -30,7 +30,7 @@ const libraryFolder = (name: string): LumenFolder => `Libraries/${safeFileName(n
 
 const pathOf = (f: { folder: string; name: string }) => `${f.folder}/${f.name}`;
 /** The same for names that differ only in letter case, or how their accents are written: one and the same file on a Mac's disk. */
-const placeOf = (f: { folder: string; name: string }) => composed(pathOf(f)).toLowerCase();
+export const placeOf = (f: { folder: string; name: string }) => composed(pathOf(f)).toLowerCase();
 
 /** Where a presentation's file goes: its library's folder, and its title (numbered when two match). */
 export function plannedFiles(

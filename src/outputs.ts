@@ -88,6 +88,14 @@ export interface DesktopBridge {
   mediaServers(): Promise<string[]>;
   readLumenFile(folder: LumenFolder, name: string): Promise<ArrayBuffer>;
   removeLumenFile(folder: LumenFolder, name: string): Promise<void>;
+  /**
+   * The file of a deleted media item (src/deletedMedia.ts): out of its folder, set aside; false when it isn't there…
+   */
+  setAsideMedia?(folder: LumenFolder, name: string, item: string): Promise<boolean>;
+  /** …back in it, under the name this gives (a numbered one if another file has its own by now); null when it's gone… */
+  bringBackMedia?(folder: LumenFolder, item: string): Promise<string | null>;
+  /** …and, at launch, all that's set aside to the Trash, but for the library's items': those go back, and are given. */
+  clearDeletedMedia?(library: string[]): Promise<{ item: string; folder: LumenFolder; name: string }[]>;
   /** Opens a folder of Documents ▸ Lumen in Finder ("Libraries" for them all). */
   revealLumenFolder(folder: LumenFolder | 'Libraries'): Promise<void>;
   readClipboardText(): Promise<string | null>;

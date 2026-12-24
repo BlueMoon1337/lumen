@@ -4,8 +4,10 @@
  * it; a single slide or playlist entry goes straight away, as in ProPresenter. All of it can
  * be undone.
  */
+import { filesGoToo } from '../deletedMedia';
 import { undoBatch } from '../history';
 import { UNNAMED_GROUP } from '../lyrics';
+import { useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { useStore } from '../store';
 import type { MediaItem, Presentation, SpecialTab } from '../types';
@@ -173,6 +175,18 @@ export function removePlaylistItems(ids: string[]) {
   notify(`Removed ${count(gone.length, 'item')} from ${pl.name}. ${undoHint()}`, 'info', 3500);
 }
 
+/** What deleting media does to its files, where they're kept in Documents ▸ Lumen (the desktop app). */
+function filesGo(items: MediaItem[]) {
+  const { ids: missing } = useMissingMedia.getState();
+  const there = items.filter((m) => !missing.includes(m.id));
+  if (!filesGoToo() || !there.length) return null;
+  const folder = there.every((m) => m.kind === 'audio') ? 'Media ▸ Audio' : 'Media ▸ Assets';
+  const bin = /Win/.test(navigator.platform) ? 'Recycle Bin' : 'Trash';
+  return items.length === 1
+    ? `Its file leaves ${folder} too, and goes to the ${bin} the next time Lumen opens.`
+    : `Their files leave ${folder} too, and go to the ${bin} the next time Lumen opens.`;
+}
+
 export function deleteMedia(id: string) {
   const s = st();
   const m = s.media.find((x) => x.id === id);
@@ -194,6 +208,7 @@ export function deleteMedia(id: string) {
       message: sentences(
         uses && `It’s used by ${uses}, which will do without it.`,
         live && 'It’s playing now, and will be cleared.',
+        filesGo([m]),
         undoHint(),
       ),
       confirmLabel: 'Delete',
@@ -227,6 +242,7 @@ export function deleteMediaItems(ids: string[]) {
       message: sentences(
         uses && `They’re used by ${uses}, which will do without them.`,
         live && 'One is playing now, and will be cleared.',
+        filesGo(items),
         undoHint(),
       ),
       confirmLabel: 'Delete',
