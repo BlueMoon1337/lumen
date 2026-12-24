@@ -1,6 +1,7 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { useEffect, useState } from 'react';
+import { reloadMedia } from './media';
 import type { OutputFrame } from './types';
 
 // The control window sends OutputFrames to output windows: over the desktop app's own
@@ -11,7 +12,11 @@ const CHANNEL = 'lumen-output';
 // Frames are numbered by the control window that sent them (`from`, new each time it opens), so an
 // output window can tell a frame that arrives after a newer one, and keep the newer: the desktop
 // app delivers each event in a task of its own, so two sent together can arrive the other way round.
-type ChannelMessage = { type: 'frame'; frame: OutputFrame; from?: string; n?: number } | { type: 'hello' };
+type ChannelMessage =
+  | { type: 'frame'; frame: OutputFrame; from?: string; n?: number }
+  // A media item plays from another file now: it was reconnected, or replaced in Finder.
+  | { type: 'media'; id: string }
+  | { type: 'hello' };
 
 interface Channel {
   post(message: ChannelMessage): void;
@@ -53,6 +58,7 @@ export function startBroadcasting(getFrame: () => OutputFrame) {
   });
   return {
     send: (frame: OutputFrame) => channel.post({ type: 'frame', frame, from, n: ++n }),
+    mediaChanged: (id: string) => channel.post({ type: 'media', id }),
     close: () => channel.close(),
   };
 }
@@ -66,6 +72,8 @@ export function useRemoteFrame(): OutputFrame | null {
   useEffect(() => {
     let last: { from: string; n: number } | null = null;
     const channel = openChannel((message) => {
+      // Not the file this window showed it from before.
+      if (message.type === 'media') reloadMedia(message.id);
       if (message.type !== 'frame') return;
       if (message.from !== undefined && message.n !== undefined) {
         if (newerSeen(last, message.from, message.n)) return;

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useVideoClock } from './components/MediaClock';
 import { buildFrame } from './frame';
+import { mediaChangeListeners } from './media';
 import { startBroadcasting } from './sync';
 import { useStore } from './store';
 import type { OutputFrame } from './types';
@@ -25,9 +26,12 @@ export function startFrameSync(): () => void {
   update();
   const unsubscribe = useStore.subscribe(update);
   const unsubscribeClock = useVideoClock.subscribe(update);
+  const mediaChanged = (id: string, gone: boolean) => void (gone || broadcaster.mediaChanged(id));
+  mediaChangeListeners.add(mediaChanged);
   return () => {
     unsubscribe();
     unsubscribeClock();
+    mediaChangeListeners.delete(mediaChanged);
     broadcaster.close();
   };
 }
