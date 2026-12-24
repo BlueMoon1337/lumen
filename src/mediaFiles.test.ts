@@ -89,13 +89,12 @@ const desktop = {
 /** Opens Lumen (again): its modules anew, with what was saved. */
 async function launch() {
   vi.resetModules();
-  const [{ useStore, exportLibrary }, history, media, followed, notices] = await Promise.all([
-    import('./store'),
-    import('./history'),
-    import('./media'),
-    import('./mediaFiles'),
-    import('./notices'),
-  ]);
+  // One after the other: at once, the later ones could come before the stand-in for ./idb is in place.
+  const { useStore, exportLibrary } = await import('./store');
+  const history = await import('./history');
+  const media = await import('./media');
+  const followed = await import('./mediaFiles');
+  const notices = await import('./notices');
   history.installHistory();
   const stop = followed.startMediaFiles();
   const clearAway = async () => {
