@@ -18,6 +18,8 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
+use crate::finder::stamp;
+
 /// "http://127.0.0.1:port/key" for each port, once the server is running. A failed start isn't
 /// kept: the next request tries again.
 static ADDRESSES: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -27,6 +29,33 @@ const PORTS: usize = 16;
 
 /// The folders under Documents ▸ Lumen it serves files from.
 const FOLDERS: [&str; 2] = ["Media/Assets", "Media/Audio"];
+
+/// Files renamed since Lumen opened (their items were): where each was, and where it is now.
+static RENAMED: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+
+/// Notes that a file was renamed. What's playing it goes on asking for it where it was.
+pub fn renamed(from: PathBuf, to: PathBuf) {
+    let Ok(mut renamed) = RENAMED.lock() else { return };
+    for (_, now) in renamed.iter_mut().filter(|(_, now)| *now == from) {
+        now.clone_from(&to);
+    }
+    renamed.push((from, to));
+}
+
+/// Where a file is now: there, or where it was renamed to. `asked` is its stamp when its address
+/// was made, which tells it from another file that has its old name by now.
+pub fn found(path: PathBuf, asked: Option<&str>) -> PathBuf {
+    let is_it = |path: &Path| match asked {
+        Some(asked) => stamp(path).as_deref() == Some(asked),
+        None => path.is_file(),
+    };
+    if is_it(&path) {
+        return path;
+    }
+    let renamed = RENAMED.lock().map(|r| r.clone()).unwrap_or_default();
+    let now = renamed.into_iter().rev().find(|(from, now)| *from == path && is_it(now));
+    now.map_or(path, |(_, now)| now)
+}
 
 /// A key no other program can guess (from the system's secure generator), so only Lumen's pages
 /// can ask for files.
@@ -193,6 +222,8 @@ fn serve(stream: TcpStream, base: &Path, prefix: &str) -> std::io::Result<()> {
             "HTTP/1.1 404 Not Found\r\n{cors}Content-Length: 0\r\nConnection: close\r\n\r\n"
         );
     };
+    let asked = target.split_once("?v=").and_then(|(_, stamp)| decode(stamp));
+    let path = found(path, asked.as_deref());
     let Ok(mut file) = File::open(&path) else {
         return write!(
             out,
@@ -318,6 +349,19 @@ mod streaming {
                 head.starts_with("HTTP/1.1 200") && head.contains("Content-Length: 3000000"),
                 "{head}"
             );
+        }
+        // Renamed while it plays: its old address still gives it, though another file has its name by now.
+        let (was, now) = (base.join("Media/Assets/a b.mp4"), base.join("Media/Assets/c.mp4"));
+        let stamp = crate::finder::stamp(&was).unwrap();
+        std::fs::rename(&was, &now).unwrap();
+        super::renamed(was.clone(), now);
+        std::fs::write(&was, "another").unwrap();
+        for (address, length) in [(format!("a%20b.mp4?v={stamp}"), 3_000_000), ("a%20b.mp4".into(), 7)] {
+            let mut s = TcpStream::connect(host).unwrap();
+            write!(s, "HEAD /{key}/Media/Assets/{address} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+            let mut head = String::new();
+            s.read_to_string(&mut head).unwrap();
+            assert!(head.contains(&format!("Content-Length: {length}\r\n")), "{head}");
         }
         std::fs::remove_dir_all(base).ok();
     }

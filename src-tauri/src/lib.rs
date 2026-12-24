@@ -166,6 +166,7 @@ pub fn run() {
             finder::media_servers,
             finder::read_lumen_file,
             finder::remove_lumen_file,
+            finder::rename_media_file,
             finder::reveal_lumen_folder,
             deleted::set_aside_media,
             deleted::bring_back_media,

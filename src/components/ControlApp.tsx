@@ -5,7 +5,7 @@ import { startFrameSync, useLiveFrame } from '../liveFrame';
 import { checkForUpdates, startUpdateChecks } from '../updates';
 import { moveMediaToFolders } from '../finder';
 import { startLibraryFiles } from '../libraryFiles';
-import { clearDeletedMedia, startDeletedMedia, stillWaiting } from '../deletedMedia';
+import { clearDeletedMedia, startMediaFiles, stillWaiting } from '../mediaFiles';
 import { checkMediaFiles, deleteUnusedBlobs } from '../media';
 import { dismiss, notify, useNotices } from '../notices';
 import { startScreenManager } from '../outputs';
@@ -497,7 +497,7 @@ function OperatorWindow() {
     [],
   );
   // The files of deleted media leave Documents ▸ Lumen with it (the desktop app).
-  useEffect(() => startDeletedMedia(), []);
+  useEffect(() => startMediaFiles(), []);
   useEffect(() => {
     // Deleted media is kept for Undo until now. Imported slideshows keep their files while they're here.
     const clearAway = async () => {

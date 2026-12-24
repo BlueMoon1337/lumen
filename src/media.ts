@@ -96,7 +96,7 @@ export const putMediaBlob = (id: string, blob: Blob) => request('readwrite', (s)
  */
 export const leftAlone = new Set<string>();
 
-/** Items whose files are on their way back into their folder (deletedMedia.ts: Undo): they load once they're there. */
+/** Items whose files are on their way back into their folder (mediaFiles.ts: Undo): they load once they're there. */
 export const returning = new Map<string, Promise<unknown>>();
 
 /** A stored item's bytes: kept by Lumen, or read from its file. Undefined when there are none (or the file is missing). */
@@ -115,20 +115,31 @@ export async function mediaFileOf(id: string): Promise<MediaFile | null> {
   return isMediaFile(value) ? value : null;
 }
 
-/** The files stored items play from, but for the items `skip` names. */
-export async function mediaFiles(skip: (id: string) => boolean): Promise<MediaFile[]> {
+/** The files stored items play from, by item, but for the items `skip` names. */
+export async function storedFiles(skip: (id: string) => boolean): Promise<Map<string, MediaFile>> {
   const ids = await request<IDBValidKey[]>('readonly', (s) => s.getAllKeys());
-  const found = await Promise.all(ids.flatMap((id) => (typeof id === 'string' && !skip(id) ? [mediaFileOf(id)] : [])));
-  return found.filter((f) => f !== null);
+  const found = new Map<string, MediaFile>();
+  const look = async (id: string) => {
+    const file = await mediaFileOf(id);
+    if (file) found.set(id, file);
+  };
+  await Promise.all(ids.flatMap((id) => (typeof id === 'string' && !skip(id) ? [look(id)] : [])));
+  return found;
 }
 
 /** Has an item load again, wherever it shows: its file has left its folder, or a screen is told that it's another. */
 export const reloadMedia = (id: string) => forget(id, false);
 
-/** An item's file has another name from now on. */
-export async function renameMediaFile(id: string, file: MediaFile) {
+/**
+ * An item plays from this file from now on. With `renamed`, it's the one it played from: what plays
+ * it plays on, as Lumen's media server still finds it under its old name.
+ */
+export async function setMediaFile(id: string, file: MediaFile, renamed = false) {
   await request('readwrite', (s) => s.put(file, id));
-  forget(id);
+  const was = files.get(id);
+  // Loaded without the server (it couldn't start), its old address is no good any more.
+  if (!renamed || (loaded.has(id) && !loaded.get(id)!.url.startsWith('http'))) forget(id);
+  else if (was) files.set(id, { ...was, file });
 }
 
 /** Media is kept as files where the desktop app can keep them; in a browser, by the browser. */
@@ -180,7 +191,7 @@ export const deleteMediaBlob = (id: string) => {
 
 /**
  * Deletes what's stored for items nothing uses any more. Deleting media keeps it until then (the
- * next launch), so Undo can bring it back. (The file of one kept in Documents ▸ Lumen: deletedMedia.ts.)
+ * next launch), so Undo can bring it back. (The file of one kept in Documents ▸ Lumen: mediaFiles.ts.)
  */
 export async function deleteUnusedBlobs(used: Set<string>): Promise<number> {
   const ids = await request<IDBValidKey[]>('readonly', (s) => s.getAllKeys());

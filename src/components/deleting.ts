@@ -4,7 +4,7 @@
  * it; a single slide or playlist entry goes straight away, as in ProPresenter. All of it can
  * be undone.
  */
-import { filesGoToo } from '../deletedMedia';
+import { filesGoToo } from '../mediaFiles';
 import { undoBatch } from '../history';
 import { UNNAMED_GROUP } from '../lyrics';
 import { useMissingMedia } from '../media';

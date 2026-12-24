@@ -12,6 +12,8 @@ use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager};
 
+use crate::media_server::{found, renamed};
+
 /// The folders media goes in, under Documents ▸ Lumen.
 pub(crate) const FOLDERS: [&str; 2] = ["Media/Assets", "Media/Audio"];
 
@@ -91,7 +93,7 @@ pub fn lumen_folder(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub async fn read_lumen_file(app: AppHandle, folder: String, name: String) -> Result<Response, String> {
     check_name(&name)?;
-    let path = self::folder(&app, &folder)?.join(&name);
+    let path = found(self::folder(&app, &folder)?.join(&name), None);
     let data = std::fs::read(&path).map_err(|e| format!("Couldn’t read {}: {e}", path.display()))?;
     Ok(Response::new(data))
 }
@@ -107,7 +109,7 @@ pub fn media_servers(app: AppHandle) -> Result<Vec<String>, String> {
 #[tauri::command]
 pub fn lumen_file_exists(app: AppHandle, folder: String, name: String) -> Result<bool, String> {
     check_name(&name)?;
-    Ok(self::folder(&app, &folder)?.join(&name).is_file())
+    Ok(found(self::folder(&app, &folder)?.join(&name), None).is_file())
 }
 
 /// Each media file's size and when it last changed ("size-modified"), or nothing where it's gone.
@@ -118,11 +120,11 @@ pub async fn lumen_file_stamps(app: AppHandle, folder: String, names: Vec<String
     let dir = self::folder(&app, &folder)?;
     Ok(names
         .iter()
-        .map(|name| check_name(name).ok().and_then(|_| stamp(&dir.join(name))))
+        .map(|name| check_name(name).ok().and_then(|_| stamp(&found(dir.join(name), None))))
         .collect())
 }
 
-fn stamp(path: &Path) -> Option<String> {
+pub(crate) fn stamp(path: &Path) -> Option<String> {
     let meta = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
     let modified = meta
         .modified()
@@ -145,6 +147,42 @@ pub(crate) fn numbered(name: &str, n: u32) -> String {
         Some((stem, ext)) => format!("{stem} {n}.{ext}"),
         None => format!("{name} {n}"),
     }
+}
+
+/// Renames a file, to a numbered name when another file has the one asked for, and gives the name
+/// it has then. Nothing when it isn't there.
+fn rename(dir: &Path, name: &str, to: &str) -> Result<Option<String>, String> {
+    check_name(name)?;
+    check_name(to)?;
+    let file = dir.join(name);
+    if !file.is_file() {
+        return Ok(None);
+    }
+    // "clouds.mp4" is "Clouds.mp4" on a Mac's or Windows' disk: this very file, so the name's free.
+    let taken = |name: &str| {
+        let there = dir.join(name);
+        there.exists() && !same_file::is_same_file(&file, there).unwrap_or(false)
+    };
+    let mut free = to.to_string();
+    let mut n = 2;
+    while taken(&free) {
+        free = numbered(to, n);
+        n += 1;
+    }
+    if free != name {
+        std::fs::rename(&file, dir.join(&free)).map_err(|e| format!("Couldn’t rename {}: {e}", file.display()))?;
+        renamed(file, dir.join(&free));
+    }
+    Ok(Some(free))
+}
+
+/// Renames a media item's file, as the item is renamed (src/mediaFiles.ts).
+#[tauri::command]
+pub async fn rename_media_file(app: AppHandle, folder: String, name: String, to: String) -> Result<Option<String>, String> {
+    if !FOLDERS.contains(&folder.as_str()) {
+        return Err(format!("“{folder}” isn’t one of Lumen’s media folders."));
+    }
+    rename(&self::folder(&app, &folder)?, &name, &to)
 }
 
 #[derive(Serialize)]
@@ -252,7 +290,67 @@ pub fn reveal_finder_file(app: AppHandle, folder: String, name: String) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{numbered, same_ends, stamp};
+    use super::{numbered, rename, same_ends, stamp};
+    use crate::media_server::found;
+    use std::path::PathBuf;
+
+    /// A folder of files, each holding its own name.
+    fn folder_of(test: &str, files: &[&str]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lumen-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in files {
+            std::fs::write(dir.join(name), name).unwrap();
+        }
+        dir
+    }
+
+    #[test]
+    fn renames_a_file_without_taking_another_ones_name() {
+        let dir = folder_of("rename", &["Clouds.mp4", "Sunday.mp4"]);
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
+        assert_eq!(rename(&dir, "Clouds.mp4", "Sunday.mp4"), Ok(Some("Sunday 2.mp4".into())));
+        assert_eq!(
+            (read("Sunday.mp4"), read("Sunday 2.mp4")),
+            ("Sunday.mp4".into(), "Clouds.mp4".into())
+        );
+        // Its number is its own, so asking again leaves it; and only its letters' case can change.
+        assert_eq!(rename(&dir, "Sunday 2.mp4", "Sunday.mp4"), Ok(Some("Sunday 2.mp4".into())));
+        assert_eq!(rename(&dir, "Sunday 2.mp4", "sunday 2.mp4"), Ok(Some("sunday 2.mp4".into())));
+        assert_eq!(read("sunday 2.mp4"), "Clouds.mp4");
+        assert_eq!(rename(&dir, "Gone.mp4", "Here.mp4"), Ok(None));
+        assert!(rename(&dir, "Sunday.mp4", "../Sunday.mp4").is_err());
+        assert!(rename(&dir, "../Sunday.mp4", "Sunday.mp4").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn finds_a_renamed_file_where_it_was() {
+        let dir = folder_of("found", &["Clouds.mp4"]);
+        let at = |name: &str| dir.join(name);
+        let first = stamp(&at("Clouds.mp4")).unwrap();
+        rename(&dir, "Clouds.mp4", "Sunday.mp4").unwrap();
+        rename(&dir, "Sunday.mp4", "Monday.mp4").unwrap();
+        for name in ["Clouds.mp4", "Sunday.mp4", "Monday.mp4"] {
+            assert_eq!(found(at(name), None), at("Monday.mp4"));
+            assert_eq!(found(at(name), Some(&first)), at("Monday.mp4"));
+        }
+        // Another file has its first name by now, and is renamed too: each is told by its stamp.
+        std::fs::write(at("Clouds.mp4"), "another file").unwrap();
+        let second = stamp(&at("Clouds.mp4")).unwrap();
+        assert_eq!(found(at("Clouds.mp4"), None), at("Clouds.mp4"));
+        assert_eq!(found(at("Clouds.mp4"), Some(&first)), at("Monday.mp4"));
+        rename(&dir, "Clouds.mp4", "Rain.mp4").unwrap();
+        assert_eq!(found(at("Clouds.mp4"), Some(&first)), at("Monday.mp4"));
+        assert_eq!(found(at("Clouds.mp4"), Some(&second)), at("Rain.mp4"));
+        // Undone: it's where it was.
+        rename(&dir, "Monday.mp4", "Sunday.mp4").unwrap();
+        assert_eq!(found(at("Sunday.mp4"), Some(&first)), at("Sunday.mp4"));
+        assert_eq!(found(at("Monday.mp4"), Some(&first)), at("Sunday.mp4"));
+        // One that isn't there stays where it's said to be.
+        assert_eq!(found(at("Gone.mp4"), Some(&first)), at("Gone.mp4"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn stamps_a_file_anew_when_it_is_replaced() {

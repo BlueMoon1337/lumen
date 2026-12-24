@@ -1,14 +1,20 @@
 /**
- * The files of deleted media (the desktop app). An item deleted in Lumen takes its file out of
- * Documents ▸ Lumen ▸ Media ▸ Assets (or Audio) with it. The file is set aside, out of sight, for
- * Undo to put back, and goes to the Trash the next time Lumen opens (src-tauri/src/deleted.rs). The
- * files follow the library, so Undo and Redo move them too. One that another item plays from stays.
+ * Media in Finder (the desktop app): the files of the media bin and the Audio tab, in Documents ▸
+ * Lumen ▸ Media ▸ Assets and Audio, follow the library, Undo and Redo included.
+ *
+ * - An item deleted in Lumen takes its file out of its folder with it. The file is set aside, out of
+ *   sight, for Undo to put back, and goes to the Trash the next time Lumen opens
+ *   (src-tauri/src/deleted.rs). One that another item plays from stays.
+ * - An item renamed has its file renamed after it.
  */
 import { placeOf } from './libraryFiles';
-import { leftAlone, mediaFileOf, mediaFiles, reloadMedia, renameMediaFile, returning, type MediaFile } from './media';
+import { leftAlone, mediaFileOf, reloadMedia, returning, setMediaFile, storedFiles, type MediaFile } from './media';
+import { mimeFromName } from './mime';
+import { notify } from './notices';
 import { ownFiles } from './slideshows';
 import { useStore, type AppState } from './store';
 import { mediaTransitionOf } from './transitions';
+import { diskFileName } from './util';
 
 const KEY = 'lumen.deletedMedia';
 
@@ -32,6 +38,14 @@ const remember = () => {
 
 const inLibrary = (id: string) => useStore.getState().media.some((m) => m.id === id);
 
+/** The files of the items Lumen knows (those of a library it couldn't open among them), but for those `skip` names. */
+async function filesOfOthers(skip: (id: string) => boolean): Promise<Map<string, MediaFile>> {
+  const { presentations, fonts } = useStore.getState();
+  // The pictures of imported slideshows and the fonts are stored beside them, but aren't in the folders.
+  const own = new Set([...Object.values(presentations).flatMap((p) => ownFiles(p).map((f) => f.id)), ...fonts.map((f) => f.id)]);
+  return storedFiles((id) => own.has(id) || skip(id));
+}
+
 /** Files are moved one lot at a time, in the order things were done. */
 let last = Promise.resolve();
 let moving = 0;
@@ -48,10 +62,7 @@ function inTurn(move: () => Promise<void>): Promise<void> {
 async function setAside() {
   const ids = [...waiting].filter((id) => !inLibrary(id));
   if (!ids.length) return;
-  const { presentations, fonts } = useStore.getState();
-  const pictures = new Set([...Object.values(presentations).flatMap((p) => ownFiles(p).map((f) => f.id)), ...fonts.map((f) => f.id)]);
-  // The files of every other item Lumen knows, those of a library it couldn't open among them.
-  const inUse = new Set((await mediaFiles((id) => deleted.has(id) || pictures.has(id))).map(placeOf));
+  const inUse = new Set([...(await filesOfOthers((id) => deleted.has(id))).values()].map(placeOf));
   for (const id of ids) {
     const file = await mediaFileOf(id);
     // Back already (Undo).
@@ -76,7 +87,31 @@ async function bringBack(id: string) {
   if (!holder) return;
   const name = await window.lumenDesktop!.bringBackMedia!(file.folder, holder);
   aside.delete(holder);
-  if (name !== null && name !== file.name) await renameMediaFile(id, { ...file, name });
+  if (name !== null && name !== file.name) await setMediaFile(id, { ...file, name });
+}
+
+/** What an item's file is called when the item is: its name, with the extension the file has (or one of the same kind in the name). */
+export function fileNameFor(name: string, file: string): string {
+  const own = diskFileName(name);
+  const extension = /\.[a-z0-9]{1,8}$/i.exec(file)?.[0] ?? '';
+  const kind = mimeFromName(own);
+  return own.endsWith(extension) || (kind && kind === mimeFromName(file)) ? own : own + extension;
+}
+
+/** Names an item's file as the item is named. */
+async function renameFile(id: string, item: string) {
+  const file = await mediaFileOf(id);
+  if (!file) return;
+  try {
+    const name = await window.lumenDesktop!.renameMediaFile!(file.folder, file.name, fileNameFor(item, file.name));
+    // It's missing.
+    if (name === null) return;
+    // Other items may play from it too. (Not one set aside that had this name once.)
+    for (const [other, f] of await filesOfOthers((x) => aside.has(x)))
+      if (placeOf(f) === placeOf(file)) await setMediaFile(other, { ...f, name }, true);
+  } catch (e) {
+    notify(`“${item}” has its new name in Lumen, but its file doesn’t. ${e instanceof Error ? e.message : String(e)}`, 'error', 9000);
+  }
 }
 
 /** How long a deleted item's file stays: until it has faded out on the screens, where it plays from it. */
@@ -86,7 +121,7 @@ const fadeOf = (s: AppState) => 500 + Math.max(mediaTransitionOf(s.settings).ms,
 export const filesGoToo = () => !!window.lumenDesktop?.setAsideMedia;
 
 /** Has the files follow the library, from launch. */
-export function startDeletedMedia(): () => void {
+export function startMediaFiles(): () => void {
   if (!filesGoToo()) return () => {};
   try {
     for (const id of JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]) {
@@ -100,10 +135,10 @@ export function startDeletedMedia(): () => void {
   let timer = 0;
   const unsubscribe = useStore.subscribe((s, before) => {
     if (s.media === before.media) return;
-    const now = new Set(s.media.map((m) => m.id));
-    const had = new Set(before.media.map((m) => m.id));
-    const gone = [...had].filter((id) => !now.has(id) && !leftAlone.has(id));
-    const back = [...now].filter((id) => deleted.has(id));
+    const now = new Map(s.media.map((m) => [m.id, m.name]));
+    const had = new Map(before.media.map((m) => [m.id, m.name]));
+    const gone = [...had.keys()].filter((id) => !now.has(id) && !leftAlone.has(id));
+    const back = [...now.keys()].filter((id) => deleted.has(id));
     for (const id of gone) {
       deleted.add(id);
       waiting.add(id);
@@ -117,6 +152,7 @@ export function startDeletedMedia(): () => void {
       returning.set(id, there);
       void there.finally(() => returning.get(id) === there && returning.delete(id));
     }
+    for (const [id, name] of now) if (had.has(id) && had.get(id) !== name) void inTurn(() => renameFile(id, name));
     if (gone.length || back.length) remember();
     if (!gone.length) return;
     window.clearTimeout(timer);
@@ -141,7 +177,7 @@ export async function clearDeletedMedia(): Promise<void> {
     aside.clear();
     for (const { item, folder, name } of back) {
       const type = (await mediaFileOf(item))?.type ?? library.find((m) => m.id === item)?.mime ?? '';
-      await renameMediaFile(item, { folder, name, type });
+      await setMediaFile(item, { folder, name, type });
     }
   });
 }

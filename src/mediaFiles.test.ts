@@ -23,6 +23,8 @@ const open = new Set<string>();
 const moves: string[] = [];
 let held: Promise<void> | null = null;
 const storage = new Map<string, string>();
+/** Lumen's media server's addresses (none when it couldn't start). */
+let servers: string[] = [];
 
 const free = (folder: string, name: string) => {
   for (let n = 1; ; n++) {
@@ -48,7 +50,17 @@ const desktop = {
     void files.set(`${folder}/${name}`, new TextDecoder().decode(data)),
   lumenFileExists: async (folder: string, name: string) => files.has(`${folder}/${name}`),
   lumenFileStamps: async (folder: string, names: string[]) => names.map((name) => files.get(`${folder}/${name}`) ?? null),
-  mediaServers: async () => ['http://127.0.0.1:4000/key'],
+  readLumenFile: async (folder: string, name: string) => new TextEncoder().encode(files.get(`${folder}/${name}`)).buffer,
+  mediaServers: async () => servers,
+  renameMediaFile: async (folder: string, name: string, to: string) => {
+    if (open.has(name)) throw new Error('in use');
+    const text = files.get(`${folder}/${name}`);
+    if (text === undefined) return null;
+    files.delete(`${folder}/${name}`);
+    const now = free(folder, to);
+    files.set(`${folder}/${now}`, text);
+    return now;
+  },
   setAsideMedia: async (folder: string, name: string, item: string) => {
     moves.push(name);
     await held;
@@ -77,18 +89,18 @@ const desktop = {
 /** Opens Lumen (again): its modules anew, with what was saved. */
 async function launch() {
   vi.resetModules();
-  const [{ useStore, exportLibrary }, history, media, deleted, notices] = await Promise.all([
+  const [{ useStore, exportLibrary }, history, media, followed, notices] = await Promise.all([
     import('./store'),
     import('./history'),
     import('./media'),
-    import('./deletedMedia'),
+    import('./mediaFiles'),
     import('./notices'),
   ]);
   history.installHistory();
-  const stop = deleted.startDeletedMedia();
+  const stop = followed.startMediaFiles();
   const clearAway = async () => {
-    await deleted.clearDeletedMedia();
-    await media.deleteUnusedBlobs(new Set([...useStore.getState().media.map((m) => m.id), ...deleted.stillWaiting()]));
+    await followed.clearDeletedMedia();
+    await media.deleteUnusedBlobs(new Set([...useStore.getState().media.map((m) => m.id), ...followed.stillWaiting()]));
   };
   await clearAway();
   history.clearHistory();
@@ -97,6 +109,7 @@ async function launch() {
     s,
     ...history,
     ...media,
+    fileNameFor: followed.fileNameFor,
     exportLibrary,
     notices,
     add: async (name: string, text = name) => (await s().addMediaFiles([new File([text], name)]))[0],
@@ -110,28 +123,29 @@ async function launch() {
 const later = () => vi.advanceTimersByTimeAsync(5000);
 const assets = () => [...files.keys()].map((f) => f.replace('Media/Assets/', '')).sort();
 
-describe('the files of deleted media', () => {
-  beforeEach(() => {
-    for (const x of [db, files, aside, open, storage]) x.clear();
-    trash.length = moves.length = 0;
-    held = null;
-    vi.useFakeTimers();
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => storage.get(k) ?? null,
-      setItem: (k: string, v: string) => void storage.set(k, v),
-      removeItem: (k: string) => void storage.delete(k),
-    });
-    vi.stubGlobal('window', {
-      lumenDesktop: desktop,
-      setTimeout: (f: () => void, ms: number) => setTimeout(f, ms),
-      clearTimeout: (t: ReturnType<typeof setTimeout>) => clearTimeout(t),
-    });
+beforeEach(() => {
+  for (const x of [db, files, aside, open, storage]) x.clear();
+  trash.length = moves.length = 0;
+  held = null;
+  servers = ['http://127.0.0.1:4000/key'];
+  vi.useFakeTimers();
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => void storage.set(k, v),
+    removeItem: (k: string) => void storage.delete(k),
   });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
+  vi.stubGlobal('window', {
+    lumenDesktop: desktop,
+    setTimeout: (f: () => void, ms: number) => setTimeout(f, ms),
+    clearTimeout: (t: ReturnType<typeof setTimeout>) => clearTimeout(t),
   });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
+describe('the files of deleted media', () => {
   it('leave their folder, come back with Undo, go again with Redo, and end up in the Trash', async () => {
     let lumen = await launch();
     const clouds = await lumen.add('Clouds.mp4');
@@ -335,5 +349,144 @@ describe('the files of deleted media', () => {
     expect(trash).toEqual([]);
     expect((await lumen.loadMedia(clouds.id))?.url).toContain('Clouds%202.mp4');
     lumen.close();
+  });
+});
+
+describe('the files of renamed media', () => {
+  it('are renamed too, there and back with Undo and Redo', async () => {
+    let lumen = await launch();
+    const clouds = await lumen.add('Clouds.mp4');
+    const song = await lumen.add('Oceans.MP3');
+    lumen.s().updateMedia(clouds.id, { name: 'Sunday Loop' });
+    lumen.s().updateMedia(song.id, { name: 'Walk-In' });
+    await later();
+    expect([...files.keys()].sort()).toEqual(['Media/Assets/Sunday Loop.mp4', 'Media/Audio/Walk-In.MP3']);
+    lumen.undo();
+    lumen.undo();
+    await later();
+    expect([...files.keys()].sort()).toEqual(['Media/Assets/Clouds.mp4', 'Media/Audio/Oceans.MP3']);
+    lumen.redo();
+    // Deleted next, it goes under its new name.
+    lumen.s().deleteMedia(clouds.id);
+    await later();
+    expect([...aside.values()].map((f) => f.name)).toEqual(['Sunday Loop.mp4']);
+    lumen.undo();
+    await later();
+    lumen.close();
+    lumen = await launch();
+    expect((await lumen.loadMedia(clouds.id))?.url).toContain('/Media/Assets/Sunday%20Loop.mp4');
+    lumen.close();
+  });
+
+  it('are renamed one step after another, however quickly the names change', async () => {
+    const lumen = await launch();
+    const clouds = await lumen.add('Clouds.mp4');
+    lumen.s().updateMedia(clouds.id, { name: 'Sunday' });
+    lumen.s().updateMedia(clouds.id, { name: 'Monday' });
+    lumen.undo();
+    lumen.redo();
+    await later();
+    expect(lumen.s().media[0].name).toBe('Monday');
+    expect(assets()).toEqual(['Monday.mp4']);
+    lumen.close();
+  });
+
+  it('play on from the address they had', async () => {
+    const lumen = await launch();
+    const clouds = await lumen.add('Clouds.mp4');
+    const playing = await lumen.loadMedia(clouds.id);
+    const changed = vi.fn();
+    lumen.mediaChangeListeners.add(changed);
+    lumen.s().updateMedia(clouds.id, { name: 'Sunday' });
+    await later();
+    expect(await lumen.loadMedia(clouds.id)).toBe(playing);
+    expect(changed).not.toHaveBeenCalled();
+    // Lumen knows it by its new name, though: it isn't taken for one that's gone from Finder…
+    expect(await lumen.checkMediaFiles(() => false)).toEqual([]);
+    // …and another file that has its old name by now isn't taken for it.
+    files.set('Media/Assets/Clouds.mp4', 'another');
+    expect(await lumen.checkMediaFiles(() => false)).toEqual([]);
+    expect(await (await lumen.getMediaBlob(clouds.id))?.text()).toBe('Clouds.mp4');
+    lumen.close();
+  });
+
+  it('are loaded again when they don’t play from Lumen’s media server', async () => {
+    servers = [];
+    vi.stubGlobal(
+      'window',
+      Object.assign(window, { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => `asset://localhost/${path}` } }),
+    );
+    const lumen = await launch();
+    const clouds = await lumen.add('Clouds.mp4');
+    expect((await lumen.loadMedia(clouds.id))?.url).toBe('asset://localhost//Users/me/Documents/Lumen/Media/Assets/Clouds.mp4');
+    lumen.s().updateMedia(clouds.id, { name: 'Sunday' });
+    await later();
+    expect((await lumen.loadMedia(clouds.id))?.url).toBe('asset://localhost//Users/me/Documents/Lumen/Media/Assets/Sunday.mp4');
+    lumen.close();
+  });
+
+  it('get a number when another file has the name', async () => {
+    const lumen = await launch();
+    const clouds = await lumen.add('Clouds.mp4');
+    files.set('Media/Assets/Sunday.mp4', 'another');
+    lumen.s().updateMedia(clouds.id, { name: 'Sunday' });
+    await later();
+    expect(assets()).toEqual(['Sunday 2.mp4', 'Sunday.mp4']);
+    expect(files.get('Media/Assets/Sunday.mp4')).toBe('another');
+    expect((await lumen.mediaFileOf(clouds.id))?.name).toBe('Sunday 2.mp4');
+    lumen.close();
+  });
+
+  it('take along the other items that play from them, but none set aside under that name', async () => {
+    const lumen = await launch();
+    const gone = await lumen.add('Clouds.mp4', 'an older one');
+    lumen.s().deleteMedia(gone.id);
+    await later();
+    const one = await lumen.add('Clouds.mp4');
+    const two = await lumen.add('Clouds.mp4');
+    lumen.s().updateMedia(one.id, { name: 'Sunday' });
+    await later();
+    expect(assets()).toEqual(['Sunday.mp4']);
+    expect(await Promise.all([one, two, gone].map(async (m) => (await lumen.mediaFileOf(m.id))?.name))).toEqual([
+      'Sunday.mp4',
+      'Sunday.mp4',
+      'Clouds.mp4',
+    ]);
+    lumen.close();
+  });
+
+  it('keep their names when they can’t be renamed, which Lumen says, or are missing', async () => {
+    const lumen = await launch();
+    const clouds = await lumen.add('Clouds.mp4');
+    const said = () => lumen.notices.useNotices.getState().notices.map((n) => n.text);
+    open.add('Clouds.mp4');
+    lumen.s().updateMedia(clouds.id, { name: 'Sunday' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(assets()).toEqual(['Clouds.mp4']);
+    expect(said()).toEqual(['“Sunday” has its new name in Lumen, but its file doesn’t. in use']);
+    // The next name it's given is its file's too.
+    open.clear();
+    lumen.s().updateMedia(clouds.id, { name: 'Monday' });
+    await later();
+    expect(assets()).toEqual(['Monday.mp4']);
+    files.clear();
+    lumen.s().updateMedia(clouds.id, { name: 'Tuesday' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await lumen.mediaFileOf(clouds.id))?.name).toBe('Monday.mp4');
+    expect(said()).toHaveLength(1);
+    lumen.close();
+  });
+
+  it('have their items’ names, as far as a disk takes them, and their own extensions', async () => {
+    const { fileNameFor } = await launch();
+    expect(fileNameFor('Sunday', 'Clouds.mp4')).toBe('Sunday.mp4');
+    expect(fileNameFor('Sermon 3.5', 'IMG_01.JPEG')).toBe('Sermon 3.5.JPEG');
+    expect(fileNameFor('Sunday.MP4', 'Clouds.mp4')).toBe('Sunday.MP4');
+    expect(fileNameFor('Sunday.jpg', 'Clouds.jpeg')).toBe('Sunday.jpg');
+    expect(fileNameFor('Sunday.mov', 'Clouds.mp4')).toBe('Sunday.mov.mp4');
+    expect(fileNameFor('¿Quién? Día 1/2', 'Clouds.mp4')).toBe('¿Quién- Día 1-2.mp4');
+    expect(fileNameFor('Sunday', 'Clouds')).toBe('Sunday');
+    expect(fileNameFor('Sunday', 'Clouds.mpg')).toBe('Sunday.mpg');
+    expect(fileNameFor('Sunday.mpg', 'Clouds.mpg')).toBe('Sunday.mpg');
   });
 });

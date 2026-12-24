@@ -1687,7 +1687,7 @@ export const useStore = create<AppState>()(
             return { media, ...requeued({ media, live: s.live }, s.audioPlaylists) };
           }),
         // What's stored of it stays until the next launch (deleteUnusedBlobs), so Undo can bring it back;
-        // in the desktop app, its file leaves its folder (deletedMedia.ts).
+        // in the desktop app, its file leaves its folder (mediaFiles.ts).
         deleteMedia: (id) => {
           leftAlone.delete(id);
           set((s) => ({

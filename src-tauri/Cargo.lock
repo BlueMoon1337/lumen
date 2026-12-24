@@ -2223,6 +2223,7 @@ dependencies = [
  "reqwest",
  "ring",
  "rustls",
+ "same-file",
  "serde",
  "serde_json",
  "tauri",

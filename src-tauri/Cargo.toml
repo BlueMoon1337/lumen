@@ -35,6 +35,8 @@ minisign-verify = "0.3"
 base64 = "0.22"
 # Lumen Remote pairing (src/remote.rs): codes, tokens and their hashes. Already in the build through rustls.
 ring = "0.17"
+# Whether two paths are one file (renaming media: "clouds.mp4" to "Clouds.mp4"). Already in the build through walkdir.
+same-file = "1"
 
 [profile.release]
 codegen-units = 1

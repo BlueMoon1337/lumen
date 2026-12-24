@@ -87,9 +87,11 @@ export interface DesktopBridge {
   /** The media server's addresses on this computer: media files play from `<any of them>/<folder>/<name>`. */
   mediaServers(): Promise<string[]>;
   readLumenFile(folder: LumenFolder, name: string): Promise<ArrayBuffer>;
+  /** Renames a media item's file: the name it has then (numbered if another file has the one asked for), or null when it isn't there. */
+  renameMediaFile?(folder: LumenFolder, name: string, to: string): Promise<string | null>;
   removeLumenFile(folder: LumenFolder, name: string): Promise<void>;
   /**
-   * The file of a deleted media item (src/deletedMedia.ts): out of its folder, set aside; false when it isn't there…
+   * The file of a deleted media item (src/mediaFiles.ts): out of its folder, set aside; false when it isn't there…
    */
   setAsideMedia?(folder: LumenFolder, name: string, item: string): Promise<boolean>;
   /** …back in it, under the name this gives (a numbered one if another file has its own by now); null when it's gone… */

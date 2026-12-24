@@ -67,6 +67,7 @@ export function installDesktopBridge() {
     lumenFileStamps: (folder, names) => invoke<(string | null)[]>('lumen_file_stamps', { folder, names }),
     mediaServers: () => invoke<string[]>('media_servers'),
     readLumenFile: (folder, name) => invoke<ArrayBuffer>('read_lumen_file', { folder, name }),
+    renameMediaFile: (folder, name, to) => invoke<string | null>('rename_media_file', { folder, name, to }),
     removeLumenFile: (folder, name) => invoke('remove_lumen_file', { folder, name }),
     setAsideMedia: (folder, name, item) => invoke<boolean>('set_aside_media', { folder, name, item }),
     bringBackMedia: (folder, item) => invoke<string | null>('bring_back_media', { folder, item }),

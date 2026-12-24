@@ -2,7 +2,7 @@
 //! Media ▸ Assets (or Audio) with it. The file isn't gone yet: it's set aside in a hidden folder
 //! beside them, which takes no time even for a long video, so Undo can put it back. The next time
 //! Lumen opens, what's still set aside goes to the Trash (the Recycle Bin on Windows). The page
-//! says which files, and when: src/deletedMedia.ts.
+//! says which files, and when: src/mediaFiles.ts.
 
 use std::path::{Path, PathBuf};
 
