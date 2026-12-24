@@ -3,6 +3,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type InputHTMLAttributes,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -584,10 +585,30 @@ function endGhost() {
   dimmed = null;
 }
 
+/** What to do once whatever is being dragged is let go, or given up with Escape. */
+const dragEnds = new Set<() => void>([endGhost]);
+
 if (typeof window !== 'undefined') {
   window.addEventListener('dragover', moveGhost, true);
   window.addEventListener('drag', moveGhost, true);
-  for (const type of ['dragend', 'drop'] as const) window.addEventListener(type, () => setTimeout(endGhost), true);
+  // After where it was dropped has dealt with it.
+  const ended = () => [...dragEnds].forEach((end) => end());
+  for (const type of ['dragend', 'drop'] as const) window.addEventListener(type, () => setTimeout(ended), true);
+}
+
+/**
+ * Where something dragged would go (a line beside an item, a frame around a list), for as long as
+ * it's dragged there: set it as it comes and goes. It never outlasts the drag, wherever that ends.
+ */
+export function useDropMark<T>(none: T): [T, (mark: T) => void] {
+  const [mark, setMark] = useState(none);
+  useEffect(() => {
+    if (mark === none) return;
+    const clear = () => setMark(none);
+    dragEnds.add(clear);
+    return () => void dragEnds.delete(clear);
+  }, [mark, none]);
+  return [mark, setMark];
 }
 
 /** A drag event, as React or the page gives it. */
@@ -638,7 +659,7 @@ export function setDragLabel(e: DragPoint, label: string) {
  * there's none), or after the last item when it's below them all. Null over the space between
  * rows. `selector` picks the items, in the order shown.
  */
-export function nearestGap(container: HTMLElement, selector: string, x: number, y: number): { el: HTMLElement; after: boolean } | null {
+function nearestGap(container: HTMLElement, selector: string, x: number, y: number): { el: HTMLElement; after: boolean } | null {
   const items = [...container.querySelectorAll<HTMLElement>(selector)].map((el) => ({ el, r: el.getBoundingClientRect() }));
   if (!items.length) return null;
   const row = items.filter(({ r }) => y >= r.top && y <= r.bottom);
@@ -648,6 +669,59 @@ export function nearestGap(container: HTMLElement, selector: string, x: number, 
   }
   const last = items[items.length - 1];
   return y > last.r.bottom ? { el: last.el, after: true } : null;
+}
+
+/** A gap in a grid or list: the one before or after an item. */
+export interface Gap {
+  id: string;
+  after: boolean;
+}
+
+/**
+ * Dropping into the open space of a grid or list (between items, or after the last): it goes to the
+ * nearest gap, and the item beside that shows a line (`lineAt`). Spread `handlers` on the container.
+ * An item takes what's dropped on itself, and keeps those events, so the container follows the drag
+ * on its way in: otherwise a gap passed over on the way to an item would keep its line.
+ */
+export function useGapDrop(opts: {
+  /** Picks the items, in the order shown. */
+  items: string;
+  idOf: (el: HTMLElement) => string;
+  /** Whether it's something that goes here. */
+  takes: (e: ReactDragEvent) => boolean;
+  onDrop: (e: ReactDragEvent, gap: Gap) => void;
+}) {
+  const [gap, setGap] = useDropMark<Gap | null>(null);
+  const gapAt = (e: ReactDragEvent): Gap | null => {
+    if (!opts.takes(e) || (e.target as Element).closest(opts.items)) return null;
+    const found = nearestGap(e.currentTarget as HTMLElement, opts.items, e.clientX, e.clientY);
+    return found && { id: opts.idOf(found.el), after: found.after };
+  };
+  return {
+    lineAt: (id: string) => (gap?.id === id ? (gap.after ? 'after' : 'before') : null),
+    handlers: {
+      onDragOverCapture: (e: ReactDragEvent) => {
+        const at = gapAt(e);
+        if (at) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = 'move';
+        }
+        if (at?.id !== gap?.id || at?.after !== gap?.after) setGap(at);
+      },
+      onDragLeave: (e: ReactDragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setGap(null);
+      },
+      onDropCapture: (e: ReactDragEvent) => {
+        const at = gapAt(e);
+        setGap(null);
+        if (!at) return;
+        e.preventDefault();
+        e.stopPropagation();
+        opts.onDrop(e, at);
+      },
+    },
+  };
 }
 
 /**

@@ -40,6 +40,7 @@ import {
   IconButton,
   pickFiles,
   SectionHeader,
+  useDropMark,
   type IconName,
 } from './ui';
 
@@ -89,10 +90,10 @@ function Collections() {
   const s = useStore.getState();
   const [libOpen, setLibOpen] = useState(true);
   const [plOpen, setPlOpen] = useState(true);
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useDropMark<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   // A library or playlist dragged over another goes above or below it.
-  const [moving, setMoving] = useState<{ id: string; at: 'before' | 'after' } | null>(null);
+  const [moving, setMoving] = useDropMark<{ id: string; at: 'before' | 'after' } | null>(null);
 
   return (
     // Edit ▸ Delete (and the Delete key) here deletes the open library or playlist, after asking.
@@ -360,7 +361,7 @@ function LibraryItems() {
   const liveId = useStore((s) => s.live.slide?.presentationId);
   const announcementId = useStore((s) => s.live.announcement?.presentationId);
   const [filter, setFilter] = useState('');
-  const [dropping, setDropping] = useState(false);
+  const [dropping, setDropping] = useDropMark(false);
   const highlighted = useLibrarySelection((st) => st.ids);
   const activePlaylistName = useStore((st) => st.playlists.find((pl) => pl.id === st.activePlaylistId)?.name ?? 'the playlist');
 
@@ -504,7 +505,7 @@ function PlaylistItems() {
   const announcementItem = useStore((s) => s.live.announcement?.playlistItemId);
   const s = useStore.getState();
   const [filter, setFilter] = useState('');
-  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useDropMark<number | null>(null);
   const [editingHeader, setEditingHeader] = useState<string | null>(null);
   const highlighted = usePlaylistSelection((st) => st.ids);
 

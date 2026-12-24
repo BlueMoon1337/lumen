@@ -25,6 +25,7 @@ import {
   NumberField,
   pickFiles,
   SectionHeader,
+  useDropMark,
 } from './ui';
 
 const st = () => useStore.getState();
@@ -225,7 +226,7 @@ function PlaylistTrack({ playlist, m, index }: { playlist: MediaPlaylist; m: Med
   const playing = useStore((s) => s.live.audioId === m.id && s.live.audioFrom === playlist.id);
   const seconds = useDuration(m.id);
   const missing = useIsMissing(m.id);
-  const [drop, setDrop] = useState(false);
+  const [drop, setDrop] = useDropMark(false);
   const s = st();
   return (
     <li
@@ -291,9 +292,9 @@ function AudioPlaylistRow({
     [playlist.items, media],
   );
   const playing = useStore((s) => s.live.audioFrom === playlist.id && !!s.live.audioId);
-  const [drop, setDrop] = useState(false);
+  const [drop, setDrop] = useDropMark(false);
   // A playlist dragged over this one goes above or below it.
-  const [moveTo, setMoveTo] = useState<'before' | 'after' | null>(null);
+  const [moveTo, setMoveTo] = useDropMark<'before' | 'after' | null>(null);
   const s = st();
   const rename = (anchor: Element) =>
     openPopupBelow(
@@ -479,7 +480,7 @@ function QueueTrack({
   first: string | null;
 }) {
   const seconds = useDuration(m.id);
-  const [drop, setDrop] = useState<'before' | 'after' | null>(null);
+  const [drop, setDrop] = useDropMark<'before' | 'after' | null>(null);
   const half = (e: DragEvent) => {
     const r = e.currentTarget.getBoundingClientRect();
     return e.clientY < r.top + r.height / 2 ? 'before' : 'after';
@@ -621,7 +622,7 @@ export function AudioTab() {
   const playlists = useStore((s) => s.audioPlaylists);
   const crossfade = useStore(useShallow((s) => songCrossfade(s.settings)));
   const s = st();
-  const [dropping, setDropping] = useState(false);
+  const [dropping, setDropping] = useDropMark(false);
   const { playlistsOpen, audioOpen, closed } = useAudioTabView();
   const setPlaylistsOpen = (open: boolean) => useAudioTabView.setState({ playlistsOpen: open });
   const setAudioOpen = (open: boolean) => useAudioTabView.setState({ audioOpen: open });
@@ -790,7 +791,7 @@ export function AudioLibraryDialog({ onClose }: { onClose: () => void }) {
   const [selection, setSelection] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [lengths, setLengths] = useState<Record<string, number>>({});
-  const [dropping, setDropping] = useState(false);
+  const [dropping, setDropping] = useDropMark(false);
   const onLength = useMemo(() => (id: string, seconds: number) => setLengths((l) => (l[id] === seconds ? l : { ...l, [id]: seconds })), []);
   const shown = useMemo(() => {
     const q = foldText(query.trim());

@@ -1,5 +1,5 @@
 import { moveSlides } from '../slideOps';
-import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type Ref } from 'react';
+import { memo, useEffect, useMemo, useRef, type DragEvent, type MouseEvent as ReactMouseEvent, type Ref } from 'react';
 import { splitVerseColors, verseTag, verseTagColor } from '../bibleSlides';
 import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
@@ -15,7 +15,7 @@ import { clickSlide, selectForMenu } from './editCommands';
 import { slideMenu } from './menus';
 import { TargetTransitionPicker, TransitionButton, TransitionGlyph } from './TransitionPicker';
 import { importMediaFiles } from './MediaBin';
-import { DRAG_MEDIA, Icon, IconButton, nearestGap, setDragPreview, useMarqueeSelect } from './ui';
+import { DRAG_MEDIA, Icon, IconButton, setDragPreview, useDropMark, useGapDrop, useMarqueeSelect } from './ui';
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
 
@@ -83,8 +83,8 @@ let draggingFrom: string | null = null;
  * layer, as in ProPresenter.
  */
 export function useMediaDrop(presentationId: string, slideId: string, axis: 'x' | 'y' = 'x') {
-  const [over, setOver] = useState(false);
-  const [moveAt, setMoveAt] = useState<'before' | 'after' | null>(null);
+  const [over, setOver] = useDropMark(false);
+  const [moveAt, setMoveAt] = useDropMark<'before' | 'after' | null>(null);
   const set = (media: string) => useStore.getState().updateSlide(presentationId, slideId, { media });
   const side = (e: DragEvent): 'before' | 'after' => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -159,32 +159,12 @@ export function useMediaDrop(presentationId: string, slideId: string, axis: 'x' 
  * Slides dragged into the open space of the grid or list (between slides, or after the last one)
  * go to the nearest gap, as in ProPresenter: the slide beside it shows the line on that side.
  */
-function useGapDrop(presentationId: string) {
-  const [gap, setGap] = useState<{ id: string; after: boolean } | null>(null);
-  const gapAt = (e: DragEvent) => {
-    if ((e.target as Element).closest('[data-slide-id]')) return null;
-    const found = nearestGap(e.currentTarget as HTMLElement, '[data-slide-id]', e.clientX, e.clientY);
-    return found ? { id: found.el.dataset.slideId!, after: found.after } : null;
-  };
-  const slidesHere = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_SLIDES) && draggingFrom === presentationId;
-  return {
-    gap,
-    onDragOver: (e: DragEvent) => {
-      const at = slidesHere(e) ? gapAt(e) : null;
-      if (at) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-      }
-      if (at?.id !== gap?.id || at?.after !== gap?.after) setGap(at);
-    },
-    onDragLeave: (e: DragEvent) => {
-      if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setGap(null);
-    },
-    onDrop: (e: DragEvent) => {
-      const at = slidesHere(e) ? gapAt(e) : null;
-      if (!at) return;
-      e.preventDefault();
-      setGap(null);
+function useSlideGapDrop(presentationId: string) {
+  return useGapDrop({
+    items: '[data-slide-id]',
+    idOf: (el) => el.dataset.slideId!,
+    takes: (e) => e.dataTransfer.types.includes(DRAG_SLIDES) && draggingFrom === presentationId,
+    onDrop: (e, at) => {
       draggingFrom = null;
       try {
         const data = JSON.parse(e.dataTransfer.getData(DRAG_SLIDES)) as { presentationId: string; ids: string[] };
@@ -203,7 +183,7 @@ function useGapDrop(presentationId: string) {
         // Not slides from here.
       }
     },
-  };
+  });
 }
 
 /** Marks a slide with a media cue; click it to see which, or take it off. */
@@ -484,7 +464,7 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
   const { base, seq, liveIndex } = useSlides(p, playlistItemId ?? undefined);
   const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
-  const { gap, ...gapDrop } = useGapDrop(p.id);
+  const { lineAt, handlers: gapDrop } = useSlideGapDrop(p.id);
 
   useEffect(() => {
     liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -515,7 +495,7 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
           playlistItemId={playlistItemId}
           continuous={!!own}
           easy={easy}
-          gapLine={gap?.id === entry.slide.id ? (gap.after ? 'after' : 'before') : null}
+          gapLine={lineAt(entry.slide.id)}
         />
       ))}
     </div>
@@ -620,7 +600,7 @@ function SlideList({ presentation: p, playlistItemId: own }: { presentation: Pre
   const { base, seq, liveIndex } = useSlides(p, playlistItemId ?? undefined);
   const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
-  const { gap, ...gapDrop } = useGapDrop(p.id);
+  const { lineAt, handlers: gapDrop } = useSlideGapDrop(p.id);
 
   // As in the grid: the row on screen stays in view as the arrows move through a long song.
   useEffect(() => {
@@ -644,7 +624,7 @@ function SlideList({ presentation: p, playlistItemId: own }: { presentation: Pre
           live={i === liveIndex}
           playlistItemId={playlistItemId}
           continuous={!!own}
-          gapLine={gap?.id === entry.slide.id ? (gap.after ? 'after' : 'before') : null}
+          gapLine={lineAt(entry.slide.id)}
         />
       ))}
     </div>
