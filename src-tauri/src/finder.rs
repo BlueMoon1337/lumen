@@ -31,7 +31,8 @@ fn folder(app: &AppHandle, which: &str) -> Result<PathBuf, String> {
     if !FOLDERS.contains(&which) && library_folder(which).is_none() {
         return Err(format!("“{which}” isn’t one of Lumen’s folders."));
     }
-    Ok(base(app)?.join(which))
+    // With the system's own slashes: Windows' Explorer doesn't take the others.
+    Ok(base(app)?.join(which).components().collect())
 }
 
 /// Deletes a file Lumen keeps (a presentation's copy, when it's deleted, renamed or moved), and its
