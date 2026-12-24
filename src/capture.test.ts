@@ -2,13 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Fader, ScreenRenderer, startCapture, stopCapture, useCapture, Visibility } from './capture';
 import { buildFrame } from './frame';
 import { setLiveVideoElement } from './liveVideo';
+import * as media from './media';
+import { TestCanvas } from './metafile/testCanvas';
 import { useNotices } from './notices';
 import { useStore } from './store';
 import type { OutputFrame } from './types';
 
 vi.mock('./media', async (original) => ({
   ...(await original<typeof import('./media')>()),
-  loadMedia: async () => ({ isVideo: true, url: 'blob:clip' }),
+  loadMedia: async () => ({ isVideo: true, whole: false, url: 'blob:clip' }),
 }));
 
 /** A stand-in for the browser's recorder: data is handed out by the test. */
@@ -130,6 +132,60 @@ class FakeVideo {
   removeAttribute() {}
   load() {}
 }
+
+describe('a GIF in a capture', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** What a 1920 × 1080 capture of `frame` shows, with every picture a red one of this size. */
+  const shown = async (frame: Partial<OutputFrame>, whole: boolean, width: number, height: number, screenId?: string) => {
+    vi.stubGlobal('HTMLVideoElement', class {});
+    vi.stubGlobal('HTMLImageElement', class {});
+    vi.stubGlobal('document', { createElement: () => new TestCanvas() });
+    vi.stubGlobal('createImageBitmap', async () => ({ width, height, dot: () => [255, 0, 0, 255] }));
+    vi.spyOn(media, 'loadMedia').mockResolvedValue({ url: 'blob:picture', isVideo: false, whole });
+    vi.spyOn(media, 'getMediaBlob').mockResolvedValue(new Blob(['picture'], { type: 'image/gif' }));
+    const renderer = new ScreenRenderer(1920, 1080, () => screenId);
+    const all = { ...buildFrame(useStore.getState()), ...frame };
+    renderer.draw(all);
+    await new Promise((r) => setTimeout(r, 0));
+    renderer.draw(all);
+    const canvas = renderer.canvas as unknown as TestCanvas;
+    return (x: number, y: number) => canvas.dot(x, y).slice(0, 3).join();
+  };
+  const [RED, BLACK, BLUE] = ['255,0,0', '0,0,0', '0,0,255'];
+  const gif = { key: 'gif', kind: 'media', mediaId: 'gif' } as const;
+
+  it('is whole, as large as fits, where another picture fills the screen', async () => {
+    const square = await shown({ background: gif }, true, 500, 500);
+    // 1080 across, in the middle: from 420 to 1500.
+    expect([square(415, 540), square(425, 5), square(1495, 1075), square(1505, 540)]).toEqual([BLACK, RED, RED, BLACK]);
+    const wide = await shown({ background: gif }, true, 400, 100);
+    // 480 down the middle: from 300 to 780.
+    expect([wide(960, 295), wide(5, 305), wide(1915, 775), wide(960, 785)]).toEqual([BLACK, RED, RED, BLACK]);
+    const photo = await shown({ background: gif }, false, 500, 500);
+    expect([photo(5, 540), photo(1915, 5)]).toEqual([RED, RED]);
+  });
+
+  it('hides what’s behind it at its sides too, with the screen’s color', async () => {
+    const screens = useStore.getState().screens;
+    const blue = { ...screens, screens: screens.screens.map((sc) => ({ ...sc, screenColor: '#0000ff' })) };
+    const id = blue.screens[0].id;
+    const theme = buildFrame(useStore.getState()).slide?.theme ?? useStore.getState().themes[0];
+    const announcement = { key: 'a', text: '', theme, background: gif };
+    // Over a white slide background.
+    const white = { key: 'white', kind: 'color', color: '#ffffff' } as const;
+    const over = await shown({ screens: blue, background: white, announcement }, true, 500, 500, id);
+    expect([over(100, 540), over(960, 540), over(1800, 540)]).toEqual([BLUE, RED, BLUE]);
+    const wide = await shown({ screens: blue, background: white, announcement }, true, 400, 100, id);
+    expect([wide(960, 100), wide(960, 540), wide(960, 1000)]).toEqual([BLUE, RED, BLUE]);
+    // The logo is on black, whatever the screen's color.
+    const logo = await shown({ screens: blue, background: white, logoMediaId: 'gif' }, true, 500, 500, id);
+    expect([logo(100, 540), logo(960, 540), logo(1800, 540)]).toEqual([BLACK, RED, BLACK]);
+  });
+});
 
 describe('the live video in a capture', () => {
   afterEach(() => {

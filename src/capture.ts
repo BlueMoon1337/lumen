@@ -18,7 +18,7 @@ import { getMediaBlob, loadMedia, type LoadedMedia } from './media';
 import { notify } from './notices';
 import { asPixels, decodeImage } from './pictures';
 import { isRtl } from './lineBreaks';
-import { drawWords, loadFonts, wrapLines } from './slideImages';
+import { drawWhole, drawWords, loadFonts, wrapLines } from './slideImages';
 import { every } from './steadyTimer';
 import { ticks } from './textEffects';
 import { useStore } from './store';
@@ -215,6 +215,8 @@ export class ScreenRenderer {
   >;
   private shown = Object.fromEntries(LAYERS.map((l) => [l, new Visibility()])) as Record<LayerName, Visibility>;
   private media = new Map<string, Drawable | null | 'loading'>();
+  /** The GIFs among them, which are shown whole. */
+  private whole = new Set<string>();
   /** When each picture or video was last drawn, so copies of videos no longer shown can stop. */
   private drawnAt = new Map<string, number>();
   private words = new Map<string, HTMLCanvasElement>();
@@ -250,6 +252,8 @@ export class ScreenRenderer {
       // Loaded after the capture stopped: nothing to play.
       if (this.disposed) return;
       if (!m) return this.media.set(mediaId, null);
+      if (m.whole) this.whole.add(mediaId);
+      else this.whole.delete(mediaId);
       if (m.isVideo) {
         const v = document.createElement('video');
         // A file played from Documents ▸ Lumen (the desktop app's asset protocol) is drawn into the
@@ -299,7 +303,15 @@ export class ScreenRenderer {
     this.camera = null;
   }
 
-  private fill(bg: FrameBackground): Shown {
+  /** A picture or video as big as the screen: cropped to its shape, or a GIF whole, with `sides` where it doesn't reach. */
+  private drawMedia(ctx: Ctx, mediaId: string, live: boolean, sides: string) {
+    const src = this.source(mediaId, live);
+    if (!src) return;
+    if (this.whole.has(mediaId)) drawWhole(ctx, src, sides);
+    else drawCover(ctx, src);
+  }
+
+  private fill(bg: FrameBackground, screenColor: string): Shown {
     return {
       key: bg.key,
       draw: (ctx) => {
@@ -314,10 +326,7 @@ export class ScreenRenderer {
           g.addColorStop(1, bg.color2);
           ctx.fillStyle = g;
           ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-        } else {
-          const src = this.source(bg.mediaId, !!bg.live);
-          if (src) drawCover(ctx, src);
-        }
+        } else this.drawMedia(ctx, bg.mediaId, !!bg.live, screenColor);
       },
     };
   }
@@ -371,6 +380,7 @@ export class ScreenRenderer {
     const ctx = this.ctx;
     const id = this.screenId();
     const screen = id ? frame.screens.screens.find((sc) => sc.id === id) : undefined;
+    const screenColor = screen?.screenColor ?? '#000';
     const look: ScreenLook | undefined = id ? frame.looks?.[id] : undefined;
     const camera = frame.videoInput?.deviceId ?? null;
     const isLive = (bg: FrameBackground | null) => bg?.kind === 'media' && !!bg.live;
@@ -389,9 +399,13 @@ export class ScreenRenderer {
     f.videoInput.set(cameraVideo ? { key: camera!, draw: (c) => drawCover(c, cameraVideo) } : null, frame.mediaTransition.ms, now);
     // A camera that went off keeps going until it has faded out.
     if (!camera && !f.videoInput.prev) this.stopCamera();
-    f.background.set(background ? this.fill(background) : null, (isLive(background) ? frame.mediaTransition : frame.transition).ms, now);
+    f.background.set(
+      background ? this.fill(background, screenColor) : null,
+      (isLive(background) ? frame.mediaTransition : frame.transition).ms,
+      now,
+    );
     // A theme that keeps its background over the media (which plays on underneath).
-    f.cover.set(frame.cover ? this.fill(frame.cover) : null, frame.transition.ms, now);
+    f.cover.set(frame.cover ? this.fill(frame.cover, screenColor) : null, frame.transition.ms, now);
     const slide = frame.slide;
     f.slide.set(
       slide
@@ -422,7 +436,7 @@ export class ScreenRenderer {
     f.announcement.set(
       a
         ? (() => {
-            const bg = a.background ? this.fill(a.background) : null;
+            const bg = a.background ? this.fill(a.background, screenColor) : null;
             const words = a.picture ? this.picture(a.picture) : this.text(`a:${a.key}`, a.theme, a.text, a.caption, frame);
             return {
               key: a.key,
@@ -446,9 +460,8 @@ export class ScreenRenderer {
             draw: (c) => {
               c.fillStyle = '#000';
               c.fillRect(0, 0, CANVAS_W, CANVAS_H);
-              // Filling the screen, as the Media layer and the media bin's thumbnail show it.
-              const src = this.source(logo, false);
-              if (src) drawCover(c, src);
+              // As the Media layer and the media bin's thumbnail show it.
+              this.drawMedia(c, logo, false, '#000');
             },
           }
         : null,
@@ -482,7 +495,7 @@ export class ScreenRenderer {
       ctx.rect((l / 100) * CANVAS_W, (t / 100) * CANVAS_H, ((100 - l - r) / 100) * CANVAS_W, ((100 - t - b) / 100) * CANVAS_H);
       ctx.clip();
     }
-    ctx.fillStyle = screen?.screenColor ?? '#000';
+    ctx.fillStyle = screenColor;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     for (const layer of LAYERS) f[layer].draw(ctx, now, visible[layer]);
     ctx.restore();

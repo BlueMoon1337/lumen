@@ -4,7 +4,7 @@ import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
 import { liveVideoElement } from '../liveVideo';
 import { parseRich } from '../richText';
-import { useMedia } from '../media';
+import { useMedia, type LoadedMedia } from '../media';
 import { every } from '../steadyTimer';
 import { toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
@@ -16,6 +16,13 @@ import { capitalizationOf, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shape
 
 export const CANVAS_W = 1920;
 export const CANVAS_H = 1080;
+
+/** Where a picture shown whole (a GIF) goes on the canvas: as large as fits, in the middle. */
+export function wholePlace(width: number, height: number) {
+  const scale = Math.min(CANVAS_W / width, CANVAS_H / height);
+  const [w, h] = [width * scale, height * scale];
+  return { x: (CANVAS_W - w) / 2, y: (CANVAS_H - h) / 2, w, h };
+}
 
 /**
  * Lays out children on a 1920x1080 canvas and scales it to fit the parent,
@@ -80,6 +87,9 @@ const MAX_FIT = 1000;
 
 /** Output screens scroll Scrolling text; thumbnails and the editor show it still. */
 export const ScrollingText = createContext(false);
+
+/** The screen's color, which is at the sides of a GIF that isn't 16:9. */
+const ScreenColor = createContext('#000');
 
 /** The timers a linked text box's clock and countdowns show (Linked Text). */
 export const LinkedTimers = createContext<Pick<OutputFrame, 'timer' | 'videoClock'> | null>(null);
@@ -326,6 +336,36 @@ function FittedText({ text: words, caption, theme }: { text: string; caption?: s
   );
 }
 
+/** Colors the sides of a picture shown whole, and not what's behind the picture, which can have clear parts. */
+function sidesOf(width: number, height: number, color: string) {
+  const { x, y } = wholePlace(width, height);
+  if (!(x > 0) && !(y > 0)) return undefined;
+  // Reaching just under its edges, so nothing shows between.
+  const [across, side, far] = x > 0 ? ['to right', x + 1, CANVAS_W - x - 1] : ['to bottom', y + 1, CANVAS_H - y - 1];
+  return `linear-gradient(${across}, ${color} ${side}px, transparent ${side}px ${far}px, ${color} ${far}px)`;
+}
+
+/**
+ * An image as big as the screen, cropped to its shape. A GIF is shown whole instead, with the
+ * screen's color at its sides: it hides what's behind there too (the media it replaces, the slide
+ * under an announcement), as a picture that fills the screen does.
+ */
+function ImageFill({ media }: { media: LoadedMedia }) {
+  const color = useContext(ScreenColor);
+  const [size, setSize] = useState<[number, number] | null>(null);
+  if (!media.whole) return <img className="media-fill" src={media.url} alt="" draggable={false} />;
+  return (
+    <img
+      className="media-fill"
+      style={{ objectFit: 'contain', background: size ? sidesOf(...size, color) : undefined }}
+      src={media.url}
+      alt=""
+      draggable={false}
+      onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])}
+    />
+  );
+}
+
 function MediaFill({
   mediaId,
   muted,
@@ -390,7 +430,7 @@ function MediaFill({
       }}
     />
   ) : (
-    <img className="media-fill" src={media.url} alt="" draggable={false} />
+    <ImageFill media={media} />
   );
 }
 
@@ -681,7 +721,10 @@ export function OutputView({
         <Transition still={still} itemKey={frame?.logoMediaId ? `logo:${frame.logoMediaId}` : null} duration={d}>
           {frame?.logoMediaId && (
             <div className="fill logo-layer">
-              <BackgroundFill bg={{ key: '', kind: 'media', mediaId: frame.logoMediaId }} muted={muted} />
+              {/* On black, whatever the screen's color. */}
+              <ScreenColor.Provider value="#000">
+                <BackgroundFill bg={{ key: '', kind: 'media', mediaId: frame.logoMediaId }} muted={muted} />
+              </ScreenColor.Provider>
             </div>
           )}
         </Transition>,
@@ -722,14 +765,16 @@ export function OutputView({
     <ScaledCanvas className="output-view">
       <ScrollingText.Provider value>
         <LinkedTimers.Provider value={frame}>
-          {/* Kept for None too (the whole screen), so a mask coming or going eases instead of rebuilding the picture. */}
-          {look ? (
-            <div className="look-mask" style={{ clipPath: maskClip(look.mask), transition: `clip-path ${look.fadeMs}ms ease` }}>
-              {picture}
-            </div>
-          ) : (
-            picture
-          )}
+          <ScreenColor.Provider value={screenColor ?? '#000'}>
+            {/* Kept for None too (the whole screen), so a mask coming or going eases instead of rebuilding the picture. */}
+            {look ? (
+              <div className="look-mask" style={{ clipPath: maskClip(look.mask), transition: `clip-path ${look.fadeMs}ms ease` }}>
+                {picture}
+              </div>
+            ) : (
+              picture
+            )}
+          </ScreenColor.Provider>
         </LinkedTimers.Provider>
       </ScrollingText.Provider>
     </ScaledCanvas>
@@ -785,7 +830,7 @@ export function MediaStill({ mediaId }: { mediaId: string }) {
   return media.isVideo ? (
     <video className="media-fill" src={`${media.url}#t=0.5`} muted preload="metadata" playsInline />
   ) : (
-    <img className="media-fill" src={media.url} alt="" draggable={false} />
+    <ImageFill media={media} />
   );
 }
 
@@ -799,11 +844,14 @@ function SlideStill({ mediaId }: { mediaId: string }) {
   return media?.isVideo ? <MediaThumb mediaId={mediaId} size="slide" className="media-fill" /> : <MediaStill mediaId={mediaId} />;
 }
 
+/** A small picture of a GIF is whole too, as the screens show it. */
+export const wholeStyle = (media: LoadedMedia): CSSProperties | undefined => (media.whole ? { objectFit: 'contain' } : undefined);
+
 /** A small picture of an image or video; the file itself when one can't be made. */
 export function MediaThumb({ mediaId, size, className }: { mediaId: string; size?: ThumbnailSize; className?: string }) {
   const media = useMedia(mediaId);
   const thumb = useThumbnail(mediaId, media, size);
   if (!media || thumb === undefined) return null;
   if (!thumb && media.isVideo) return <video className={className} src={`${media.url}#t=0.5`} muted preload="metadata" playsInline />;
-  return <img className={className} src={thumb?.url ?? media.url} alt="" decoding="async" draggable={false} />;
+  return <img className={className} style={wholeStyle(media)} src={thumb?.url ?? media.url} alt="" decoding="async" draggable={false} />;
 }

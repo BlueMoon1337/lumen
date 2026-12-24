@@ -165,7 +165,11 @@ export async function deleteUnusedBlobs(used: Set<string>): Promise<number> {
 export interface LoadedMedia {
   url: string;
   isVideo: boolean;
+  /** A GIF: the screens show it whole, where other pictures and videos are cropped to fill them. */
+  whole: boolean;
 }
+
+const kindOf = (type: string) => ({ isVideo: type.startsWith('video/'), whole: type.toLowerCase() === 'image/gif' });
 
 const loaded = new Map<string, LoadedMedia>();
 const pending = new Map<string, Promise<LoadedMedia | null>>();
@@ -219,7 +223,7 @@ export function loadMedia(id: string): Promise<LoadedMedia | null> {
     p = request<unknown>('readonly', (s) => s.get(id))
       .then(async (value) => {
         if (value instanceof Blob) {
-          const media = { url: URL.createObjectURL(value), isVideo: value.type.startsWith('video/') };
+          const media = { url: URL.createObjectURL(value), ...kindOf(value.type) };
           if (current()) loaded.set(id, media);
           return media;
         }
@@ -235,7 +239,7 @@ export function loadMedia(id: string): Promise<LoadedMedia | null> {
         // A file replaced in Finder is asked for anew, not shown from what the web view kept of the old one.
         const media = {
           url: stamp && url.startsWith('http') ? `${url}?v=${encodeURIComponent(stamp)}` : url,
-          isVideo: value.type.startsWith('video/'),
+          ...kindOf(value.type),
         };
         if (current()) {
           loaded.set(id, media);
@@ -251,6 +255,9 @@ export function loadMedia(id: string): Promise<LoadedMedia | null> {
   }
   return p;
 }
+
+/** Whether an item that's been loaded is shown whole (a GIF). */
+export const isWhole = (id: string) => !!loaded.get(id)?.whole;
 
 export function useMedia(id: string | null | undefined): LoadedMedia | null {
   const [media, setMedia] = useState<LoadedMedia | null>(() => (id ? (loaded.get(id) ?? null) : null));

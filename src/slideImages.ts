@@ -2,11 +2,11 @@
  * Export ▸ Slide Images…: each slide drawn as the screens show it (its background or media,
  * the text box shrunk to fit, the caption) onto a canvas, then saved as a JPEG or PNG.
  */
-import { captionBoxTheme, CANVAS_H, CANVAS_W } from './components/Canvas';
+import { captionBoxTheme, CANVAS_H, CANVAS_W, wholePlace } from './components/Canvas';
 import { safeFileName } from './fileFormats';
 import { isRtl, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
 import { getSequence } from './lyrics';
-import { getMediaBlob, loadMedia } from './media';
+import { getMediaBlob, isWhole, loadMedia } from './media';
 import { canvasBlob, decodeImage, picturesInTurn } from './pictures';
 import type { AppState } from './store';
 import { resolveTheme, slideTheme } from './theme';
@@ -352,6 +352,26 @@ export function drawCover(ctx: Ctx, image: CanvasImageSource) {
   ctx.drawImage(image, (CANVAS_W - w) / 2, (CANVAS_H - h) / 2, w, h);
 }
 
+/**
+ * Draws a GIF whole, as the screens show it: the screen's color fills the sides of one that isn't
+ * 16:9, so it hides what's behind it just as a picture filling the screen does.
+ */
+export function drawWhole(ctx: Ctx, image: CanvasImageSource, sides: string) {
+  const { width, height } = image as { width: number; height: number };
+  if (!width || !height) return;
+  const { x, y, w, h } = wholePlace(width, height);
+  ctx.fillStyle = sides;
+  if (x > 0) {
+    ctx.fillRect(0, 0, x, CANVAS_H);
+    ctx.fillRect(x + w, 0, x, CANVAS_H);
+  }
+  if (y > 0) {
+    ctx.fillRect(0, 0, CANVAS_W, y);
+    ctx.fillRect(0, y + h, CANVAS_W, y);
+  }
+  ctx.drawImage(image, x, y, w, h);
+}
+
 type Images = Map<string, CanvasImageSource | null>;
 type Drawn = Pick<Slide, 'text' | 'caption' | 'background' | 'media' | 'source'>;
 
@@ -366,7 +386,8 @@ function drawBackground(ctx: Ctx, bg: ThemeBackground, media: string | undefined
   const mediaId = backgroundMedia(bg, media);
   if (mediaId) {
     const img = images.get(mediaId);
-    if (img) drawCover(ctx, img);
+    if (img && isWhole(mediaId)) drawWhole(ctx, img, '#000');
+    else if (img) drawCover(ctx, img);
   } else if (bg.type === 'color') {
     ctx.fillStyle = bg.color;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);

@@ -10,7 +10,7 @@ import { mimeFromName } from '../mime';
 import { useStore } from '../store';
 import { fitsTab, type MediaItem, type MediaPlaylist } from '../types';
 import { foldText, formatDuration } from '../util';
-import { CameraFill, MediaThumb } from './Canvas';
+import { CameraFill, MediaThumb, wholeStyle } from './Canvas';
 import { closePopup, NamePopup, openContextMenu, openPopupBelow } from './ContextMenu';
 import { deleteMedia, deleteMediaPlaylist, removeFromTab, TAB_NAMES, type SpecialTab } from './deleting';
 import { mediaMenu, mediaSelectionMenu } from './menus';
@@ -614,7 +614,7 @@ const MediaTile = memo(function MediaTile({
         ) : !media || thumb === undefined ? (
           <div className="media-thumb-img" />
         ) : thumb ? (
-          <img className="media-thumb-img" src={thumb.url} alt="" decoding="async" draggable={false} />
+          <img className="media-thumb-img" style={wholeStyle(media)} src={thumb.url} alt="" decoding="async" draggable={false} />
         ) : media.isVideo ? (
           <video
             className="media-thumb-img"
@@ -624,7 +624,7 @@ const MediaTile = memo(function MediaTile({
             onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
           />
         ) : (
-          <img className="media-thumb-img" src={media.url} alt="" />
+          <img className="media-thumb-img" style={wholeStyle(media)} src={media.url} alt="" />
         )}
         {item.kind === 'video' && (
           <span className="media-kind">
