@@ -1,4 +1,5 @@
 import { newlines } from '../util';
+import { CHARSETS, decoderFor } from './charsets';
 
 /** Destinations whose contents are never visible text. */
 const SKIP_DESTINATIONS = new Set([
@@ -40,46 +41,12 @@ const SYMBOLS: Record<string, string> = {
   bullet: '•',
 };
 
-const cp1252 = new TextDecoder('windows-1252');
-
-/** Character sets a font table's \fcharset names, by the encoding their \'xx bytes are in. */
-const CHARSETS: Record<number, string> = {
-  77: 'macintosh',
-  128: 'shift_jis',
-  129: 'euc-kr',
-  134: 'gbk',
-  136: 'big5',
-  161: 'windows-1253',
-  162: 'windows-1254',
-  163: 'windows-1258',
-  177: 'windows-1255',
-  178: 'windows-1256',
-  186: 'windows-1257',
-  204: 'windows-1251',
-  222: 'windows-874',
-  238: 'windows-1250',
-};
-
 /** A Windows code page (\ansicpg, \cpg) as an encoding's name. */
 function codePage(n: number): string | undefined {
   if (n >= 1250 && n <= 1258) return `windows-${n}`;
   return ({ 874: 'windows-874', 932: 'shift_jis', 936: 'gbk', 949: 'euc-kr', 950: 'big5', 10000: 'macintosh' } as Record<number, string>)[
     n
   ];
-}
-
-const decoders = new Map<string, TextDecoder>([['windows-1252', cp1252]]);
-function decoderFor(encoding: string): TextDecoder {
-  let d = decoders.get(encoding);
-  if (!d) {
-    try {
-      d = new TextDecoder(encoding);
-    } catch {
-      d = cp1252;
-    }
-    decoders.set(encoding, d);
-  }
-  return d;
 }
 
 /**

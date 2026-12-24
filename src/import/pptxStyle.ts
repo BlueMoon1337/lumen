@@ -41,6 +41,8 @@ export interface Ctx {
   groupFill?: DeckFill | null;
   /** Counts what can't be drawn on the slide being read. */
   undrawn?: { count: number };
+  /** That slide's number. */
+  number?: number;
 }
 
 const utf8 = new TextDecoder('utf-8');

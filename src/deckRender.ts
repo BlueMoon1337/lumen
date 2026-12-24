@@ -24,10 +24,10 @@ import { hasText } from './deckNumbers';
 import { parsePptx } from './import/pptx';
 import { geometryIn, isBox, textFrame } from './deckShapes';
 import { isRtl, isSpace, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
-import { canvasBlob } from './pictures';
+import { canvasBlob, type Picture } from './pictures';
 
 type Ctx = CanvasRenderingContext2D;
-export type Images = Map<string, CanvasImageSource | null>;
+export type Images = Map<string, Picture | null>;
 type Size = Pick<Deck, 'width' | 'height'> & { transparent?: boolean };
 
 /** What a slide's elements are drawn with. */
@@ -42,6 +42,7 @@ const MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
+  jfif: 'image/jpeg',
   gif: 'image/gif',
   bmp: 'image/bmp',
   svg: 'image/svg+xml',
@@ -49,6 +50,11 @@ const MIME: Record<string, string> = {
   // A Mac's web view shows these.
   tif: 'image/tiff',
   tiff: 'image/tiff',
+  // Lumen draws these itself (src/metafile).
+  wmf: 'image/x-wmf',
+  emf: 'image/x-emf',
+  wmz: 'image/x-wmz',
+  emz: 'image/x-emz',
 };
 
 /** The paths of the pictures slides use (pictures, picture fills, picture backgrounds). */
@@ -173,20 +179,37 @@ function cutOf(shapes: Outline[]): Path2D {
 
 // ---- Fills ------------------------------------------------------------------------------------
 
-const sizeOf = (img: CanvasImageSource) => img as { width: number; height: number };
+const sizeOf = (img: Picture) => img as { width: number; height: number };
 
-function drawImageInto(ctx: Ctx, img: CanvasImageSource, w: number, h: number, crop?: { l: number; t: number; r: number; b: number }) {
+/** A picture as dots, for drawing it this large: one that's made of shapes is drawn for just that size. */
+function dotsOf(ctx: Ctx, picture: Picture, w: number, h: number): CanvasImageSource {
+  if (!('at' in picture)) return picture;
+  const m = ctx.getTransform();
+  return picture.at(w * Math.hypot(m.a, m.b), h * Math.hypot(m.c, m.d));
+}
+
+/** Draws a picture in a w × h box, less what's cropped off its sides and with its colors changed. */
+function drawImageInto(
+  ctx: Ctx,
+  picture: Picture,
+  w: number,
+  h: number,
+  crop?: { l: number; t: number; r: number; b: number },
+  change?: DeckRecolor,
+) {
+  const c = crop ?? { l: 0, t: 0, r: 0, b: 0 };
+  const [across, down] = [1 - c.l - c.r, 1 - c.t - c.b];
+  if (across <= 0 || down <= 0) return;
+  const img = recolored(dotsOf(ctx, picture, w / across, h / down), change);
   const { width: iw, height: ih } = sizeOf(img);
   if (!iw || !ih) return;
-  const c = crop ?? { l: 0, t: 0, r: 0, b: 0 };
   const sx = iw * c.l;
   const sy = ih * c.t;
-  const sw = iw * (1 - c.l - c.r);
-  const sh = ih * (1 - c.t - c.b);
-  if (sw <= 0 || sh <= 0) return;
+  const sw = iw * across;
+  const sh = ih * down;
   // A crop beyond the picture (negative) leaves space around it.
-  const dx = c.l < 0 ? (-c.l / (1 - c.l - c.r)) * w : 0;
-  const dy = c.t < 0 ? (-c.t / (1 - c.t - c.b)) * h : 0;
+  const dx = c.l < 0 ? (-c.l / across) * w : 0;
+  const dy = c.t < 0 ? (-c.t / down) * h : 0;
   const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
   const csx = clamp(sx, iw);
   const csy = clamp(sy, ih);
@@ -267,21 +290,22 @@ function applyFill(ctx: Ctx, fill: DeckFill, w: number, h: number, scene: Scene,
     ctx.setTransform(scene.base);
     drawBackground(ctx, scene);
   } else {
-    const picture = recolored(img!, fill.recolor);
     if (fill.alpha !== undefined) ctx.globalAlpha *= fill.alpha;
-    const pattern = fill.tile && ctx.createPattern(picture, 'repeat');
+    const tile = typeof fill.tile === 'object' ? fill.tile : fill.tile && { scaleX: 1, scaleY: 1, x: 0, y: 0, alignX: 0, alignY: 0 };
+    const own = sizeOf(img!);
+    const piece = tile && recolored(dotsOf(ctx, img!, own.width * tile.scaleX, own.height * tile.scaleY), fill.recolor);
+    const pattern = piece && ctx.createPattern(piece, 'repeat');
     if (pattern) {
-      const tile = typeof fill.tile === 'object' ? fill.tile : { scaleX: 1, scaleY: 1, x: 0, y: 0, alignX: 0, alignY: 0 };
       // Its own size, or what's left of it after it was made smaller to change its colors.
-      const [kx, ky] = [sizeOf(img!).width / sizeOf(picture).width, sizeOf(img!).height / sizeOf(picture).height];
-      const [sx, sy] = [tile.scaleX * kx || 1, tile.scaleY * ky || 1];
-      const x = tile.x + (w - sizeOf(picture).width * sx) * tile.alignX;
-      const y = tile.y + (h - sizeOf(picture).height * sy) * tile.alignY;
+      const { width, height } = sizeOf(piece);
+      const [sx, sy] = [(tile.scaleX * own.width) / width || 1, (tile.scaleY * own.height) / height || 1];
+      const x = tile.x + (w - width * sx) * tile.alignX;
+      const y = tile.y + (h - height * sy) * tile.alignY;
       ctx.translate(x, y);
       ctx.scale(sx, sy);
       ctx.fillStyle = pattern;
       ctx.fillRect(-x / sx, -y / sy, w / sx, h / sy);
-    } else drawImageInto(ctx, picture, w, h, fill.crop);
+    } else drawImageInto(ctx, img!, w, h, fill.crop, fill.recolor);
   }
   ctx.restore();
 }
@@ -732,7 +756,7 @@ function drawElement(ctx: Ctx, e: DeckElement, scene: Scene) {
       on.save();
       if (cut) on.clip(cut);
       if (e.alpha !== undefined) on.globalAlpha *= e.alpha;
-      drawImageInto(on, recolored(img, e.recolor), w, h, e.crop);
+      drawImageInto(on, img, w, h, e.crop, e.recolor);
       on.restore();
     };
     if (shadow && w && h) castShadow(ctx, shadow, cut || e.fill ? layerOf(ctx, w, h, picture) : () => picture(ctx));

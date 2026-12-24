@@ -21,12 +21,26 @@ const SYMBOL = [
   ...' '.repeat(32),
   ...'€ϒ′≤⁄∞ƒ♣♦♥♠↔←↑→↓°±″≥×∝∂•÷≠≡≈…|—↵',
   ...'ℵℑℜ℘⊗⊕∅∩∪⊃⊇⊄⊂⊆∈∉∠∇®©™∏√⋅¬∧∨⇔⇐⇑⇒⇓',
+  ...'◊⟨®©™∑⎛⎜⎝⎡⎢⎣⎧⎨⎩⎪ ⟩∫⌠⎮⌡⎞⎟⎠⎤⎥⎦⎫⎬⎭',
 ];
 /** Of these, the ones used most. */
 const pairs = (letters: string, looks: string) => new Map([...letters].map((c, i) => [c.charCodeAt(0), [...looks][i]]));
 const WINGDINGS_2 = pairs('OPQRST\x95\x96\x97\x98\x9a\x9b\x9c\x9d\x9e\x9f\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xae', '✗✓☒☑☒☒·•●●○○○○◉◉▪■■□□□□◆');
 const WINGDINGS_3 = pairs('!"#$pqrstuvwxyz{|}~\x80\x81\x82\x83\x84', '←→↑↓▲▼△▽◄►◁▷◣◢◤◥◂▸▴▾▲▼◄►');
 const WEBDINGS = pairs('3456Yacgnr', '◄►▲▼♥✔□■●✖');
+/** The Equation Editor's own, for what Symbol doesn't have. */
+const MT_EXTRA = pairs('#$%&():;<=>?@ABCDIJKLMNOPQRSUVWXYZ[]^`abcdefhlmop', 'ˋˆ˜˙⌣⌢∼≃⊲≪⊳≫≜≙≐∐ƛ∩℧…⋯⋮⋰⋱∥∵∡∢∪△□▭▱↗↙↘↖‵↦↕⇕○⊙≻ℏℓ∓∘≺');
+/** Zapf Dingbats, which old PowerPoint's bullets are in: Unicode has them in the font's order, all but these. */
+const DINGBATS = pairs('%*+Hlnstuw\xa8\xa9\xaa\xab\xd5\xd6\xd7', '☎☛☞★●■▲▼◆◗♣♦♥♠→↔↕');
+const dingbat = (code: number) =>
+  DINGBATS.get(code) ??
+  (code >= 0xac && code <= 0xb5
+    ? String.fromCharCode(0x2460 + code - 0xac)
+    : code > 0x20 && code < 0x7f
+      ? String.fromCharCode(0x2700 + code - 0x20)
+      : code > 0xa0 && code < 0xff
+        ? String.fromCharCode(0x2700 + code - 0x40)
+        : undefined);
 
 /** What a symbol font shows for a character: undefined for another font's, or one not listed here. */
 function symbol(font: string, char: string): string | undefined {
@@ -43,6 +57,13 @@ function symbol(font: string, char: string): string | undefined {
       return WEBDINGS.get(code);
     case 'symbol':
       return SYMBOL[code - 0x21]?.trim() || undefined;
+    case 'mt extra':
+      return MT_EXTRA.get(code);
+    case 'monotype sorts':
+    case 'zapfdingbats':
+    case 'zapf dingbats':
+    case 'itc zapf dingbats':
+      return dingbat(code);
     case 'starsymbol':
     case 'opensymbol':
       // LibreOffice's, in which it keeps both of theirs.
@@ -52,11 +73,12 @@ function symbol(font: string, char: string): string | undefined {
 }
 
 const isSetAside = (char: string) => char >= '\uf000' && char <= '\uf0ff';
-const isSymbolFont = (font: string) => /^(wingdings( [23])?|webdings|symbol|starsymbol|opensymbol)$/i.test(font);
+export const isSymbolFont = (font: string) =>
+  /^(wingdings( [23])?|webdings|symbol|starsymbol|opensymbol|mt extra|monotype sorts|(itc )?zapf ?dingbats)$/i.test(font);
 
 /** A bullet of a symbol font as an ordinary character; undefined if its font is an ordinary one. */
 export function symbolBullet(font: string | undefined, char: string): string | undefined {
-  if (font && isSymbolFont(font)) return symbol(font, char) ?? (isSetAside(char) || /ding/i.test(font) ? '•' : undefined);
+  if (font && isSymbolFont(font)) return symbol(font, char) ?? (isSetAside(char) || /ding|sorts/i.test(font) ? '•' : undefined);
   return isSetAside(char) ? (WINGDINGS[(char.charCodeAt(0) & 0xff) - 0x21] ?? '•') : undefined;
 }
 

@@ -3,7 +3,7 @@ import type { Deck } from './deck';
 import { deckImagePaths, fileImage, readDeck, renderDeckSlide } from './deckRender';
 import { readZip } from './import/zip';
 import { putMediaBlob } from './media';
-import { canvasBlob, decodeImage, picturesInTurn } from './pictures';
+import { canvasBlob, decodePicture, picturesInTurn } from './pictures';
 import { SLIDESHOW_LIBRARY_ID, SLIDESHOW_LIBRARY_NAME } from './slideshows';
 import { useStore } from './store';
 import type { Category, Group, PresentationSource, Slide } from './types';
@@ -117,7 +117,7 @@ export async function readPowerPoint(file: File, progress?: (done: number, total
     shown.map(({ s }) => [...deckImagePaths([s])]),
     async (path) => {
       const blob = fileImage(path, files);
-      const image = blob && (await decodeImage(blob));
+      const image = blob && (await decodePicture(blob));
       if (!image) unread.add(path);
       return image;
     },

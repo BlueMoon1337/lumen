@@ -209,7 +209,9 @@ export function textOf(ctx: Ctx, txBody: XmlElement, { part, chain, bodyPrs, fon
     const runs: DeckRun[] = [];
     for (const c of p.children) {
       const n = local(c.name);
-      if (n === 'r' || n === 'fld') runs.push({ text: composed(wordsIn(c)), ...lookOf(child(c, 'rPr')) });
+      // A design has "‹#›" where the slide's number goes, and so has a slide of Google's.
+      const number = n === 'fld' && c.attrs.type === 'slidenum' ? ctx.number : undefined;
+      if (n === 'r' || n === 'fld') runs.push({ text: number?.toString() ?? composed(wordsIn(c)), ...lookOf(child(c, 'rPr')) });
       else if (n === 'br') runs.push({ text: '', ...lookOf(child(c, 'rPr')), br: true });
     }
     const end = child(p, 'endParaRPr');

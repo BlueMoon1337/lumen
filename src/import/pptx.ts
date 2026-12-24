@@ -326,8 +326,33 @@ function frameOf(ctx: Ctx, part: Part, frame: XmlElement, inherit: Inherit): Dec
     return kids.length ? { kind: 'group', ...box, children: kids } : undefined;
   }
   // An object of another program's (a sheet, a formula) keeps a picture of itself.
-  const pic = descendants(frame, 'oleObj').flatMap((o) => children(o, 'pic'))[0];
-  return pic && pictureOf(ctx, part, pic, inherit, box);
+  const objects = descendants(frame, 'oleObj');
+  const pic = objects.flatMap((o) => children(o, 'pic'))[0];
+  return pic ? pictureOf(ctx, part, pic, inherit, box) : olderPictureOf(ctx, part, objects[0], box);
+}
+
+/** PowerPoint 2007 has an object's picture in a drawing of the older kind (VML) that goes with the slide. */
+function olderPictureOf(ctx: Ctx, part: Part, object: XmlElement | undefined, box: Box): DeckElement | undefined {
+  const drawing = loadPart(ctx, part.relsByType.get('vmlDrawing'));
+  const id = attrOf(object, 'spid');
+  const shape = descendants(drawing?.xml, 'shape').find((s) => id && (s.attrs.id === id || attrOf(s, 'spid') === id));
+  const picture = descendants(shape, 'imagedata')[0];
+  const image = drawing?.rels.get(attrOf(picture, 'relid') ?? attrOf(picture, 'id') ?? '');
+  if (!image) return undefined;
+  // What's cut off a side: 0.1 of it, or 6554f for as many 65536ths.
+  const cut = (side: string) => {
+    const v = attrOf(picture, `crop${side}`) ?? '';
+    return parseFloat(v) / (v.endsWith('f') ? 65536 : 1) || 0;
+  };
+  const crop = { l: cut('left'), t: cut('top'), r: cut('right'), b: cut('bottom') };
+  return {
+    kind: 'picture',
+    ...box,
+    image,
+    ...(Object.values(crop).some(Boolean) ? { crop } : {}),
+    geometry: RECT,
+    stroke: null,
+  };
 }
 
 /** A piece of SmartArt, and the picture of it PowerPoint keeps in the file: shapes in a part of their own. */
@@ -423,7 +448,8 @@ export function parsePptx(bytes: Uint8Array): Deck {
     const master = loadPart({ files, parts }, layout?.relsByType.get('slideMaster'));
     const theme = loadPart({ files, parts }, master?.relsByType.get('theme'));
     const usual = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
-    const masterCtx: Ctx = { files, parts, scale, theme: themeOf(theme), clrMap: path(master?.xml, 'clrMap')?.attrs ?? usual };
+    const number = (numAttr(pres.xml, 'firstSlideNum') ?? 1) + slides.length;
+    const masterCtx: Ctx = { files, parts, scale, theme: themeOf(theme), clrMap: path(master?.xml, 'clrMap')?.attrs ?? usual, number };
     const layoutCtx = contextOf(masterCtx, layout, theme);
     const undrawn = { count: 0 };
     const ctx = { ...contextOf(layoutCtx, slide, theme), undrawn };

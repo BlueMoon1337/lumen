@@ -96,7 +96,8 @@ const slide3 = `<p:sld ${NS}>${tree(
     ) +
     sp(
       'Number',
-      `<p:spPr/><p:txBody><a:bodyPr/><a:p><a:fld type="slidenum"><a:t>3</a:t></a:fld></a:p></p:txBody>`,
+      // As in a presentation from Google Slides: the third slide's, with a hidden one before it.
+      `<p:spPr>${xfrm(px(1700), px(1000), px(100), px(50))}</p:spPr><p:txBody><a:bodyPr/><a:p><a:fld type="slidenum"><a:t>‹#›</a:t></a:fld></a:p></p:txBody>`,
       '<p:ph type="sldNum" idx="12"/>',
     ),
 )}</p:sld>`;
@@ -188,6 +189,7 @@ describe('PowerPoint files', () => {
     expect(first.notes).toBe('Say hello first.');
     // The slide number isn't part of what a slide says.
     expect(third.text).toBe('Steps\n\nOne\nTwo\nThree');
+    expect(withText(third.elements, '3')).toMatchObject({ placeholder: 'sldNum' });
   });
 
   it('puts placeholders where the layout and master do, styled by the master', () => {

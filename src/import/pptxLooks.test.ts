@@ -132,6 +132,24 @@ describe('PowerPoint’s words', () => {
     expect(run('<a:hlinkClick r:id="rId9"/>')).toMatchObject({ color: 'rgba(5, 99, 193, 1)', underline: true });
   });
 
+  it('that stand for the slide’s number are that, in the design too', () => {
+    const number = '<a:fld id="{1}" type="slidenum"><a:rPr lang="en"/><a:t>‹#›</a:t></a:fld>';
+    const date = '<a:fld id="{2}" type="datetime1"><a:rPr lang="en"/><a:t>1/2/2003</a:t></a:fld>';
+    const design = shape(box, body(para(words('Page ') + number)));
+    const numbered = (first: string) => {
+      const files = {
+        'ppt/presentation.xml': `<p:presentation ${NS} ${first}><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
+        'ppt/slideMasters/slideMaster1.xml': `<p:sldMaster ${NS}><p:cSld><p:spTree><p:nvGrpSpPr/><p:grpSpPr/>${design}</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2"/></p:sldMaster>`,
+      };
+      const all = slideOf(shape(box, body(para(number + words(' ') + date))), { files }).elements as DeckShape[];
+      return all.map((e) => e.text!.paragraphs[0].runs.map((r) => r.text).join(''));
+    };
+    expect(numbered('')).toEqual(['Page 1', '1 1/2/2003']);
+    expect(numbered('firstSlideNum="7"')).toEqual(['Page 7', '7 1/2/2003']);
+    // Some count from 0, so a title comes before the first.
+    expect(numbered('firstSlideNum="0"')).toEqual(['Page 0', '0 1/2/2003']);
+  });
+
   it('in symbol fonts are ordinary characters that look the same', () => {
     const text = (inner: string) => slideOf(shape(box, body(inner))).text;
     // The arrow PowerPoint makes of -->, a smiley, and Greek letters in the Symbol font.
@@ -141,6 +159,10 @@ describe('PowerPoint’s words', () => {
     const bullet = (pPr: string) => only(shape(box, body(para(words('x'), `<a:pPr>${pPr}</a:pPr>`)))).text!.paragraphs[0].bullet!.text;
     expect(bullet('<a:buFont typeface="Wingdings"/><a:buChar char="ü"/>')).toBe('✓');
     expect(bullet('<a:buFont typeface="Wingdings"/><a:buChar char="§"/>')).toBe('▪');
+    // Old PowerPoint's own, and the one of its formulas.
+    expect(bullet('<a:buFont typeface="Monotype Sorts"/><a:buChar char="n"/>')).toBe('■');
+    expect(bullet('<a:buFont typeface="ZapfDingbats"/><a:buChar char="4"/>')).toBe('✔');
+    expect(text(para(words('K', '<a:latin typeface="MT Extra"/>')))).toBe('…');
     expect(bullet('<a:buFont typeface="Arial"/><a:buChar char="–"/>')).toBe('–');
   });
 
@@ -279,6 +301,32 @@ describe('PowerPoint’s pictures', () => {
       `<p:oleObj><p:embed/><p:pic><p:nvPicPr/><p:blipFill><a:blip r:embed="rId5"/></p:blipFill><p:spPr/></p:pic></p:oleObj>`,
     );
     expect(only<DeckPicture>(sheet, image)).toMatchObject({ kind: 'picture', image: 'ppt/media/image1.png', w: 400, h: 300 });
+  });
+
+  it('of objects from PowerPoint 2007 are in a drawing of their own', () => {
+    const object = (spid: string) =>
+      `<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="0" y="0"/><a:ext cx="${px(400)}" cy="${px(300)}"/></p:xfrm><a:graphic><a:graphicData><p:oleObj spid="${spid}" name="Equation" r:id="rId7"><p:embed/></p:oleObj></a:graphicData></a:graphic></p:graphicFrame>`;
+    const VML = 'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office"';
+    const files = {
+      'ppt/drawings/vmlDrawing1.vml': `<xml ${VML}><v:shape id="_x0000_s1026"><v:imagedata o:relid="rId1" o:title=""/></v:shape><v:shape id="Object 3" o:spid="_x0000_s1027"><v:imagedata o:relid="rId2" croptop="6554f" cropright=".25"/></v:shape></xml>`,
+      'ppt/drawings/_rels/vmlDrawing1.vml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${[
+        1, 2,
+      ]
+        .map((n) => `<Relationship Id="rId${n}" Type="${REL}/image" Target="../media/image${n}.wmf"/>`)
+        .join('')}</Relationships>`,
+      'ppt/media/image1.wmf': 'one',
+      'ppt/media/image2.wmf': 'two',
+    };
+    const rels: [string, string, string][] = [['rId9', 'vmlDrawing', '../drawings/vmlDrawing1.vml']];
+    const slide = slideOf(object('_x0000_s1026') + object('_x0000_s1027') + object('_x0000_s9999'), { files, rels });
+    expect(slide.elements).toHaveLength(2);
+    expect(slide.elements[0]).toMatchObject({ kind: 'picture', image: 'ppt/media/image1.wmf', w: 400, h: 300 });
+    expect(slide.elements[0]).not.toHaveProperty('crop');
+    const { image: other, crop } = slide.elements[1] as DeckPicture;
+    expect(other).toBe('ppt/media/image2.wmf');
+    expect([crop!.l, Math.round(crop!.t * 1000) / 1000, crop!.r, crop!.b]).toEqual([0, 0.1, 0.25, 0]);
+    // The one that has none is one that can't be drawn.
+    expect(slide.undrawn).toBe(1);
   });
 });
 

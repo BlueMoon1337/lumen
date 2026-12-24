@@ -11,7 +11,7 @@ import { readZip } from './import/zip';
 import { editComing, joinStep, lastStep, undoBatch, type Step } from './history';
 import { getMediaBlob, putMediaBlob } from './media';
 import { notify } from './notices';
-import { decodeImage, releaseImage } from './pictures';
+import { decodePicture, releaseImage, type Picture } from './pictures';
 import * as ops from './slideOps';
 import { deckFileOf, isSlideshow } from './slideshows';
 import { useStore } from './store';
@@ -67,7 +67,7 @@ export async function loadEditable(p: Presentation, slide: Slide): Promise<Edita
  * Pictures decoded for the slides being edited, the one used last at the end. Only so many are
  * kept: a photo takes some 50 MB decoded, and a presentation can have a hundred.
  */
-const decoded = new Map<string, Promise<CanvasImageSource | null>>();
+const decoded = new Map<string, Promise<Picture | null>>();
 const KEEP_DECODED = 16;
 
 /** The pictures a slide's model uses: from its PowerPoint file, or stored in Lumen ("media:<id>"). */
@@ -81,11 +81,11 @@ export async function imagesFor(fileId: string | undefined, slide: DeckSlide): P
         image = (async () => {
           if (path.startsWith('media:')) {
             const blob = await getMediaBlob(path.slice(6));
-            return blob ? decodeImage(blob) : null;
+            return blob ? decodePicture(blob) : null;
           }
           if (!fileId) return null;
           const blob = fileImage(path, (await openDeck(fileId)).files);
-          return blob ? decodeImage(blob) : null;
+          return blob ? decodePicture(blob) : null;
         })();
         // A picture that couldn't be read is tried again next time, not remembered as failed.
         image.catch(() => decoded.delete(key));
@@ -101,7 +101,7 @@ export async function imagesFor(fileId: string | undefined, slide: DeckSlide): P
 
 /** Stores a picture added on a slide, for the model to use as "media:<id>". */
 export async function storeSlideImage(blob: Blob): Promise<{ id: string; w: number; h: number }> {
-  const image = await decodeImage(blob);
+  const image = await decodePicture(blob);
   if (!image) throw new Error('its format isn’t supported here, or its file is damaged. A PNG or JPEG works everywhere.');
   // An SVG that doesn't say its size takes a square one.
   const size = { w: image.width || 1000, h: image.height || 1000 };

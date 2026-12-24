@@ -477,11 +477,11 @@ Use **File ▸ Import ▸ PowerPoint or Keynote…**, **Import ▸ File…**, or
 
 - **PowerPoint (`.pptx`, `.ppsx`, `.pptm`, `.ppsm`)**, from PowerPoint, Google Slides or Keynote's export, on any computer. Lumen reads the file and draws each slide as a 1920×1080 picture:
   - the slide master's and layout's shapes, and backgrounds (colors, gradients, patterns, pictures);
-  - all of PowerPoint's built-in shapes and those drawn by hand, with their fills, lines, arrowheads and shadows; groups; pictures with their crops and color changes;
+  - all of PowerPoint's built-in shapes and those drawn by hand, with their fills, lines, arrowheads and shadows; groups; pictures with their crops and color changes, clip art (WMF and EMF) among them;
   - tables in their style, SmartArt, and the pictures of Excel sheets and other embedded objects;
   - text with its fonts, sizes, colors, outlines, highlights and shadows, bullets and numbering, tabs, columns, spacing and alignment, also on its side.
 
-  Animations, videos and charts aren't drawn, nor pictures in the old Windows and Mac formats (WMF, EMF, PICT) or, except on a Mac, TIFF. Lumen says so when a presentation has some, and what to do: paste them back in as pictures in PowerPoint. Fonts the computer doesn't have fall back to similar ones (install the presentation's fonts for the closest match). A slide that isn't 16:9 sits in the middle on black.
+  Animations, videos and charts aren't drawn, nor pictures in the old Mac format (PICT) or, except on a Mac, TIFF. Lumen says so when a presentation has some, and what to do: paste them back in as pictures in PowerPoint. Fonts the computer doesn't have fall back to similar ones (install the presentation's fonts for the closest match). A slide that isn't 16:9 sits in the middle on black.
 
 - **Keynote (`.key`)**, in the Mac desktop app with Keynote installed. Lumen asks Keynote to export the slides as pictures, and a PowerPoint copy to edit them from; the first time, macOS asks whether Lumen may control Keynote (change it later in **System Settings ▸ Privacy & Security ▸ Automation**). Elsewhere, export from Keynote with **File ▸ Export To ▸ PowerPoint** and import that.
 
@@ -607,6 +607,8 @@ src/
   layers.ts        the layers in clear-column order, clearing them, and the default Clear Groups
   heic.ts          recognising HEIC photos and converting them to JPEG (natively, or with libheif), and TIFF pictures on a Mac
   pictures.ts      opening pictures to draw on a canvas, a few at a time (a photo takes some 50 MB opened), and saving a canvas as one
+  metafile/        the clip art of old Windows programs (WMF, EMF and EMF+), which no web view shows: reading its drawing commands
+                   (wmf.ts, emf.ts, emfplus.ts) and carrying them out at the size it's shown (gdi.ts, plusPaint.ts, surface.ts)
   lineBreaks.ts    where a line of text may break and the order its words are drawn in, for text drawn on a canvas:
                    between words, in Chinese, Japanese and Korean, and from the right in Hebrew and Arabic
   volume.ts        how loud a video or track plays, before and after the capture takes its sound
@@ -634,6 +636,7 @@ src/
   import/          readers for ProPresenter .pro (protobuf + RTF), .proplaylist and .rvbible (zip of USX books),
                    PowerPoint .pptx (pptx.ts, with its colors, fills and lines in pptxStyle.ts, text in pptxText.ts, tables
                    in pptxTable.ts, symbol fonts' characters in symbols.ts, and a small XML reader in xml.ts),
+                   the encodings of text from before Unicode (charsets.ts),
                    and a zip reader that tolerates ProPresenter's Zip64 layout
   frame.ts         derives the OutputFrame from the store
   sync.ts          sends frames from the operator window to output windows (desktop app events or BroadcastChannel)

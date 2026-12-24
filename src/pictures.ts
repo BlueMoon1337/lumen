@@ -1,7 +1,20 @@
 /** Pictures decoded for drawing on a canvas: slide exports, the capture, PowerPoint slides. */
 
+/** A picture made of shapes rather than dots, which is drawn at the size it's shown (src/metafile). */
+export interface Drawing {
+  /** Its natural size. */
+  width: number;
+  height: number;
+  /** It, drawn for this many dots. */
+  at(width: number, height: number): CanvasImageSource;
+  /** Lets go of what it's drawn. */
+  close(): void;
+}
+
+export type Picture = CanvasImageSource | Drawing;
+
 /**
- * A picture ready to draw, or null if it can't be (EMF, say). An SVG, and a format the web view
+ * A picture ready to draw, or null if it can't be (PICT, say). An SVG, and a format the web view
  * only knows in a page (TIFF, on a Mac), is decoded by an <img>.
  */
 export async function decodeImage(blob: Blob): Promise<ImageBitmap | HTMLImageElement | null> {
@@ -26,6 +39,21 @@ export async function decodeImage(blob: Blob): Promise<ImageBitmap | HTMLImageEl
 }
 
 /**
+ * As `decodeImage`, and the clip art of old Windows programs (WMF, EMF) too. PowerPoint slides are
+ * drawn with these. It's told by what's in the file, which old presentations don't always name right.
+ */
+export async function decodePicture(blob: Blob): Promise<ImageBitmap | HTMLImageElement | Drawing | null> {
+  const image = await decodeImage(blob);
+  if (image) return image;
+  try {
+    const { readMetafile } = await import('./metafile');
+    return await readMetafile(new Uint8Array(await blob.arrayBuffer()), decodeImage);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The same picture as pixels, for drawing frame after frame: an <img> of an SVG is drawn from its
  * shapes every time. Sharp enough to fill `width` × `height`.
  */
@@ -41,8 +69,9 @@ export function asPixels(image: ImageBitmap | HTMLImageElement, width: number, h
 }
 
 /** Frees a decoded picture's memory now, rather than when the browser gets round to it. */
-export const releaseImage = (image: CanvasImageSource | null | undefined) => {
-  if (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap) image.close();
+export const releaseImage = (image: Picture | null | undefined) => {
+  if (!image) return;
+  if ('at' in image || (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap)) image.close();
 };
 
 /**
@@ -50,8 +79,8 @@ export const releaseImage = (image: CanvasImageSource | null | undefined) => {
  * decoded for the first slide with it and let go after the last. A photo takes some 50 MB decoded,
  * so a presentation of a hundred of them would run out of memory with all of them open at once.
  */
-export function picturesInTurn(used: string[][], load: (key: string) => Promise<CanvasImageSource | null>) {
-  const images = new Map<string, CanvasImageSource | null>();
+export function picturesInTurn(used: string[][], load: (key: string) => Promise<Picture | null>) {
+  const images = new Map<string, Picture | null>();
   const last = new Map<string, number>();
   used.forEach((keys, i) => keys.forEach((k) => last.set(k, i)));
   return {
