@@ -4551,6 +4551,102 @@ body.resizing-y * {
   outline-offset: 2px;
 }
 
+/* ---- Verse of the day ---- */
+
+/* Over any window that opens meanwhile: it's closed first. */
+.dialog-backdrop.verse-backdrop {
+  z-index: 110;
+}
+
+.dialog.verse-window {
+  width: min(560px, 100%);
+  /* A little of the highlight's light from above. */
+  background: radial-gradient(120% 90% at 50% 0, rgba(var(--pink-rgb), 0.16), transparent 70%) var(--panel);
+}
+
+.dialog.verse-window.two {
+  width: min(860px, 100%);
+}
+
+/* Close stays in view beside a passage too long for the window. */
+.verse-window .dialog-body {
+  gap: 24px;
+  overflow: hidden;
+}
+
+.verse-parts {
+  display: grid;
+  min-height: 0;
+  padding: 16px 16px 0;
+  overflow-y: auto;
+}
+
+.verse-window.two .verse-parts {
+  grid-template-columns: 1fr 1fr;
+}
+
+.verse-parts figure {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+}
+
+.verse-window.two figure {
+  padding: 0 24px;
+}
+
+.verse-window.two figure:first-child {
+  padding-inline-start: 0;
+}
+
+.verse-window.two figure:last-child {
+  padding-inline-end: 0;
+  border-inline-start: 1px solid var(--border);
+}
+
+.verse-parts blockquote {
+  margin: 0;
+  font-family: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
+  font-size: 23px;
+  line-height: 1.5;
+  color: #fff;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.verse-window.two blockquote {
+  font-size: 20px;
+}
+
+.verse-parts p {
+  margin: 0;
+}
+
+/* Beside a longer one, still in line with the other's. */
+.verse-parts figcaption {
+  margin-top: auto;
+  font-size: 14px;
+}
+
+/* One under the other where there isn't the width for two. */
+@media (max-width: 720px) {
+  .verse-window.two .verse-parts {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .verse-window.two figure,
+  .verse-window.two figure:last-child {
+    padding: 0;
+    border: 0;
+  }
+}
+
+.verse-settings .field-row > select {
+  width: 280px;
+}
+
 /* ---- Checkerboard for transparent slides ---- */
 
 .checker {

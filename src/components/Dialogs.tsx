@@ -21,6 +21,7 @@ import { appExportFormats, exportApp, failed, saveBytes } from './fileCommands';
 import { openContextMenu } from './ContextMenu';
 import { PairedPlayers } from './PlayerPairing';
 import { Dialog, IconButton, pickFiles, NameInput } from './ui';
+import { VerseOfDaySection } from './VerseOfDay';
 
 const HIGHLIGHTS = [
   { id: 'pink', name: 'Pink', color: '#e6458b' },
@@ -501,6 +502,7 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
     <Dialog title="Settings" onClose={onClose} className="settings-dialog">
       {window.lumenDesktop && <UpdatesSection />}
       {window.lumenDesktop && <StartupSection />}
+      <VerseOfDaySection />
       <section className="settings-section">
         <h4>Presenting</h4>
         <div className="field-row">

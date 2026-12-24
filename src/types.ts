@@ -413,6 +413,11 @@ export interface Settings {
   lastBible?: string;
   /** Bible mode's choices (see bibleSettings in src/bibleSlides.ts for the defaults). */
   bible?: Partial<BibleSettings>;
+  /** Settings ▸ Verse of the Day: shown each time Lumen opens, unless turned off. */
+  verseOfDay?: boolean;
+  /** The Bible it's read from (an imported one's id or an online one's), and one shown beside it ('none' for none); Bible mode's when unset. */
+  verseBible?: string;
+  verseSecondBible?: string;
   /** Buttons under the preview that clear several layers at once; unset uses DEFAULT_CLEAR_GROUPS (src/layers.ts). */
   clearGroups?: ClearGroup[];
   /** Sizes the operator dragged the panes to; unset ones use the defaults (DEFAULT_PANES in Splitter.tsx). */

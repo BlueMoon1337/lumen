@@ -18,6 +18,7 @@ import { useStore, type AppState } from '../store';
 import { isSlideshow, slideWords } from '../slideshows';
 import { TAB_NAMES, type Presentation, type SpecialTab } from '../types';
 import { newlines, shortcutKey, typesCharacter } from '../util';
+import { isVerseShown } from '../verseOfDay';
 import { isAsking, onAskChange } from './Ask';
 import type { ContextEntries } from './ContextMenu';
 import {
@@ -314,12 +315,14 @@ export function enterEditMode() {
 const isHeader = (s: ReturnType<typeof st>, id: string) =>
   !!s.playlists.find((pl) => pl.id === s.activePlaylistId)?.items.some((it) => it.id === id && it.type === 'header');
 
+/** Whether a window or question is in front, which has the commands to itself. */
+const isCovered = () => !!st().dialog || !!st().editingThemeId || isAsking() || isVerseShown();
+
 export function editContext(active: Element | null = document.activeElement): EditContext {
   const el = textField(active);
   if (el) return { kind: 'text', el, saved: saveSelection(el) };
   const s = st();
-  // A window or question in front has the commands to itself.
-  if (s.dialog || s.editingThemeId || isAsking()) return { kind: 'none' };
+  if (isCovered()) return { kind: 'none' };
   const scope = active instanceof Element ? active.closest('[data-edit-scope]')?.getAttribute('data-edit-scope') : null;
   if (scope === 'library')
     return s.selectedPresentationId && !s.selectedPlaylistItemId
@@ -360,7 +363,7 @@ export function refocus(ctx: EditContext) {
 export function enabledCommands(ctx: EditContext): Set<EditCommand> {
   const on = new Set<EditCommand>(['spell-check']);
   const s = st();
-  if (!s.dialog && !s.editingThemeId && !isAsking()) on.add('search');
+  if (!isCovered()) on.add('search');
   switch (ctx.kind) {
     case 'text': {
       const selected = !!selectedText(ctx.el);

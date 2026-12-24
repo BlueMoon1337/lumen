@@ -1861,7 +1861,17 @@ export const useStore = create<AppState>()(
               replaced.map((b) => b.id),
               () => meta.id,
             );
-            return { bibles: [...s.bibles.filter((b) => !replaced.includes(b)), meta], settings: { ...settings, lastBible: meta.id } };
+            // The verse of the day's too.
+            const now = (id?: string) => (replaced.some((b) => b.id === id) ? meta.id : id);
+            return {
+              bibles: [...s.bibles.filter((b) => !replaced.includes(b)), meta],
+              settings: {
+                ...settings,
+                lastBible: meta.id,
+                verseBible: now(settings.verseBible),
+                verseSecondBible: now(settings.verseSecondBible),
+              },
+            };
           }),
         deleteBible: (id) => {
           quietly(deleteBibleText(id));

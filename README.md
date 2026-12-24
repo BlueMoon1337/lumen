@@ -143,6 +143,7 @@ npm run format       # Prettier
 - **ProPresenter import** of `.pro` presentations, `.proplaylist` playlists and `.rvbible` Bibles (see below).
 - **PowerPoint and Keynote import** into their own library, with their slides editable in Edit mode (see below).
 - **Bible mode**, laid out like ProPresenter's (see Bible below), from imported Bibles (offline) or public-domain translations via [bible-api.com](https://bible-api.com). A verse too long for the template at its font size goes over two or more slides (each labelled with the verse), split at the end of a sentence or clause, as in ProPresenter; a bigger font means shorter slides. Each split verse has its label in a color (Settings ▸ Split Verse Colors chooses the colors and their order), the next split verse in the next color.
+- **Verse of the day**: a well-known verse each time Lumen opens, from one Bible or from two side by side, such as English and Spanish (see Bible below).
 - **File menu** like ProPresenter's: new presentations, playlists and libraries; import songs, folders, media, text from the clipboard and Bibles; export presentations, bundles, text, slide images, playlists and themes (see The File menu below).
 - **Edit menu** like ProPresenter's, for text fields and for slides: select several slides (⌘-click, ⇧-click, Select All) and cut, copy, paste (or paste and match style), duplicate or delete them, or copy and paste their text style (see The Edit menu below).
 - **Deleting** that asks first for anything holding other things, goes straight away for a slide, and can always be undone (see Deleting below).
@@ -518,6 +519,8 @@ Click **Bible** in the toolbar. The slides area turns into ProPresenter's Bible 
 
 Translations online (WEB, KJV, ASV, BBE, YLT, Darby) need the internet and work with the same menus, using standard chapter and verse counts.
 
+**The verse of the day.** Each time Lumen opens, it shows a well-known passage, picked at random, from one Bible or from two side by side. It stays until it's closed, with **Close**, the ✕, <kbd>Return</kbd> or <kbd>Esc</kbd>, and it's only on the operator's window, never on the screens. **Settings ▸ Verse of the Day** turns it on or off, picks the **Bible** and the **Second Bible**, and has **Show One Now**. Until you pick, it reads from the translations Bible mode is set to. No passage comes round again until all of them have been shown, and with two Bibles it keeps to those both have under the same numbers, so the two always match (some Bibles number the Psalms differently). Without the internet and without a Bible of your own, Lumen just opens. The passages are listed at the top of `src/verseOfDay.ts`.
+
 ## Fonts
 
 Every font menu lists the system fonts, the fonts bundled with Lumen, and any you have added, plus **Font installed on this computer…** to use any other installed font by name.
@@ -617,6 +620,7 @@ src/
   fonts.ts         font menus, Copperplate fallback chain, reading font files, loading added fonts
   bible.ts         imported and online Bibles: storage, reference parsing (local + English book names), lookups
   bibleSlides.ts   Bible mode's slides: verses into the template's boxes, references, verse numbers, parallel translations
+  verseOfDay.ts    the verse of the day: its passages, picking and reading one, showing it as Lumen opens
   versification.ts chapter and verse counts of the 66 books, for online translations
   commands.ts      new presentation, file import (ProPresenter files, lyrics, Bibles, slideshows and Lumen's own)
   slideshows.ts    PowerPoint and Keynote presentations: their slides' words, the files they keep, which file a slide edits from
@@ -688,6 +692,7 @@ src/
                    #/output and #/stage show the first audience or stage screen, e.g. as a browser source in OBS
     StageView      a stage screen: its layout's objects
     BibleView      Bible mode: passage, translations, Verse/Reference boxes, options, slides, Save As
+    VerseOfDay     the verse of the day's window, and Settings ▸ Verse of the Day
     ThemeEditor, Dialogs
 src-tauri/          the desktop app (Tauri, Rust)
   src/displays.rs  display list with real names (macOS: from AppKit), hot-plug watcher

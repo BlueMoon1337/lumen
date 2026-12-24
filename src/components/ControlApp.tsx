@@ -48,6 +48,8 @@ import { Toolbar } from './Toolbar';
 import { hasOutsideFiles } from './ui';
 import { PairingPrompt } from './PlayerPairing';
 import { isSlideshow, ownFiles } from '../slideshows';
+import { closeVerse, isVerseShown, useVerse, verseOnOpening } from '../verseOfDay';
+import { VerseOfDay } from './VerseOfDay';
 
 // Record edits for undo from the start, before any view reads the store's actions.
 installHistory();
@@ -397,7 +399,12 @@ function PaneSplitters({
 function useWindowFileDrop() {
   useEffect(() => {
     const takes = (e: DragEvent) =>
-      !e.defaultPrevented && hasOutsideFiles(e) && !useStore.getState().dialog && !useStore.getState().editingThemeId && !isAsking();
+      !e.defaultPrevented &&
+      hasOutsideFiles(e) &&
+      !useStore.getState().dialog &&
+      !useStore.getState().editingThemeId &&
+      !isAsking() &&
+      !isVerseShown();
     const over = (e: DragEvent) => {
       if (!takes(e)) return;
       e.preventDefault();
@@ -529,6 +536,8 @@ function OperatorWindow() {
   useViewCommands();
   useWindowCommands();
   useEffect(() => startUpdateChecks(), []);
+  // Settings ▸ Verse of the Day.
+  useEffect(() => void verseOnOpening(), []);
   useEffect(
     () =>
       window.lumenDesktop?.onMenu((id) => {
@@ -541,7 +550,8 @@ function OperatorWindow() {
   useEffect(() => {
     void registerFonts(fonts);
   }, [fonts]);
-  useShortcuts(dialog === null && !editingTheme);
+  const verse = useVerse((s) => s.shown);
+  useShortcuts(dialog === null && !editingTheme && !verse);
   useEditKeys();
   useEditMenuState();
   usePresentationKeys();
@@ -635,6 +645,9 @@ function OperatorWindow() {
         {dialog === 'audioLibrary' && <AudioLibraryDialog onClose={() => setDialog(null)} />}
         {dialog === 'importLibrary' && <ImportLibraryDialog key={librarySeq} />}
         {editingTheme && <ThemeEditorDialog />}
+      </Guard>
+      <Guard of={verse} onError={closeVerse}>
+        <VerseOfDay />
       </Guard>
       <Notices />
       <ContextMenuHost />
