@@ -11,7 +11,10 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
+import { besideWords } from '../history';
 import { useStore } from '../store';
 import { applyStyles, resolveTheme } from '../theme';
 import { capitalizationOf, LINKED_SOURCES, LIST_STYLES, SHADOW_DEFAULTS } from '../textEffects';
@@ -118,6 +121,7 @@ export function Stepper({
   decimals = 0,
   suffix = '',
   label,
+  downFrom,
 }: {
   value: number;
   onChange: (value: number) => void;
@@ -127,6 +131,8 @@ export function Stepper({
   decimals?: number;
   suffix?: string;
   label: string;
+  /** What a step down goes from when that's less than the value: the size words are shown at, say, when their box has room for no more. */
+  downFrom?: () => number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const clamp = (v: number) => Math.max(min, Math.min(max, Number(v.toFixed(decimals))));
@@ -143,11 +149,20 @@ export function Stepper({
     latest.current = { value, onChange };
   });
   const by = (sign: 1 | -1) => {
-    const next = clamp(latest.current.value + sign * step);
-    if (next === latest.current.value) return false;
+    const { value: now } = latest.current;
+    const next = clamp((sign < 0 && downFrom ? Math.min(now, downFrom()) : now) + sign * step);
+    if (next === now) return false;
     latest.current.value = next;
     latest.current.onChange(next);
     return true;
+  };
+  // A number typed and not yet entered counts: a step goes from it (and from what it shows, so it's shown first).
+  const enter = () => {
+    const typed = draft === null ? NaN : parseFloat(draft);
+    setDraft(null);
+    if (!Number.isFinite(typed) || clamp(typed) === latest.current.value) return;
+    latest.current.value = clamp(typed);
+    flushSync(() => latest.current.onChange(clamp(typed)));
   };
   const repeat = useHeldRepeat();
   const arrow = (sign: 1 | -1) => ({
@@ -155,13 +170,7 @@ export function Stepper({
       if (e.button !== 0) return;
       // The focus stays where it was (the slide's text, say).
       e.preventDefault();
-      // A number typed and not yet entered counts: the arrow steps from it.
-      const typed = draft === null ? NaN : parseFloat(draft);
-      if (Number.isFinite(typed) && clamp(typed) !== latest.current.value) {
-        latest.current.value = clamp(typed);
-        latest.current.onChange(clamp(typed));
-      }
-      setDraft(null);
+      enter();
       repeat.start(() => by(sign));
     },
     // Letting go stops it, and so does sliding off the arrow.
@@ -180,7 +189,7 @@ export function Stepper({
           if (e.key === 'Enter') e.currentTarget.blur();
           else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault();
-            setDraft(null);
+            enter();
             by(e.key === 'ArrowUp' ? 1 : -1);
           }
         }}
@@ -325,14 +334,23 @@ function SpacingMenu({ theme, set }: { theme: Theme; set: (patch: TextStyle) => 
 const round = (v: number) => Math.round(v * 100) / 100;
 const MIN_SIZE = 3;
 
-export function TextTab({ presentation: p, slide }: { presentation: Presentation; slide: Slide }) {
+export function TextTab({
+  presentation: p,
+  slide,
+  shownAt,
+}: {
+  presentation: Presentation;
+  slide: Slide;
+  /** The size the slide's words are shown at: smaller than the size set when their box has room for no more. */
+  shownAt?: RefObject<number>;
+}) {
   const themes = useStore((s) => s.themes);
   const settings = useStore((s) => s.settings);
   const base = resolveTheme({ themes, settings }, p);
   const clipboard = useStore((s) => s.styleClipboard);
   const s = useStore.getState();
   const eff = applyStyles(base, p.style, slide.style);
-  const set = (patch: TextStyle) => s.updateSlide(p.id, slide.id, { style: { ...slide.style, ...patch } });
+  const set = (patch: TextStyle) => besideWords(() => s.updateSlide(p.id, slide.id, { style: { ...slide.style, ...patch } }));
   const cap = capitalizationOf(eff);
   const bold = eff.fontWeight >= 600;
 
@@ -410,7 +428,15 @@ export function TextTab({ presentation: p, slide }: { presentation: Presentation
             entries={faces}
             onChange={(v) => set({ fontWeight: parseInt(v, 10), italic: v.endsWith('i') })}
           />
-          <Stepper label="Font size" value={eff.fontSize} min={8} max={1000} onChange={(fontSize) => set({ fontSize })} />
+          <Stepper
+            label="Font size"
+            value={eff.fontSize}
+            min={8}
+            max={1000}
+            // From the size seen: from the one set, the words of a full box didn't change until it came down to that.
+            downFrom={() => shownAt?.current ?? Infinity}
+            onChange={(fontSize) => set({ fontSize })}
+          />
         </div>
         <div className="tt-row">
           <div className="seg tt-format">

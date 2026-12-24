@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BIBLE_DRAFT_ID } from './bibleSlides';
 import {
+  besideWords,
   clearHistory,
   editComing,
   installHistory,
@@ -13,6 +14,7 @@ import {
   useHistory,
 } from './history';
 import { notify, useNotices } from './notices';
+import { editorHistoryState, editorStep, recordStep, trackEditor } from './richText';
 import { useStore, type LibraryData } from './store';
 
 installHistory();
@@ -77,6 +79,58 @@ describe('undo and redo', () => {
     useNotices.setState({ notices: [] });
     runHistoryCommand('undo');
     expect(said()).toEqual([]);
+    vi.unstubAllGlobals();
+  });
+
+  it('takes back a size changed while a slide’s words are edited, in its turn with the typing', () => {
+    class Editor {
+      innerHTML = 'a';
+      addEventListener() {}
+      dispatchEvent() {}
+    }
+    vi.stubGlobal('HTMLElement', Editor);
+    vi.stubGlobal('Event', class {});
+    vi.stubGlobal('window', { getSelection: () => null });
+    vi.useFakeTimers();
+    const get = make('[Verse 1]\na');
+    const slide = get().groups[0].slides[0].id;
+    clearHistory();
+    const size = () => get().groups[0].slides[0].style?.fontSize;
+    const resize = (fontSize: number) => besideWords(() => s().updateSlide(get().id, slide, { style: { fontSize } }));
+    vi.stubGlobal('document', { activeElement: null });
+    resize(50);
+    vi.advanceTimersByTime(5000);
+    const editor = new Editor() as unknown as HTMLElement;
+    trackEditor(editor, { weight: 400, italic: false });
+    vi.stubGlobal('document', { activeElement: editor });
+    // The arrow held down: one step.
+    for (const px of [51, 52, 53]) resize(px);
+    recordStep(editor);
+    editor.innerHTML = 'ab';
+    vi.advanceTimersByTime(5000);
+    resize(54);
+    const now = () => [size(), editor.innerHTML];
+    const step = (command: 'undo' | 'redo') => (vi.advanceTimersByTime(5000), editorStep(editor, command), now());
+    expect(editorHistoryState()).toEqual({ undo: 'Text Style', redo: null });
+    expect([step('undo'), step('undo'), step('undo')]).toEqual([
+      [53, 'ab'],
+      [53, 'a'],
+      [50, 'a'],
+    ]);
+    // What was done before the words were edited isn't theirs to take back.
+    expect(editorHistoryState()).toEqual({ undo: null, redo: 'Text Style' });
+    expect(step('undo')).toEqual([50, 'a']);
+    expect([step('redo'), step('redo'), step('redo')]).toEqual([
+      [53, 'a'],
+      [53, 'ab'],
+      [54, 'ab'],
+    ]);
+    expect(step('undo')).toEqual([53, 'ab']);
+    // Changed again by something else since, it's left alone.
+    step('redo');
+    s().updatePresentation(get().id, { title: 'Renamed' });
+    expect(step('undo')).toEqual([54, 'ab']);
+    expect(get().title).toBe('Renamed');
     vi.unstubAllGlobals();
   });
 

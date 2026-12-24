@@ -10,7 +10,16 @@ import { toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
 import { maskClip } from '../looks';
 import { useThumbnail, type ThumbnailSize } from '../thumbnails';
-import type { FrameBackground, OutputFrame, ScreenLook, SlideTransition, Theme, ThemeBackground, ThemeTextBox } from '../types';
+import type {
+  FrameBackground,
+  OutputFrame,
+  ScreenLook,
+  SlideTransition,
+  TextScaling,
+  Theme,
+  ThemeBackground,
+  ThemeTextBox,
+} from '../types';
 import { formatClock, formatDuration } from '../util';
 import { capitalizationOf, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shapeText, textShadowCss, ticks } from '../textEffects';
 
@@ -60,14 +69,15 @@ export function ScaledCanvas({
   );
 }
 
-const fitCache = new Map<string, number>();
+/** What's been measured of texts in their boxes: the largest size found to fit, and the smallest found not to. */
+const fitCache = new Map<string, { fits: number; fails: number }>();
 
+/** Everything a text's room in its box depends on, but for the size it's measured at. */
 function fitKey(text: string, caption: string | undefined, t: Theme) {
   return JSON.stringify([
     text,
     caption,
     t.fontFamily,
-    t.fontSize,
     t.fontWeight,
     t.italic,
     capitalizationOf(t),
@@ -77,13 +87,50 @@ function fitKey(text: string, caption: string | undefined, t: Theme) {
     !!t.boxColor,
     t.captionScale,
     t.letterSpacing,
-    t.scaling,
     t.linesOnly,
   ]);
 }
 
+/**
+ * Whether a text fits its box at a size, as `measure` says, asked only what isn't known yet: one
+ * that fits at a size fits at any smaller one. Without it, each step of the size arrows measured it
+ * all again. A null (it can't be told now) isn't kept.
+ */
+export function rememberedFit(key: string, measure: (px: number) => boolean | null) {
+  let known = fitCache.get(key);
+  if (!known) {
+    // Kept small: every text measured while typing would otherwise stay for the whole session.
+    if (fitCache.size > 4000) fitCache.clear();
+    fitCache.set(key, (known = { fits: 0, fails: Infinity }));
+  }
+  const at = known;
+  return (px: number) => {
+    if (px <= at.fits) return true;
+    if (px >= at.fails) return false;
+    const fits = measure(px);
+    if (fits !== null) at[fits ? 'fits' : 'fails'] = px;
+    return !!fits;
+  };
+}
+
 /** Largest font size the box takes when scaling text up (or up or down) to fit. */
 const MAX_FIT = 1000;
+
+/** The size a text is shown at: the one set, or the largest that `fits` as its Scaling has it. */
+export function scaledSize(size: number, scaling: TextScaling, fits: (px: number) => boolean): number {
+  if (scaling === 'none') return size;
+  // The largest size from lo (which fits) up to hi that fits.
+  const largest = (lo: number, hi: number) => {
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (fits(mid)) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  };
+  if (fits(size)) return scaling === 'down' ? size : largest(size, MAX_FIT);
+  return scaling === 'up' ? size : largest(8, size);
+}
 
 /** Output screens scroll Scrolling text; thumbnails and the editor show it still. */
 export const ScrollingText = createContext(false);
@@ -189,29 +236,36 @@ export function RichText({ text }: { text: string }) {
  * own caption box (a Bible template's Reference box), each shrinking to fit. An imported
  * PowerPoint or Keynote slide is its picture instead.
  */
-export function SlideText({ text, caption, theme, picture }: { text: string; caption?: string; theme: Theme; picture?: string }) {
+export function SlideText({ picture, ...words }: TextProps & { picture?: string }) {
+  const { text, caption, theme, onSize } = words;
   if (picture) return <SlideImage mediaId={picture} />;
   // Linked Text showing a clock or a countdown: the words tick.
-  if (ticks(theme, text)) return <TickingText text={text} caption={caption} theme={theme} />;
-  if (!theme.captionBox) return <FittedText text={text} caption={caption} theme={theme} />;
+  if (ticks(theme, text)) return <TickingText {...words} />;
+  if (!theme.captionBox) return <FittedText {...words} />;
   return (
     <>
-      <FittedText text={text} theme={theme} />
+      <FittedText text={text} theme={theme} onSize={onSize} />
       {caption && <FittedText text={caption} theme={captionBoxTheme(theme, theme.captionBox)} />}
     </>
   );
 }
 
-function TickingText({ text, caption, theme }: { text: string; caption?: string; theme: Theme }) {
+interface TextProps {
+  text: string;
+  caption?: string;
+  theme: Theme;
+  /** Told the size the text is shown at, now and whenever it changes: words typed over it have the same. */
+  onSize?: (px: number) => void;
+}
+
+function TickingText({ text, theme, ...rest }: TextProps) {
   const now = useNow(500);
   const timers = useContext(LinkedTimers);
-  return (
-    <SlideText text={resolveTokens(text, timers?.timer, now, timers?.videoClock)} caption={caption} theme={{ ...theme, linked: false }} />
-  );
+  return <SlideText text={resolveTokens(text, timers?.timer, now, timers?.videoClock)} theme={{ ...theme, linked: false }} {...rest} />;
 }
 
 /** Text in a theme's box, at the theme's font size, or scaled to fit the box (Scaling), or scrolling by (Scrolling). */
-function FittedText({ text: words, caption, theme }: { text: string; caption?: string; theme: Theme }) {
+function FittedText({ text: words, caption, theme, onSize }: TextProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
@@ -236,44 +290,34 @@ function FittedText({ text: words, caption, theme }: { text: string; caption?: s
     return () => ro.disconnect();
   }, []);
 
+  // Scrolling text goes past the box at its own size.
+  const scaling = scroll ? 'none' : (theme.scaling ?? 'down');
   useLayoutEffect(() => {
-    if (!key) return;
-    const cached = fitCache.get(key);
-    if (cached != null) return setSize(cached);
-    const box = boxRef.current;
+    const el = boxRef.current;
     const content = contentRef.current;
-    // Hidden (Show while editing): nothing to measure; it fits again when it's shown.
-    if (!box || !content || !box.clientWidth) return;
-    const cs = getComputedStyle(box);
-    const maxH = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    const maxW = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const fits = (px: number) => {
-      content.style.fontSize = `${px}px`;
-      return content.scrollHeight <= maxH + 1 && content.scrollWidth <= maxW + 1;
-    };
-    // The largest size from lo (which fits) up to hi that fits.
-    const largest = (lo: number, hi: number) => {
-      while (hi - lo > 1) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (fits(mid)) lo = mid;
-        else hi = mid;
+    if (!key || !el || !content) return;
+    let room: { w: number; h: number; hidden: boolean } | undefined;
+    const fits = rememberedFit(key, (px) => {
+      if (!room) {
+        const cs = getComputedStyle(el);
+        const [w, h] = [el.clientWidth, el.clientHeight];
+        room = {
+          w: w - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+          h: h - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom),
+          hidden: !w,
+        };
       }
-      return lo;
-    };
-    // Scrolling text goes past the box at its own size.
-    const scaling = scroll ? 'none' : (theme.scaling ?? 'down');
-    let best = theme.fontSize;
-    if (scaling !== 'none') {
-      const fitsAsSet = fits(best);
-      if (!fitsAsSet && scaling !== 'up') best = largest(8, theme.fontSize);
-      else if (fitsAsSet && scaling !== 'down') best = largest(theme.fontSize, MAX_FIT);
-    }
-    content.style.fontSize = `${best}px`;
-    // Kept small: every text measured while typing would otherwise stay for the whole session.
-    if (fitCache.size > 4000) fitCache.clear();
-    fitCache.set(key, best);
+      if (room.hidden) return null;
+      content.style.fontSize = `${px}px`;
+      return content.scrollHeight <= room.h + 1 && content.scrollWidth <= room.w + 1;
+    });
+    const best = scaledSize(theme.fontSize, scaling, fits);
+    // Hidden (Show while editing): there was nothing to measure; it fits again when it's shown.
+    if (room?.hidden) return;
+    if (room) content.style.fontSize = `${best}px`;
     setSize(best);
-  }, [key, theme.fontSize]);
+    onSize?.(best);
+  }, [key, theme.fontSize, scaling, onSize]);
 
   // Scrolling: from just past one edge of the box to just past the other, at its speed.
   const direction = theme.scrollDirection ?? 'left';

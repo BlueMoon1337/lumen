@@ -1,4 +1,6 @@
 import {
+  memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -6,9 +8,9 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
-  type HTMLAttributes,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { groupPresets, LABEL_SWATCHES, labelPresets, presentationLabels } from '../labels';
@@ -90,6 +92,8 @@ export function EditView() {
   const editSlideId = useStore((s) => s.editSlideId);
   const found = p ? findSlide(p, editSlideId) : null;
   const first = p?.groups[0]?.slides[0];
+  // The size the canvas shows the slide's words at, for the Text tab's arrows.
+  const shownAt = useRef(Infinity);
 
   // Land on the first slide when nothing (or a slide that no longer exists) is selected. A slide
   // that went from under the editor (an undone Duplicate or Add Slide) leaves it on the one
@@ -121,9 +125,9 @@ export function EditView() {
     <>
       <EditOutline presentation={p} showObjects />
       <main className="edit-center">
-        <EditCanvas presentation={p} slide={found?.slide ?? null} />
+        <EditCanvas presentation={p} slide={found?.slide ?? null} shownAt={shownAt} />
       </main>
-      <Inspector presentation={p} slide={found?.slide} group={found?.group} />
+      <Inspector presentation={p} slide={found?.slide} group={found?.group} shownAt={shownAt} />
     </>
   );
 }
@@ -181,33 +185,13 @@ export function EditOutline({ presentation: p, showObjects }: { presentation: Pr
                   <OutlineSlide
                     key={sl.id}
                     presentationId={p.id}
-                    slideId={sl.id}
+                    slide={sl}
+                    theme={slideTheme(base, p, sl)}
+                    number={start + i + 1}
                     ref={sl.id === selectedId ? selectedRef : undefined}
-                    className={`outline-slide ${mode === 'edit' && (sl.id === selectedId || chosen.includes(sl.id)) ? 'selected' : ''} ${sl.id === selectedId && mode === 'edit' ? 'editing' : ''}`}
-                    onClick={(e) => clickSlide(e, p.id, sl.id) && s.setUI({ mode: 'edit', editSlideId: sl.id, editTextSelected: false })}
-                    onContextMenu={(e) => {
-                      // Right-clicking a slide selects it, as in ProPresenter.
-                      selectForMenu(sl.id);
-                      if (mode === 'edit' && !chosen.includes(sl.id)) s.setUI({ editSlideId: sl.id, editTextSelected: false });
-                      openContextMenu(e, slideMenu(p, sl, g, { inEdit: mode === 'edit', anchor: e.currentTarget }));
-                    }}
-                  >
-                    <div className="outline-thumb">
-                      <SlidePreview
-                        text={sl.text}
-                        caption={sl.caption}
-                        theme={slideTheme(base, p, sl)}
-                        background={sl.background}
-                        media={sl.media}
-                        picture={sl.source?.picture}
-                      />
-                      <MediaBadge presentationId={p.id} slide={sl} />
-                      <TransitionBadge presentationId={p.id} slide={sl} />
-                    </div>
-                    <span className="outline-num">
-                      {start + i + 1}.{sl.label && <LabelTag label={sl.label} />}
-                    </span>
-                  </OutlineSlide>
+                    selected={mode === 'edit' && (sl.id === selectedId || chosen.includes(sl.id))}
+                    editing={mode === 'edit' && sl.id === selectedId}
+                  />
                 ))}
             </section>
           );
@@ -227,28 +211,69 @@ export function EditOutline({ presentation: p, showObjects }: { presentation: Pr
   );
 }
 
-/** A slide in the outline; images and videos can be dropped on it as its media cue. */
-function OutlineSlide({
+/**
+ * A slide in the outline; images and videos can be dropped on it as its media cue. Drawn again only
+ * when it's another itself: in a long presentation, drawing them all at each step of a slide's text
+ * size held the slide up.
+ */
+const OutlineSlide = memo(function OutlineSlide({
   presentationId,
-  slideId,
-  className,
-  children,
+  slide,
+  theme,
+  number,
+  selected,
+  editing,
   ref,
-  ...props
 }: {
   presentationId: string;
-  slideId: string;
-  className: string;
-  children: ReactNode;
+  slide: Slide;
+  theme: Theme;
+  number: number;
+  selected: boolean;
+  editing: boolean;
   ref?: Ref<HTMLDivElement>;
-} & Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'children'>) {
-  const { over, moveAt, ...drop } = useMediaDrop(presentationId, slideId, 'y');
+}) {
+  const { over, moveAt, ...drop } = useMediaDrop(presentationId, slide.id, 'y');
   return (
-    <div ref={ref} className={`${className} ${over ? 'drop-media' : ''} ${moveAt ? `move-${moveAt}` : ''}`} {...drop} {...props}>
-      {children}
+    <div
+      ref={ref}
+      className={`outline-slide ${selected ? 'selected' : ''} ${editing ? 'editing' : ''} ${over ? 'drop-media' : ''} ${moveAt ? `move-${moveAt}` : ''}`}
+      {...drop}
+      onClick={(e) =>
+        clickSlide(e, presentationId, slide.id) &&
+        useStore.getState().setUI({ mode: 'edit', editSlideId: slide.id, editTextSelected: false })
+      }
+      onContextMenu={(e) => {
+        const s = useStore.getState();
+        const p = s.presentations[presentationId];
+        const group = p && findSlide(p, slide.id)?.group;
+        if (!group) return;
+        const inEdit = s.mode === 'edit';
+        // Right-clicking a slide selects it, as in ProPresenter.
+        const chosen = s.selectedSlideIds.includes(slide.id);
+        selectForMenu(slide.id);
+        if (inEdit && !chosen) s.setUI({ editSlideId: slide.id, editTextSelected: false });
+        openContextMenu(e, slideMenu(p, slide, group, { inEdit, anchor: e.currentTarget }));
+      }}
+    >
+      <div className="outline-thumb">
+        <SlidePreview
+          text={slide.text}
+          caption={slide.caption}
+          theme={theme}
+          background={slide.background}
+          media={slide.media}
+          picture={slide.source?.picture}
+        />
+        <MediaBadge presentationId={presentationId} slide={slide} />
+        <TransitionBadge presentationId={presentationId} slide={slide} />
+      </div>
+      <span className="outline-num">
+        {number}.{slide.label && <LabelTag label={slide.label} />}
+      </span>
     </div>
   );
-}
+});
 
 // ---- Center: canvas ------------------------------------------------------
 
@@ -586,7 +611,7 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
   const slide = p ? findSlide(p, slideId)?.slide : undefined;
   const base = useBaseTheme(p!);
   const editorRef = useRef<HTMLDivElement>(null);
-  const measureRef = useRef<HTMLDivElement>(null);
+  // The size the slide's words are shown at (the slide is drawn underneath, hidden), for those being typed.
   const [size, setSize] = useState<number | null>(null);
   const theme = p && slide ? slideTheme(base, p, slide) : null;
   const scale = QUICK_W / CANVAS_W;
@@ -609,13 +634,6 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The size the slide's text fits at (measured from the slide drawn underneath), for the words being typed.
-  useLayoutEffect(() => {
-    const content = measureRef.current?.querySelector<HTMLElement>('.slide-content');
-    const px = parseFloat(content?.style.fontSize ?? '');
-    if (px && px !== size) setSize(px);
-  });
-
   if (!p || !slide || !theme) return null;
   const fill = toFrameBackground(slide.background ?? theme.background);
   return (
@@ -627,8 +645,8 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
         <div className="edit-slide-inner" style={{ width: CANVAS_W, height: CANVAS_H, transform: `scale(${scale})` }}>
           <div className="fill checker" />
           {slide.media ? <MediaStill mediaId={slide.media} /> : fill && <BackgroundFill bg={fill} />}
-          <div ref={measureRef} className="fill" style={{ visibility: 'hidden' }}>
-            <SlideText text={slide.text} caption={slide.caption} theme={theme} />
+          <div className="fill" style={{ visibility: 'hidden' }}>
+            <SlideText text={slide.text} caption={slide.caption} theme={theme} onSize={setSize} />
           </div>
           <div className="slide-box" style={slideBoxStyle(theme)}>
             <div
@@ -721,13 +739,31 @@ function BackgroundPicker({
   );
 }
 
-export function EditCanvas({ presentation: p, slide }: { presentation: Presentation; slide: Slide | null }) {
+function EditCanvas({
+  presentation: p,
+  slide,
+  shownAt,
+}: {
+  presentation: Presentation;
+  slide: Slide | null;
+  /** Set to the size the slide's words are shown at. */
+  shownAt: RefObject<number>;
+}) {
   const group = slide ? findSlide(p, slide.id)?.group : undefined;
   const areaRef = useRef<HTMLDivElement>(null);
-  const slideRef = useRef<HTMLDivElement>(null);
   const [area, setArea] = useState({ w: 0, h: 0 });
   const [editing, setEditing] = useState(false);
-  const [editSize, setEditSize] = useState(0);
+  /** The words typed so far, while they're being edited: the slide underneath, hidden, has them too, to fit them to their box. */
+  const [typed, setTyped] = useState<string | null>(null);
+  /** The size the slide's words are shown at, which those being typed have too: it follows the Text tab, and the typing. */
+  const [size, setSize] = useState<number | null>(null);
+  const onSize = useCallback(
+    (px: number) => {
+      setSize(px);
+      shownAt.current = px;
+    },
+    [shownAt],
+  );
   const [draft, setDraft] = useState<Theme['inset'] | null>(null);
   const [picker, setPicker] = useState<'image' | 'video' | 'color' | null>(null);
   const draftRef = useRef(draft);
@@ -787,8 +823,7 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
   const startEditing = (at?: { x: number; y: number }) => {
     if (!slide) return;
     setCaretAt(at ?? null);
-    const rendered = slideRef.current?.querySelector<HTMLElement>('.slide-content');
-    setEditSize(parseFloat(rendered?.style.fontSize ?? '') || theme.fontSize);
+    setTyped(null);
     s.setUI({ editTextSelected: true });
     setEditing(true);
   };
@@ -888,22 +923,30 @@ export function EditCanvas({ presentation: p, slide }: { presentation: Presentat
       </div>
       {slide ? (
         <>
-          <div ref={slideRef} className="edit-slide" style={{ left, top, width: cw, height: ch }}>
+          <div className="edit-slide" style={{ left, top, width: cw, height: ch }}>
             <div className="edit-slide-inner" style={{ width: CANVAS_W, height: CANVAS_H, transform: `scale(${scale})` }}>
               <div className="fill" style={{ background: '#202124' }} />
               {slide.media ? <MediaStill mediaId={slide.media} /> : fill && <BackgroundFill bg={fill} />}
               <div className="fill" style={{ visibility: editing ? 'hidden' : 'visible' }}>
                 <LinkedTimers.Provider value={{ timer, videoClock }}>
-                  <SlideText text={shown.linked ? linkedWords(slide) : slide.text} caption={slide.caption} theme={shown} />
+                  <SlideText
+                    text={editing ? (typed ?? slide.text) : shown.linked ? linkedWords(slide) : slide.text}
+                    caption={slide.caption}
+                    theme={shown}
+                    onSize={onSize}
+                  />
                 </LinkedTimers.Provider>
               </div>
               {editing && (
                 <TextEditor
                   theme={theme}
-                  fontSize={editSize}
+                  fontSize={size ?? theme.fontSize}
                   initial={slide.text}
                   caretAt={caretAt}
-                  onTyping={(text) => keepTyping({ field: 'slide', presentation: p.id, slide: slide.id, before: slide.text, text })}
+                  onTyping={(text) => {
+                    setTyped(text);
+                    keepTyping({ field: 'slide', presentation: p.id, slide: slide.id, before: slide.text, text });
+                  }}
                   onSave={(text) => text !== slide.text && s.updateSlide(p.id, slide.id, { text })}
                   onDone={(text) => {
                     setEditing(false);
@@ -961,12 +1004,15 @@ export function Inspector({
   group,
   tabs = ['presentation', 'slide', 'text'],
   footer,
+  shownAt,
 }: {
   presentation: Presentation;
   slide?: Slide;
   group?: Group;
   tabs?: InspectorTab[];
   footer?: ReactNode;
+  /** For the Text tab (src/components/TextTab.tsx). */
+  shownAt?: RefObject<number>;
 }) {
   const textSelected = useStore((s) => s.editTextSelected);
   const [tab, setTab] = useState<InspectorTab>(tabs[0]);
@@ -990,7 +1036,8 @@ export function Inspector({
         {tab === 'presentation' && <PresentationTab presentation={p} />}
         {tab === 'slide' &&
           (slide && group ? <SlideTab presentation={p} slide={slide} group={group} /> : <p className="insp-empty">Select a slide.</p>)}
-        {tab === 'text' && (slide ? <TextTab presentation={p} slide={slide} /> : <p className="insp-empty">Select a slide.</p>)}
+        {tab === 'text' &&
+          (slide ? <TextTab presentation={p} slide={slide} shownAt={shownAt} /> : <p className="insp-empty">Select a slide.</p>)}
         {footer}
       </div>
     </aside>

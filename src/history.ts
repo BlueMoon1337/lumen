@@ -10,7 +10,7 @@
 import { create } from 'zustand';
 import { findMessage } from './countdowns';
 import { dismiss, notify } from './notices';
-import { editorStep, focusedEditor } from './richText';
+import { editorStep, focusedEditor, recordBeside } from './richText';
 import { useStore, type AppState } from './store';
 import { TAB_NAMES, type Presentation, type Settings, type SpecialTab } from './types';
 import { isTypingTarget } from './util';
@@ -364,6 +364,27 @@ export function joinStep<T>(step: Step, label: string, fn: () => T): T {
     depth--;
     current = null;
   }
+}
+
+/**
+ * Makes a change to a slide whose words are being edited, but not to them: their size, from the Text
+ * tab. While their editor has the focus, ⌘Z is its own, so the change is a step of that too.
+ */
+export function besideWords(change: () => void) {
+  const before = lastStep();
+  change();
+  const editor = focusedEditor();
+  let step = undoStack.at(-1);
+  // The arrow held down goes on with the same step.
+  if (!editor || !step || step === before) return;
+  recordBeside(editor, {
+    label: step.label,
+    // Unless something else changed since, which Undo takes back first, once the words are left.
+    back: () => void (undoStack.at(-1) === step && undo()),
+    again: () => {
+      if (redo()) step = undoStack.at(-1);
+    },
+  });
 }
 
 // ---- What each action is called in Edit ▸ Undo ----------------------------------------------

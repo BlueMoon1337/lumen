@@ -39,7 +39,7 @@ import {
 import { centerOn, snapToCenter, SNAP_PX } from '../snap';
 import { drawDeckSlide, deckImagePaths, fitTables, type Images } from '../deckRender';
 import { imagesFor, loadEditable, makeKeynoteEditable, NeedsKeynote, saveEditable, storeSlideImage } from '../deckSlides';
-import { readText, showBullets, showText } from '../deckTextDom';
+import { readText, resizeWords, selectedSize, showBullets, showText } from '../deckTextDom';
 import { textFrame } from '../deckShapes';
 import { convertPhotos } from '../heic';
 import { getMediaBlob, useMedia } from '../media';
@@ -65,6 +65,7 @@ import {
   type Handle,
 } from './EditView';
 import { FontSelect } from './FontSelect';
+import { Stepper } from './TextTab';
 import { Icon, pickFiles, Popover, shortcut } from './ui';
 
 const DIRS: Record<Exclude<Handle, 'move'>, HandleDir> = {
@@ -890,6 +891,34 @@ function ColorField({
 /** While typing, a button changes the selected words (keeping the selection), not the whole box. */
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 
+/** The size of the words selected in the box being typed in (none while it isn't), and how to change it. */
+function useTypedSize(editing: boolean) {
+  const [size, setSize] = useState<number | null>(null);
+  const box = () => document.querySelector<HTMLElement>('.deck-text-content');
+  useEffect(() => {
+    if (!editing) return setSize(null);
+    const update = () => {
+      const el = box();
+      if (el) setSize(selectedSize(el));
+    };
+    update();
+    document.addEventListener('selectionchange', update);
+    document.addEventListener('input', update);
+    return () => {
+      document.removeEventListener('selectionchange', update);
+      document.removeEventListener('input', update);
+    };
+  }, [editing]);
+  const resize = (to: number, before: DeckText) => {
+    const el = box();
+    if (!el) return;
+    resizeWords(el, to, before);
+    // As if typed: the box keeps what's in it when it's left, and the size shown here follows.
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  return { size, resize };
+}
+
 function ElementInspector({
   element: e,
   editingText,
@@ -912,6 +941,7 @@ function ElementInspector({
 }) {
   const text = e.kind === 'shape' ? e.text : undefined;
   const fmt = text ? textFormat(text) : null;
+  const typing = useTypedSize(editingText);
   const setText = (patch: Partial<TextFormat>, control?: string) =>
     onChange((x) => (x.kind === 'shape' && x.text ? { ...x, text: formatText(x.text, patch) } : x), control);
   const style = (cmd: 'bold' | 'italic' | 'underline', key: 'bold' | 'italic' | 'underline') =>
@@ -956,7 +986,14 @@ function ElementInspector({
               </Field>
               <Field label="Size">
                 <span className="pair">
-                  <NumberField label="Size" value={fmt.size} onCommit={(size) => setText({ size: Math.max(4, size) })} />
+                  <Stepper
+                    label="Font size"
+                    value={typing.size ?? fmt.size}
+                    min={4}
+                    max={4000}
+                    decimals={1}
+                    onChange={(size) => (typing.size ? typing.resize(size, text!) : setText({ size }, 'text size'))}
+                  />
                   <div className="seg">
                     <button onMouseDown={keepFocus} className={fmt.bold ? 'on' : ''} onClick={() => style('bold', 'bold')} title="Bold">
                       <b>B</b>
@@ -1023,7 +1060,7 @@ function ElementInspector({
               </Field>
               <p className="small-print muted">
                 {editingText
-                  ? 'Bold, italic, underline and the swatches change the selected words.'
+                  ? 'The size’s arrows, bold, italic, underline and the swatches change the selected words.'
                   : 'Double-click the box to type in it.'}
               </p>
             </>

@@ -167,8 +167,8 @@ const sameLook = (a: DeckRun, b: DeckRun) => !a.br && !b.br && JSON.stringify(lo
 const BLOCKS = new Set(['DIV', 'P', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE']);
 const ALIGNED = ['left', 'center', 'right', 'justify'] as const;
 
-/** The text an edited box now has. A paragraph typed in looks like the one it was split from, or else the one above. */
-export function readText(root: HTMLElement, before: DeckText): DeckText {
+/** The lines an edited box now has: each paragraph's element, if it's in one, and its words. */
+function linesIn(root: HTMLElement) {
   const lines: { block?: HTMLElement; runs: DeckRun[] }[] = [];
   let line: (typeof lines)[number] | null = null;
   const start = (block?: HTMLElement) => {
@@ -196,9 +196,13 @@ export function readText(root: HTMLElement, before: DeckText): DeckText {
   };
   walk(root);
   if (!lines.length) add(root, { text: '', br: true });
+  return lines;
+}
 
+/** The text an edited box now has. A paragraph typed in looks like the one it was split from, or else the one above. */
+export function readText(root: HTMLElement, before: DeckText): DeckText {
   let like = before.paragraphs[0];
-  const paragraphs = lines.map(({ block, runs: all }): DeckParagraph => {
+  const paragraphs = linesIn(root).map(({ block, runs: all }): DeckParagraph => {
     const own = block?.closest<HTMLElement>('[data-paragraph]');
     if (own) like = paragraphMade(own);
     const { empty: _empty, ...made } = like;
@@ -215,4 +219,86 @@ export function readText(root: HTMLElement, before: DeckText): DeckText {
     return { ...made, align, runs, ...(empty ? { emptySize: empty.size, empty } : {}) };
   });
   return { ...before, paragraphs: numbered(paragraphs) };
+}
+
+/** The selection in an edited box, if it's there. */
+function selectionIn(root: HTMLElement): Range | null {
+  const sel = window.getSelection();
+  const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+  return range && root.contains(range.commonAncestorContainer) ? range : null;
+}
+
+const isWords = (n: Node): n is Text | HTMLBRElement => (n.nodeType === Node.TEXT_NODE ? !!(n as Text).data : n.nodeName === 'BR');
+
+/** An edited box's words and line breaks, in order, and whether each is selected (at least in part). */
+function wordsIn(root: HTMLElement) {
+  const range = selectionIn(root);
+  const found: { words: Text | HTMLBRElement; selected: boolean }[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!isWords(n)) continue;
+    const { startContainer, startOffset, endContainer, endOffset } = range ?? {};
+    // A selection that only touches words, at their end or their start, has none of them.
+    const touches = (n === startContainer && startOffset === (n as Text).length) || (n === endContainer && endOffset === 0);
+    found.push({ words: n, selected: !!range && !range.collapsed && !touches && range.intersectsNode(n) });
+  }
+  return found;
+}
+
+const sizeOf = (words: Node) => parseFloat(getComputedStyle(words.parentElement!).fontSize);
+
+/** The size of the words selected in an edited box: the first of them, or those at the caret. */
+export function selectedSize(root: HTMLElement): number | null {
+  const all = wordsIn(root);
+  const at = selectionIn(root)?.startContainer;
+  const first = (all.find((w) => w.selected) ?? all.find((w) => w.words === at || at?.contains(w.words)) ?? all[0])?.words;
+  return first ? sizeOf(first) : null;
+}
+
+/**
+ * Gives the words selected in an edited box (all of them, when it's only a caret) a new size, the
+ * first of them `size` and the rest in proportion. They stay selected.
+ */
+export function resizeWords(root: HTMLElement, size: number, before: DeckText) {
+  const from = selectedSize(root);
+  if (!from) return;
+  const range = selectionIn(root);
+  const some = !!range && !range.collapsed;
+  const caret = range && { node: range.startContainer, offset: range.startOffset };
+  // Words selected in part are parted there, so the rest of them stay as they are.
+  if (some) {
+    const { startContainer, startOffset, endContainer, endOffset } = range;
+    if (endContainer instanceof Text && endOffset > 0 && endOffset < endContainer.length) endContainer.splitText(endOffset);
+    if (startContainer instanceof Text && startOffset > 0 && startOffset < startContainer.length) {
+      const rest = startContainer.splitText(startOffset);
+      range.setStart(rest, 0);
+    }
+  }
+  const all = wordsIn(root).map((w) => ({ ...w, size: sizeOf(w.words) }));
+  const chosen = all.filter((w) => !some || w.selected);
+  for (const { words, selected, size: was } of all) {
+    const to = !some || selected ? (was * size) / from : was;
+    let el = words.parentElement!;
+    // Words right in a paragraph take its size, which can change below: they get an element of their own, as part of a run does.
+    if (el === root || BLOCKS.has(el.tagName) || (to !== was && el.childNodes.length > 1)) {
+      el = document.createElement('span');
+      words.replaceWith(el);
+      el.append(words);
+    }
+    if (to !== was || !el.dataset.look) el.style.fontSize = `${to}px`;
+  }
+  // Their lines are as high as they'll be on the slide.
+  const now = readText(root, before);
+  linesIn(root).forEach(({ block }, i) => block && style(block, paragraphCss(now.paragraphs[i], now, now.paragraphs[i - 1])));
+  const sel = window.getSelection();
+  if (some && chosen.length) {
+    const [first, last] = [chosen[0].words, chosen.at(-1)!.words];
+    const again = document.createRange();
+    if (first instanceof Text) again.setStart(first, 0);
+    else again.setStartBefore(first);
+    if (last instanceof Text) again.setEnd(last, last.length);
+    else again.setEndAfter(last);
+    sel?.removeAllRanges();
+    sel?.addRange(again);
+  } else if (caret && root.contains(caret.node)) sel?.collapse(caret.node, caret.offset);
 }

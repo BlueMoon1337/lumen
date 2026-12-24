@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rememberedFit, scaledSize } from './components/Canvas';
 import { buildFrame } from './frame';
 import { textStyleOf } from './slideOps';
 import { useStore } from './store';
@@ -114,5 +115,38 @@ describe('the text box', () => {
     expect(slideBoxStyle({ ...theme, scaling: 'none' }).overflow).toBe('hidden');
     expect(slideBoxStyle({ ...theme, scaling: 'up' }).overflow).toBe('hidden');
     expect(slideBoxStyle({ ...theme, scrolling: true }, true).overflow).toBe('hidden');
+  });
+});
+
+describe('fitting text to its box', () => {
+  /** A text with room up to a size, counting how often it's measured. */
+  const text = (key: string, most: number) => {
+    const asked: number[] = [];
+    const fits = () => rememberedFit(key, (px) => (asked.push(px), px <= most));
+    return { asked, size: (set: number, scaling: Parameters<typeof scaledSize>[1] = 'down') => scaledSize(set, scaling, fits()) };
+  };
+
+  it('shows text at its size, or the largest that fits as its Scaling has it', () => {
+    const { size } = text('scaling', 126);
+    expect([60, 126, 127, 300].map((px) => size(px))).toEqual([60, 126, 126, 126]);
+    expect([60, 126, 300].map((px) => size(px, 'up'))).toEqual([126, 126, 300]);
+    expect([60, 126, 300].map((px) => size(px, 'fit'))).toEqual([126, 126, 126]);
+    expect([60, 300].map((px) => size(px, 'none'))).toEqual([60, 300]);
+  });
+
+  it('measures a text once at each new size, and not again past what fits or on the way back', () => {
+    const { asked, size } = text('steps', 126);
+    size(96);
+    for (let px = 97; px <= 200; px++) expect(size(px)).toBe(Math.min(px, 126));
+    expect(asked).toEqual(Array.from({ length: 32 }, (_, i) => 96 + i));
+    for (let px = 199; px >= 40; px--) expect(size(px)).toBe(Math.min(px, 126));
+    expect(asked).toHaveLength(32);
+  });
+
+  it('forgets a measurement that couldn’t be made: the text is hidden', () => {
+    expect(rememberedFit('hidden', () => null)(300)).toBe(false);
+    const { asked, size } = text('hidden', 500);
+    expect(size(300)).toBe(300);
+    expect(asked).toEqual([300]);
   });
 });

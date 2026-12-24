@@ -292,7 +292,14 @@ export function toggleMark(root: HTMLElement, mark: Mark, base: BaseStyle): bool
   return true;
 }
 
-type Snapshot = { html: string; sel: { start: number; end: number } | null };
+type Snapshot = { html: string; sel: { start: number; end: number } | null; beside?: BesideStep };
+
+/** A change made beside the words while they're being edited (the size they're shown at): how to take it back, and make it again. */
+export interface BesideStep {
+  label: string;
+  back: () => void;
+  again: () => void;
+}
 
 /**
  * A slide text editor's own Undo and Redo, for its typing and its formatting: ⌘Z and Edit ▸ Undo
@@ -367,6 +374,14 @@ function restore(root: HTMLElement, step: Snapshot) {
 /** A change about to be made to an editor by Lumen itself (a line break, pasted words), as a step of its Undo. */
 export const recordStep = (root: HTMLElement) => record(root, null);
 
+/** A change made beside the words, as a step of their editor's Undo: ⌘Z takes it back there and then, in its turn with the typing. */
+export function recordBeside(root: HTMLElement, beside: BesideStep) {
+  record(root, null);
+  const step = histories.get(root)?.undo.at(-1);
+  if (step) step.beside = beside;
+  changed();
+}
+
 /** The editor a change in several parts is being made to, as one step (oneStep). */
 let quiet: HTMLElement | null = null;
 
@@ -422,7 +437,8 @@ export function focusedEditor(): HTMLElement | null {
 export function editorHistoryState(): { undo: string | null; redo: string | null } | null {
   const el = focusedEditor();
   const h = el && histories.get(el);
-  return h ? { undo: h.undo.length ? 'Typing' : null, redo: h.redo.length ? 'Typing' : null } : null;
+  const name = (steps: Snapshot[]) => (steps.length ? (steps.at(-1)!.beside?.label ?? 'Typing') : null);
+  return h ? { undo: name(h.undo), redo: name(h.redo) } : null;
 }
 
 type StepSource = 'key' | 'menu' | 'browser';
@@ -444,9 +460,11 @@ export function editorStep(root: HTMLElement, command: 'undo' | 'redo', source: 
   const to = command === 'undo' ? h.redo : h.undo;
   const step = from.pop();
   if (step) {
-    to.push({ html: root.innerHTML, sel: selectionIn(root, h.base) });
+    to.push({ html: root.innerHTML, sel: selectionIn(root, h.base), beside: step.beside });
     h.last = null;
-    restore(root, step);
+    if (!step.beside) restore(root, step);
+    else if (command === 'undo') step.beside.back();
+    else step.beside.again();
   }
   changed();
   return true;
