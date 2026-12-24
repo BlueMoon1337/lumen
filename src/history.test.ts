@@ -12,6 +12,7 @@ import {
   undoBatch,
   useHistory,
 } from './history';
+import { notify, useNotices } from './notices';
 import { useStore, type LibraryData } from './store';
 
 installHistory();
@@ -53,6 +54,30 @@ describe('undo and redo', () => {
     undo();
     expect(get().title).toBe('Renamed');
     expect(get().groups[0].slides[1].media).toBe('later');
+  });
+
+  it('says what the last step was, however many are taken at once', () => {
+    vi.stubGlobal('HTMLElement', class {});
+    vi.stubGlobal('document', { activeElement: null });
+    const songs = ['One', 'Two', 'Three'].map(() => make());
+    clearHistory();
+    songs.forEach((get, i) => s().updatePresentation(get().id, { title: `Song ${i + 1}` }));
+    useNotices.setState({ notices: [] });
+    const said = () => useNotices.getState().notices.map((n) => n.text);
+    // Something else that was said stays up.
+    notify('Imported a song.', 'success');
+    for (let i = 0; i < 3; i++) runHistoryCommand('undo');
+    expect(said()).toEqual(['Imported a song.', 'Undo: Rename (Song)']);
+    runHistoryCommand('redo');
+    runHistoryCommand('redo');
+    expect(said()).toEqual(['Imported a song.', 'Redo: Rename (Song 2)']);
+    // With nothing left to undo, nothing's said.
+    runHistoryCommand('undo');
+    runHistoryCommand('undo');
+    useNotices.setState({ notices: [] });
+    runHistoryCommand('undo');
+    expect(said()).toEqual([]);
+    vi.unstubAllGlobals();
   });
 
   it('waits for an edit that takes a moment, rather than undo the one before it', async () => {

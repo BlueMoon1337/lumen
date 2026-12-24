@@ -9,7 +9,7 @@
  */
 import { create } from 'zustand';
 import { findMessage } from './countdowns';
-import { notify } from './notices';
+import { dismiss, notify } from './notices';
 import { editorStep, focusedEditor } from './richText';
 import { useStore, type AppState } from './store';
 import { TAB_NAMES, type Presentation, type Settings, type SpecialTab } from './types';
@@ -234,6 +234,9 @@ if (typeof document !== 'undefined')
     true,
   );
 
+/** The notice of the last step undone or redone. */
+let said = 0;
+
 /** Undo or redo from a key or menu, saying what changed. Typing in a text field (or a slide's words) undoes the typing instead. */
 export function runHistoryCommand(command: 'undo' | 'redo') {
   // Editing a slide's words: their own Undo (typing and formatting), not the presentation's.
@@ -258,7 +261,10 @@ export function runHistoryCommand(command: 'undo' | 'redo') {
     return;
   }
   const label = command === 'undo' ? undo() : redo();
-  if (label) notify(`${command === 'undo' ? 'Undo' : 'Redo'}: ${label}`, 'info', 2500);
+  if (!label) return;
+  // Only the last step's notice is up: with the keys held down, they'd fill the window.
+  dismiss(said);
+  said = notify(`${command === 'undo' ? 'Undo' : 'Redo'}: ${label}`, 'info', 2500);
 }
 
 export function clearHistory() {
