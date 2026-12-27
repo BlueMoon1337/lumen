@@ -17,6 +17,7 @@ import type {
   DeckSlide,
   DeckStroke,
   DeckText,
+  EditableSlide,
 } from './deck';
 import { numbered } from './deckNumbers';
 
@@ -172,8 +173,14 @@ export function addElement(slide: DeckSlide, e: DeckElement): { slide: DeckSlide
 
 // ---- Making new things --------------------------------------------------------------------------
 
-/** The text a new text box or shape starts with: the slide's own body text's look, or plain. */
-function textLook(slide: DeckSlide): DeckLook {
+/** The slide being changed: where new things go, and whether it's over something else or on white paper. */
+type Within = Pick<EditableSlide, 'slide' | 'transparent'>;
+
+/**
+ * The text a new text box or shape starts with: the slide's own body text's look, or plain: black,
+ * but white on a slide that's seen through, as those over a dark background or a video are.
+ */
+function textLook({ slide, transparent }: Within): DeckLook {
   const runs = slide.elements.flatMap(function all(e): DeckRun[] {
     if (e.kind === 'group') return e.children.flatMap(all);
     return e.kind === 'shape' && e.text && !e.template && e.placeholder !== 'title' && e.placeholder !== 'ctrTitle'
@@ -188,7 +195,7 @@ function textLook(slide: DeckSlide): DeckLook {
     italic: false,
     underline: false,
     strike: false,
-    color: r?.color ?? 'rgba(0, 0, 0, 1)',
+    color: r?.color ?? (transparent ? 'rgba(255, 255, 255, 1)' : 'rgba(0, 0, 0, 1)'),
     caps: false,
     baseline: 0,
   };
@@ -210,8 +217,9 @@ function paragraphOf(text: string, look: DeckLook, align: DeckParagraph['align']
 
 const plainBox = { rotation: 0, flipH: false, flipV: false };
 
-export function newTextBox(slide: DeckSlide, width: number, height: number, text = 'Text'): DeckShape {
-  const look = textLook(slide);
+export function newTextBox(on: EditableSlide, text = 'Text'): DeckShape {
+  const { width, height } = on;
+  const look = textLook(on);
   const h = look.size * 1.2 + 40;
   return {
     kind: 'shape',
@@ -235,8 +243,8 @@ export function newTextBox(slide: DeckSlide, width: number, height: number, text
 }
 
 /** Text to type in a shape that has none: white on a dark one, as PowerPoint's, or else the slide's usual. */
-export function newShapeText(slide: DeckSlide, shape: DeckShape): DeckText {
-  const look = textLook(slide);
+export function newShapeText(within: Within, shape: DeckShape): DeckText {
+  const look = textLook(within);
   const on = shape.fill?.kind === 'solid' ? hexOf(shape.fill.color) : null;
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(on?.hex.slice(i, i + 2) ?? '', 16));
   const color = !on || on.alpha < 0.5 ? look.color : 0.3 * r + 0.59 * g + 0.11 * b < 160 ? 'rgba(255, 255, 255, 1)' : 'rgba(0, 0, 0, 1)';

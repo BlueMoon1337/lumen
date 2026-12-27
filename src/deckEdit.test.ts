@@ -37,7 +37,7 @@ const rect = (x: number, y: number, w: number, h: number, extra: Partial<DeckSha
   ...extra,
 });
 const withText = (x: number, y: number, words: string, extra: Partial<DeckShape> = {}): DeckShape => {
-  const shape = newTextBox(slide([]), 1920, 1080, words);
+  const shape = newTextBox({ width: 1920, height: 1080, slide: slide([]) }, words);
   return { ...shape, x, y, ...extra };
 };
 const slide = (elements: DeckElement[]): DeckSlide => ({ background: null, elements, text: '', notes: '', hidden: false });
@@ -88,7 +88,7 @@ describe('the slide editor', () => {
   it('gives a shape’s first words the slide’s font, in a color that shows on it', () => {
     const body = withText(100, 300, 'Words');
     body.text!.paragraphs[0].runs[0] = { ...body.text!.paragraphs[0].runs[0], font: 'Arvo', size: 40, color: 'rgba(200, 0, 0, 1)' };
-    const look = (fill: DeckShape['fill']) => newShapeText(slide([body]), rect(0, 0, 100, 100, { fill })).paragraphs[0].empty;
+    const look = (fill: DeckShape['fill']) => newShapeText({ slide: slide([body]) }, rect(0, 0, 100, 100, { fill })).paragraphs[0].empty;
     expect(look({ kind: 'solid', color: 'rgba(68, 114, 196, 1)' })).toMatchObject({
       font: 'Arvo',
       size: 40,
@@ -97,6 +97,22 @@ describe('the slide editor', () => {
     expect(look({ kind: 'solid', color: 'rgba(255, 230, 0, 1)' })?.color).toBe('rgba(0, 0, 0, 1)');
     expect(look(null)?.color).toBe('rgba(200, 0, 0, 1)');
     expect(look({ kind: 'solid', color: 'rgba(0, 0, 0, 0.2)' })?.color).toBe('rgba(200, 0, 0, 1)');
+  });
+
+  it('starts new text in white on a slide that’s seen through, and in black on white paper', () => {
+    const red = withText(100, 300, 'Words');
+    red.text!.paragraphs[0].runs[0] = { ...red.text!.paragraphs[0].runs[0], color: 'rgba(200, 0, 0, 1)' };
+    const colors = (transparent: boolean | undefined, elements: DeckElement[]) => {
+      const on = { width: 1920, height: 1080, transparent, slide: slide(elements) };
+      const outline = rect(0, 0, 100, 100, { fill: null });
+      return [newTextBox(on).text!.paragraphs[0].runs[0].color, newShapeText(on, outline).paragraphs[0].empty?.color];
+    };
+    const [white, black, own] = ['rgba(255, 255, 255, 1)', 'rgba(0, 0, 0, 1)', 'rgba(200, 0, 0, 1)'];
+    expect(colors(true, [])).toEqual([white, white]);
+    expect(colors(undefined, [])).toEqual([black, black]);
+    // The slide's other words have a color already.
+    expect(colors(true, [red])).toEqual([own, own]);
+    expect(colors(undefined, [red])).toEqual([own, own]);
   });
 
   it('resizes from a handle, keeping the opposite side where it is', () => {

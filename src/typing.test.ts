@@ -59,14 +59,16 @@ describe('words being typed when Lumen closes', () => {
     expect(useStore.getState().presentations[p.id].groups[0].slides.map((s) => s.text)).toEqual(['One', 'Two', 'And more']);
   });
 
-  it('are in their PowerPoint text box, or the shape that had none', async () => {
+  it.each([undefined, true])('are in their PowerPoint text box, or the shape that had none (seen through: %s)', async (transparent) => {
+    deck.saved = [];
     const p = song();
     const slide = p.groups[0].slides[0].id;
     const box = { kind: 'shape', x: 0, y: 0, w: 100, h: 50, rotation: 0, preset: 'rect' };
     const elements = [{ ...box, text: undefined }];
-    const editable = { width: 1920, height: 1080, slide: { background: null, elements, text: '', notes: '', hidden: false } };
+    const slideOf = { background: null, elements, text: '', notes: '', hidden: false };
+    const editable = { width: 1920, height: 1080, transparent, slide: slideOf };
     deck.editable = editable as unknown as EditableSlide;
-    const empty = newShapeText(editable.slide as never, elements[0] as never);
+    const empty = newShapeText(editable as never, elements[0] as never);
     const typed = { ...empty, paragraphs: [{ ...empty.paragraphs[0], runs: [{ text: 'Hello' }] }] } as unknown as DeckText;
     keepTyping({ field: 'shape', presentation: p.id, slide, shape: 0, before: JSON.stringify(empty), text: typed });
     await resumeTyping();

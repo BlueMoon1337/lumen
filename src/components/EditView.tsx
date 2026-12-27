@@ -70,10 +70,16 @@ export function findSlide(p: Presentation, id: string | null): { group: Group; s
   return null;
 }
 
-function useBaseTheme(p: Presentation) {
+export function useBaseTheme(p: Presentation) {
   const themes = useStore((s) => s.themes);
   const settings = useStore((s) => s.settings);
   return resolveTheme({ themes, settings }, p);
+}
+
+/** What's behind a slide in the editors: its media cue, or else its background (its own, the presentation's or the theme's). */
+export function SlideBackdrop({ slide, theme }: { slide: Slide; theme: Theme }) {
+  const fill = toFrameBackground(slide.background ?? theme.background);
+  return slide.media ? <MediaStill mediaId={slide.media} /> : fill && <BackgroundFill bg={fill} />;
 }
 
 export function NoPresentation() {
@@ -635,7 +641,6 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
   }, []);
 
   if (!p || !slide || !theme) return null;
-  const fill = toFrameBackground(slide.background ?? theme.background);
   return (
     <div
       className="quick-edit"
@@ -644,7 +649,7 @@ export function QuickEdit({ presentationId, slideId }: { presentationId: string;
       <div className="quick-edit-slide" style={{ width: QUICK_W, height: (CANVAS_H * QUICK_W) / CANVAS_W }}>
         <div className="edit-slide-inner" style={{ width: CANVAS_W, height: CANVAS_H, transform: `scale(${scale})` }}>
           <div className="fill checker" />
-          {slide.media ? <MediaStill mediaId={slide.media} /> : fill && <BackgroundFill bg={fill} />}
+          <SlideBackdrop slide={slide} theme={theme} />
           <div className="fill" style={{ visibility: 'hidden' }}>
             <SlideText text={slide.text} caption={slide.caption} theme={theme} onSize={setSize} />
           </div>
@@ -871,7 +876,6 @@ function EditCanvas({
     }
   };
 
-  const fill = slide ? toFrameBackground(slide.background ?? theme.background) : null;
   // Linked Text: the box shows what it's linked to, ticking with the Timers tab and the live video.
   const timer = useStore((st) => st.timer);
   const videoClock = useVideoClock();
@@ -926,7 +930,7 @@ function EditCanvas({
           <div className="edit-slide" style={{ left, top, width: cw, height: ch }}>
             <div className="edit-slide-inner" style={{ width: CANVAS_W, height: CANVAS_H, transform: `scale(${scale})` }}>
               <div className="fill" style={{ background: '#202124' }} />
-              {slide.media ? <MediaStill mediaId={slide.media} /> : fill && <BackgroundFill bg={fill} />}
+              <SlideBackdrop slide={slide} theme={theme} />
               <div className="fill" style={{ visibility: editing ? 'hidden' : 'visible' }}>
                 <LinkedTimers.Provider value={{ timer, videoClock }}>
                   <SlideText

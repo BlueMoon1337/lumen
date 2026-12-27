@@ -123,6 +123,41 @@ describe('clip art on a slide', () => {
   });
 });
 
+describe('a slide', () => {
+  /** A slide of 400 × 200 with a red box in the middle, on a canvas that's blue. */
+  function drawn(deck: { transparent?: boolean }, background: DeckFill | null = null) {
+    const canvas = new TestCanvas();
+    [canvas.width, canvas.height] = [400, 200];
+    canvas.context.fillStyle = 'rgb(0, 0, 255)';
+    canvas.context.fillRect(0, 0, 400, 200);
+    const box: DeckShape = {
+      kind: 'shape',
+      x: 100,
+      y: 50,
+      w: 200,
+      h: 100,
+      rotation: 0,
+      flipH: false,
+      flipV: false,
+      geometry: { preset: 'rect', adjust: {} },
+      fill: { kind: 'solid', color: 'rgb(255, 0, 0)' },
+      stroke: null,
+    };
+    const slide = { background, elements: [box], text: '', notes: '', hidden: false };
+    drawDeckSlide(canvas.context as unknown as CanvasRenderingContext2D, { width: 400, height: 200, ...deck }, slide, new Map());
+    return [canvas.dot(10, 10), canvas.dot(200, 100)];
+  }
+
+  it('is on white paper, unless what’s behind it is to show', () => {
+    expect(drawn({})).toEqual([WHITE, RED]);
+    expect(drawn({ transparent: true })).toEqual([BLUE, RED]);
+    // Its own background hides what's behind it either way.
+    const black: DeckFill = { kind: 'solid', color: 'rgb(0, 0, 0)' };
+    expect(drawn({}, black)).toEqual([BLACK, RED]);
+    expect(drawn({ transparent: true }, black)).toEqual([BLACK, RED]);
+  });
+});
+
 describe('a presentation’s pictures', () => {
   it('are told by their names, clip art too', () => {
     const files = new Map(['png', 'JFIF', 'wmf', 'emz', 'pict'].map((kind) => [`ppt/media/a.${kind}`, new Uint8Array(1)] as const));

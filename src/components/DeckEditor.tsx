@@ -46,9 +46,11 @@ import { getMediaBlob, useMedia } from '../media';
 import { notify } from '../notices';
 import { deckFileOf } from '../slideshows';
 import { useStore } from '../store';
+import { slideTheme } from '../theme';
 import { endTyping, keepTyping } from '../typing';
 import type { Group, MediaItem, Presentation, Slide } from '../types';
 import { caretRangeAt, followPointer, newlines } from '../util';
+import { CANVAS_H, CANVAS_W, wholePlace } from './Canvas';
 import { openContextMenu, type ContextEntries } from './ContextMenu';
 import { setCanvasCommands, type EditCommand } from './editCommands';
 import {
@@ -60,8 +62,10 @@ import {
   PresentationTab,
   RULER,
   Rulers,
+  SlideBackdrop,
   SlideTab,
   TOOLBAR_SPACE,
+  useBaseTheme,
   type Handle,
 } from './EditView';
 import { FontSelect } from './FontSelect';
@@ -160,14 +164,14 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
   // Draw the slide (the text being typed is the text editor's, not the canvas's).
   useLayoutEffect(() => {
     const ctx = canvasRef.current?.getContext('2d');
-    if (!ctx || !shown) return;
+    if (!ctx || !base || !shown) return;
     const drawn =
       editingText && selected !== null
         ? updateElement(shown, selected, (e) => (e.kind === 'shape' ? { ...e, text: undefined } : e))
         : shown;
     ctx.clearRect(0, 0, width, height);
-    drawDeckSlide(ctx, { width, height }, drawn, images);
-  }, [shown, images, editingText, selected, width, height]);
+    drawDeckSlide(ctx, base, drawn, images);
+  }, [shown, images, editingText, selected, width, height, base]);
 
   // Fonts arriving later redraw the slide in them.
   useEffect(() => {
@@ -318,7 +322,8 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
     if (!element || element.kind !== 'shape' || selected === null || !shown) return;
     if (!element.text) {
       // A shape without text gets an empty paragraph to type into.
-      setWork(updateElement(shown, selected, (x) => ({ ...(x as DeckShape), text: newShapeText(shown, x as DeckShape) })));
+      const text = newShapeText({ ...base, slide: shown }, element);
+      setWork(updateElement(shown, selected, (x) => ({ ...(x as DeckShape), text })));
     }
     setEditingText(true);
   };
@@ -422,7 +427,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
         >
           {area.w > 0 && <Rulers left={left} top={top} scale={scale} width={area.w} height={area.h} />}
           <div className="float-toolbar" style={{ left: RULER + innerW / 2 }}>
-            <button title="Add a text box" disabled={!shown} onClick={() => shown && add(newTextBox(shown, width, height))}>
+            <button title="Add a text box" disabled={!shown} onClick={() => base && shown && add(newTextBox({ ...base, slide: shown }))}>
               <span className="ft-glyph">T</span>
             </button>
             <button title="Center the selected shape on the slide" disabled={!element || element.template} onClick={() => center()}>
@@ -505,7 +510,13 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
           ) : (
             <>
               <div className="edit-slide" style={{ left, top, width: cw, height: ch, background: '#202124' }}>
-                <canvas ref={canvasRef} width={width} height={height} style={{ width: cw, height: ch, display: 'block' }} />
+                {base?.transparent && <Behind presentation={p} slide={slide} of={base} width={cw} />}
+                <canvas
+                  ref={canvasRef}
+                  width={width}
+                  height={height}
+                  style={{ position: 'relative', width: cw, height: ch, display: 'block' }}
+                />
               </div>
               <div
                 className="deck-overlay"
@@ -616,13 +627,32 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
                 onCenter={center}
               />
             ) : shown ? (
-              <SlideDesign slide={shown} onChange={commit} />
+              <SlideDesign slide={shown} seeThrough={!!base?.transparent} onChange={commit} />
             ) : null)}
           {tab === 'slide' && <SlideTab presentation={p} slide={slide} group={group} />}
           {tab === 'presentation' && <PresentationTab presentation={p} />}
         </div>
       </aside>
     </>
+  );
+}
+
+/**
+ * What's behind a slide that's seen through (a ProPresenter slide's text boxes), as its thumbnail
+ * and the screens have it. A slide of another shape sits in the middle of the screen, so that's
+ * the part of it shown.
+ */
+function Behind({ presentation: p, slide, of, width }: { presentation: Presentation; slide: Slide; of: EditableSlide; width: number }) {
+  const theme = slideTheme(useBaseTheme(p), p, slide);
+  const at = wholePlace(of.width, of.height);
+  const scale = width / at.w;
+  return (
+    <div
+      className="edit-slide-inner"
+      style={{ left: -at.x * scale, top: -at.y * scale, width: CANVAS_W, height: CANVAS_H, transform: `scale(${scale})` }}
+    >
+      <SlideBackdrop slide={slide} theme={theme} />
+    </div>
   );
 }
 
@@ -1113,7 +1143,16 @@ function ElementInspector({
 }
 
 /** With nothing selected: the slide's own background. */
-function SlideDesign({ slide, onChange }: { slide: DeckSlide; onChange: (s: DeckSlide, control?: string) => void }) {
+function SlideDesign({
+  slide,
+  seeThrough,
+  onChange,
+}: {
+  slide: DeckSlide;
+  /** With no background of its own, what's behind it shows, not white paper. */
+  seeThrough: boolean;
+  onChange: (s: DeckSlide, control?: string) => void;
+}) {
   const bg = slide.background;
   return (
     <section className="insp-section">
@@ -1126,8 +1165,10 @@ function SlideDesign({ slide, onChange }: { slide: DeckSlide; onChange: (s: Deck
         onNone={() => onChange({ ...slide, background: null })}
       />
       <p className="small-print muted">
-        Click a shape, picture or text box to change it; the slide’s design (its master and layout) stays as it is. Add text, shapes and
-        pictures with the buttons above the slide.
+        {seeThrough
+          ? 'With None, what’s behind the slide shows: its media, or the presentation’s background. Click a text box, shape or picture to change it.'
+          : 'Click a shape, picture or text box to change it; the slide’s design (its master and layout) stays as it is.'}{' '}
+        Add text, shapes and pictures with the buttons above the slide.
       </p>
     </section>
   );

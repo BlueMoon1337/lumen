@@ -59,7 +59,7 @@ export async function resumeTyping(): Promise<void> {
   const editable = await loadEditable(p, slide);
   const shape = editable.slide.elements[typing.shape];
   // A shape without words had empty ones to type in.
-  if (shape?.kind !== 'shape' || JSON.stringify(shape.text ?? newShapeText(editable.slide, shape)) !== typing.before) return;
+  if (shape?.kind !== 'shape' || JSON.stringify(shape.text ?? newShapeText(editable, shape)) !== typing.before) return;
   const typed = updateElement(editable.slide, typing.shape, (e) => ({ ...(e as DeckShape), text: typing.text }));
   await saveEditable(p.id, slide.id, { ...editable, slide: typed });
 }
