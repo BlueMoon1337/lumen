@@ -5,6 +5,7 @@
  */
 import type { DeckBullet, DeckLook, DeckParagraph, DeckRun, DeckText } from '../deck';
 import { hasText, numbered } from '../deckNumbers';
+import { COPPERPLATE } from '../fonts';
 import { composed } from '../util';
 import { colorOf, type Ctx, EMU_PER_PT, fillOf, isOn, type Part, plainColor, shadowOf, strokeOf } from './pptxStyle';
 import { plainSymbols, symbolBullet } from './symbols';
@@ -111,6 +112,8 @@ function mergeRPr(into: Props, rPr: XmlElement | undefined): Props {
 
 /** Fonts the file names, as CSS lists with what's likely installed when they aren't. */
 const FONT_FALLBACKS: [RegExp, string][] = [
+  // A PC's Copperplate Gothic is a Mac's Copperplate, and the other way round.
+  [/^copperplate/i, COPPERPLATE],
   [/^arvo/i, '"Rockwell", "Roboto Slab", "Courier New", serif'],
   [/roboto condensed|narrow|condensed/i, '"Avenir Next Condensed", "Arial Narrow", "Roboto Condensed", "Helvetica Neue", sans-serif'],
   [/^calibri/i, '"Calibri", "Carlito", "Helvetica Neue", Arial, sans-serif'],

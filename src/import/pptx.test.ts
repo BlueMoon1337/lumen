@@ -1,6 +1,7 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { DeckElement, DeckShape } from '../deck';
+import { COPPERPLATE } from '../fonts';
 import { parsePptx } from './pptx';
 import { fontStack } from './pptxText';
 import { parseXml, path, attrOf } from './xml';
@@ -255,6 +256,11 @@ describe('fonts', () => {
   it('fall back to look-alikes', () => {
     expect(fontStack('Calibri')).toMatch(/^"Calibri", /);
     expect(fontStack('Roboto Condensed').split(', ').length).toBeGreaterThan(2);
+  });
+
+  it('take a Mac’s Copperplate for a PC’s Copperplate Gothic, or else Cinzel', () => {
+    expect(fontStack('Copperplate Gothic Bold')).toBe(`"Copperplate Gothic Bold", ${COPPERPLATE}`);
+    expect(fontStack('Copperplate')).toMatch(/^"Copperplate", .*"Copperplate Gothic Light".*, Cinzel, serif$/);
   });
 });
 
