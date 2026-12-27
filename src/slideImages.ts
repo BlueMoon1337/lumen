@@ -4,6 +4,7 @@
  */
 import { captionBoxTheme, CANVAS_H, CANVAS_W, wholePlace } from './components/Canvas';
 import { safeFileName } from './fileFormats';
+import { loadFamilies } from './fonts';
 import { isRtl, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
 import { getSequence } from './lyrics';
 import { getMediaBlob, isWhole, loadMedia } from './media';
@@ -404,20 +405,8 @@ function drawBackground(ctx: Ctx, bg: ThemeBackground, media: string | undefined
 }
 
 /** Waits for the fonts the slides use, so they're drawn in them rather than a fallback. */
-export async function loadFonts(themes: Theme[]) {
-  if (!document.fonts) return;
-  // Bold and italic words too (src/richText.ts), in the faces they're drawn in.
-  const wanted = new Set(
-    themes.flatMap((t) => [
-      fontOf(t, 40),
-      fontOf(t, 40, 400),
-      runFont(t, 40, t.fontWeight, { b: true, i: false }),
-      runFont(t, 40, t.fontWeight, { b: false, i: true }),
-      runFont(t, 40, t.fontWeight, { b: true, i: true }),
-    ]),
-  );
-  await Promise.all([...wanted].map((f) => document.fonts.load(f).catch(() => [])));
-}
+export const loadFonts = (themes: Theme[]): Promise<void> =>
+  loadFamilies(themes.flatMap((t) => [t.fontFamily, t.captionBox?.fontFamily ?? '']));
 
 /** Draws a slide, with its pictures (picturesOf) in `images`. */
 function drawSlide(ctx: Ctx, theme: Theme, slide: Drawn, images: Images) {

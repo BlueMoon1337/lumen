@@ -1,7 +1,27 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { COPPERPLATE, cssFamilyFor, faceName, fontLabel, fontValue, readFontInfo, splitFontCollection, styleFromName } from './fonts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  COPPERPLATE,
+  cssFamilyFor,
+  faceName,
+  fontLabel,
+  fontValue,
+  loadFamilies,
+  readFontInfo,
+  registerFonts,
+  splitFontCollection,
+  styleFromName,
+} from './fonts';
 import { useStore } from './store';
+
+// A font file added to Lumen takes a moment to read.
+vi.mock('./media', async (original) => ({
+  ...(await original<typeof import('./media')>()),
+  getMediaBlob: async () => {
+    await new Promise((done) => setTimeout(done, 5));
+    return new Blob(['font']);
+  },
+}));
 
 // ---- Build minimal OpenType files: a name table and an OS/2 table are all readFontInfo needs.
 
@@ -174,5 +194,41 @@ describe('added fonts', () => {
     expect(useStore.getState().fonts.map((f) => f.id)).toEqual(['b', 'c']);
     s.deleteFont('b');
     expect(useStore.getState().fonts.map((f) => f.id)).toEqual(['c']);
+  });
+});
+
+describe('waiting for fonts to draw in', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('loads every file of theirs, once those added to Lumen are in, and goes on without one that can’t load', async () => {
+    const loaded: string[] = [];
+    class Face {
+      constructor(
+        readonly family: string,
+        private readonly file: unknown,
+      ) {}
+      load = async () => {
+        loaded.push(typeof this.file === 'string' ? this.file : `${this.family}’s own`);
+        if (this.file === 'missing') throw new Error('it isn’t there');
+        return this;
+      };
+    }
+    vi.stubGlobal('FontFace', Face);
+    // Cinzel's letters are in several files, and some browsers give its name in quotes.
+    const bundled = [
+      new Face('Cinzel', 'latin'),
+      new Face('"Cinzel"', 'missing'),
+      new Face('Cinzel', 'latin-ext'),
+      new Face('Arvo', 'arvo'),
+    ];
+    vi.stubGlobal('document', { fonts: new Set(bundled) });
+    // As Lumen opens, with a file dropped on it.
+    void registerFonts([{ id: 'f', family: 'Harvest', weight: 400, italic: false, fileName: 'Harvest.ttf' }]);
+    await loadFamilies([COPPERPLATE, 'HARVEST, serif']);
+    expect(loaded).toEqual(['Harvest’s own', 'latin', 'missing', 'latin-ext', 'Harvest’s own']);
+  });
+
+  it('is over at once where there are none', async () => {
+    await expect(loadFamilies([COPPERPLATE])).resolves.toBeUndefined();
   });
 });

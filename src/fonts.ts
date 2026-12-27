@@ -275,6 +275,20 @@ export function registerFonts(fonts: FontMeta[]): Promise<void> {
   return queue;
 }
 
+/**
+ * Waits until a canvas can draw in some fonts (CSS family lists). Those bundled with Lumen only
+ * load when they're first used, and added ones as it opens: until then, a canvas draws in another
+ * font, and what's kept of that (an imported slide's picture) stays in it.
+ */
+export async function loadFamilies(families: string[]): Promise<void> {
+  await queue;
+  if (typeof document === 'undefined' || !document.fonts) return;
+  const wanted = families.join().toLowerCase();
+  // Every file of theirs: a Mac's web view leaves some of Cinzel's out of document.fonts.load().
+  const files = [...document.fonts].filter((f) => wanted.includes(f.family.replace(/["']/g, '').toLowerCase()));
+  await Promise.all(files.map((f) => f.load().catch(() => {})));
+}
+
 const WEIGHT_NAMES: Record<number, string> = {
   100: 'Thin',
   200: 'Extra Light',

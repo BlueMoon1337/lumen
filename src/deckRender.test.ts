@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeckElement, DeckFill, DeckPicture, DeckShape } from './deck';
-import { drawDeckSlide, fileImage } from './deckRender';
+import type { DeckBullet, DeckElement, DeckFill, DeckPicture, DeckRun, DeckShape } from './deck';
+import { drawDeckSlide, fileImage, fitWords, renderDeckSlide } from './deckRender';
 import { TestCanvas, TestImageData, TestPath, type Rgba } from './metafile/testCanvas';
 import type { Picture } from './pictures';
 
@@ -18,6 +18,26 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+/** A box in the middle of a slide of 400 × 200. */
+const box = {
+  x: 100,
+  y: 50,
+  w: 200,
+  h: 100,
+  rotation: 0,
+  flipH: false,
+  flipV: false,
+  geometry: { preset: 'rect', adjust: {} },
+  stroke: null,
+};
+const slideOf = (elements: DeckElement[], background: DeckFill | null = null) => ({
+  background,
+  elements,
+  text: '',
+  notes: '',
+  hidden: false,
+});
+
 describe('clip art on a slide', () => {
   /** Clip art of 100 × 50, red on its left and blue on its right, which remembers how large it was asked for. */
   function clipArt() {
@@ -34,21 +54,10 @@ describe('clip art on a slide', () => {
     const canvas = new TestCanvas();
     [canvas.width, canvas.height] = [400 * scale, 200 * scale];
     canvas.context.scale(scale, scale);
-    const slide = { background: null, elements, text: '', notes: '', hidden: false };
-    drawDeckSlide(canvas.context as unknown as CanvasRenderingContext2D, { width: 400, height: 200 }, slide, new Map([['art', art]]));
+    const context = canvas.context as unknown as CanvasRenderingContext2D;
+    drawDeckSlide(context, { width: 400, height: 200 }, slideOf(elements), new Map([['art', art]]));
     return canvas;
   }
-  const box = {
-    x: 100,
-    y: 50,
-    w: 200,
-    h: 100,
-    rotation: 0,
-    flipH: false,
-    flipV: false,
-    geometry: { preset: 'rect', adjust: {} },
-    stroke: null,
-  };
   const picture = (more: Partial<DeckPicture> = {}): DeckPicture => ({ kind: 'picture', image: 'art', ...box, ...more });
   const filled = (fill: Partial<DeckFill>): DeckShape => ({
     kind: 'shape',
@@ -130,20 +139,7 @@ describe('a slide', () => {
     [canvas.width, canvas.height] = [400, 200];
     canvas.context.fillStyle = 'rgb(0, 0, 255)';
     canvas.context.fillRect(0, 0, 400, 200);
-    const box: DeckShape = {
-      kind: 'shape',
-      x: 100,
-      y: 50,
-      w: 200,
-      h: 100,
-      rotation: 0,
-      flipH: false,
-      flipV: false,
-      geometry: { preset: 'rect', adjust: {} },
-      fill: { kind: 'solid', color: 'rgb(255, 0, 0)' },
-      stroke: null,
-    };
-    const slide = { background, elements: [box], text: '', notes: '', hidden: false };
+    const slide = slideOf([{ kind: 'shape', ...box, fill: { kind: 'solid', color: 'rgb(255, 0, 0)' } }], background);
     drawDeckSlide(canvas.context as unknown as CanvasRenderingContext2D, { width: 400, height: 200, ...deck }, slide, new Map());
     return [canvas.dot(10, 10), canvas.dot(200, 100)];
   }
@@ -155,6 +151,80 @@ describe('a slide', () => {
     const black: DeckFill = { kind: 'solid', color: 'rgb(0, 0, 0)' };
     expect(drawn({}, black)).toEqual([BLACK, RED]);
     expect(drawn({ transparent: true }, black)).toEqual([BLACK, RED]);
+  });
+});
+
+describe('the words on a slide', () => {
+  const run = (text: string, more: Partial<DeckRun> = {}): DeckRun => ({
+    text,
+    font: 'Cinzel, serif',
+    size: 40,
+    bold: false,
+    italic: false,
+    underline: false,
+    strike: false,
+    color: '#fff',
+    caps: false,
+    baseline: 0,
+    ...more,
+  });
+  const words = (runs: DeckRun[], bullet?: DeckBullet): DeckShape => ({
+    kind: 'shape',
+    ...box,
+    fill: null,
+    text: {
+      paragraphs: [
+        { align: 'left', marginLeft: 0, indent: 0, lineSpacing: { factor: 1 }, spaceBefore: 0, spaceAfter: 0, bullet, runs, emptySize: 40 },
+      ],
+      insets: { l: 0, t: 0, r: 0, b: 0 },
+      anchor: 'top',
+      wrap: true,
+      fontScale: 1,
+      lineReduction: 0,
+    },
+  });
+  /** A canvas in a browser with some web fonts, which take a moment to load once they're asked for. */
+  function browser(loaded: (family: string) => void) {
+    const canvas = Object.assign(new TestCanvas(), { toBlob: (done: BlobCallback) => done(new Blob(['picture'])) });
+    const face = (family: string) => ({
+      family,
+      load: async () => {
+        await new Promise((done) => setTimeout(done, 5));
+        loaded(family);
+      },
+    });
+    vi.stubGlobal('document', { createElement: () => canvas, fonts: new Set(['Cinzel', 'Harvest', 'Symbols', 'Unused'].map(face)) });
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    return canvas.context;
+  }
+
+  it('are drawn once all their fonts have loaded', async () => {
+    /** Each font, and how much had been drawn when it came. */
+    const loaded: [string, number][] = [];
+    const context = browser((family) => loaded.push([family, context.texts.length]));
+    const slide = slideOf([
+      words([run('Alone')], { text: '•', font: 'Symbols', scale: 1 }),
+      { kind: 'group', ...box, children: [words([run('Together', { font: '"Harvest", serif' })])] },
+    ]);
+    await renderDeckSlide({ width: 400, height: 200 }, slide, new Map(), 400, 200);
+    expect(loaded).toEqual([
+      ['Cinzel', 0],
+      ['Harvest', 0],
+      ['Symbols', 0],
+    ]);
+    expect(context.texts.map((t) => t.text)).toEqual(['•', 'Alone', 'Together']);
+  });
+
+  it('make a table’s rows as tall as they are in their font, once it has loaded', async () => {
+    let narrow = true;
+    const context = browser(() => (narrow = false));
+    const measured = context.measureText.bind(context);
+    // The font used until then has letters half as wide.
+    context.measureText = (text) => ({ ...measured(text), width: measured(text).width / (narrow ? 2 : 1) });
+    const table: DeckElement = { kind: 'group', ...box, table: true, children: [words([run('Songs of the Morning Light')])] };
+    const [fitted] = await fitWords([table]);
+    // Four lines of 48; in the other font, two.
+    expect(fitted.h).toBe(4 * 48);
   });
 });
 

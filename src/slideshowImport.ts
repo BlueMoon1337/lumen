@@ -108,7 +108,7 @@ const PICTURE_H = 1080;
 /** Reads a PowerPoint file and draws its slides. `progress` hears how many are done. */
 export async function readPowerPoint(file: File, progress?: (done: number, total: number) => void): Promise<ImportedSlideshow> {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const deck = readDeck(bytes);
+  const deck = await readDeck(bytes);
   const files = readZip(bytes, (n) => n.startsWith('ppt/media/'));
   const shown = deck.slides.map((s, i) => ({ s, number: i + 1 })).filter(({ s }) => !s.hidden);
   if (!shown.length) throw new Error('it has no slides to show');

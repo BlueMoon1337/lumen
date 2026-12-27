@@ -6,7 +6,7 @@
  */
 import type { Deck, DeckElement, DeckSlide, EditableSlide } from './deck';
 import { blankSlideLike, slideWordsOf, withWords } from './deckEdit';
-import { deckImagePaths, fileImage, fitTables, readDeck, renderDeckSlide, type Images } from './deckRender';
+import { deckImagePaths, fileImage, fitWords, readDeck, renderDeckSlide, type Images } from './deckRender';
 import { readZip } from './import/zip';
 import { editComing, joinStep, lastStep, undoBatch, type Step } from './history';
 import { getMediaBlob, putMediaBlob } from './media';
@@ -33,7 +33,7 @@ function openDeck(fileId: string): Promise<OpenDeck> {
       const blob = await getMediaBlob(fileId);
       if (!blob) throw new Error('The PowerPoint file this slide came from is missing, so it can’t be edited.');
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      return { deck: readDeck(bytes), files: readZip(bytes, (n) => n.startsWith('ppt/media/')) };
+      return { deck: await readDeck(bytes), files: readZip(bytes, (n) => n.startsWith('ppt/media/')) };
     })();
     open.catch(() => decks.delete(fileId));
     decks.set(fileId, open);
@@ -200,7 +200,7 @@ async function layOut(presentationId: string, slideId: string, step: Step) {
     const editable = await loadEditable(p, slide);
     const next = withWords(editable.slide, text);
     if (next) {
-      next.elements = next.elements.map(fitTables);
+      next.elements = await fitWords(next.elements);
       laid = await storeSlide({ ...editable, slide: next }, deckFileOf(p, slide), source.number);
     } else why = 'It has no text box: add one in Edit mode, and type its words there.';
   } catch (e) {

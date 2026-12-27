@@ -23,6 +23,7 @@ import { type Box, growRows } from './deckEdit';
 import { hasText } from './deckNumbers';
 import { parsePptx } from './import/pptx';
 import { geometryIn, isBox, textFrame } from './deckShapes';
+import { loadFamilies } from './fonts';
 import { isRtl, isSpace, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
 import { canvasBlob, type Picture } from './pictures';
 
@@ -601,6 +602,14 @@ function bulletFont(para: DeckParagraph, scale: number) {
   };
 }
 
+/** The fonts of the words and bullets in some elements, as CSS family lists. */
+const fontsIn = (elements: DeckElement[]): string[] =>
+  elements.flatMap((e) => {
+    if (e.kind === 'group') return fontsIn(e.children);
+    const paragraphs = (e.kind === 'shape' && e.text?.paragraphs) || [];
+    return paragraphs.flatMap((p) => [p.bullet?.font ?? '', ...p.runs.map((r) => r.font)]);
+  });
+
 /** A box's text in lines, one under the other and then on in the next column, from the top left of its text area. */
 function layoutText(ctx: Ctx, text: DeckText, w: number, h: number) {
   const { insets, fontScale: scale, columns = 1, columnGap = 0 } = text;
@@ -718,10 +727,16 @@ export function fitTables(e: DeckElement): DeckElement {
   });
 }
 
+/** A slide's elements, with the rows of its tables as tall as their words need in their fonts. */
+export async function fitWords(elements: DeckElement[]): Promise<DeckElement[]> {
+  await loadFamilies(fontsIn(elements));
+  return elements.map(fitTables);
+}
+
 /** A PowerPoint file's slides, ready to draw. */
-export function readDeck(bytes: Uint8Array): Deck {
+export async function readDeck(bytes: Uint8Array): Promise<Deck> {
   const deck = parsePptx(bytes);
-  return { ...deck, slides: deck.slides.map((s) => ({ ...s, elements: s.elements.map(fitTables) })) };
+  return { ...deck, slides: await Promise.all(deck.slides.map(async (s) => ({ ...s, elements: await fitWords(s.elements) }))) };
 }
 
 // ---- Elements ---------------------------------------------------------------------------------
@@ -825,6 +840,7 @@ export function drawDeckSlide(ctx: Ctx, deck: Size, slide: DeckSlide, images: Im
  * middle on black. A transparent one is a PNG, with nothing behind it.
  */
 export async function renderDeckSlide(deck: Size, slide: DeckSlide, images: Images, width = 1920, height = 1080): Promise<Blob> {
+  await loadFamilies(fontsIn(slide.elements));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
