@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adjustInset, centerInset } from './components/EditView';
+import { adjustInset, centerInset, RULER, rulerTicks } from './components/EditView';
 import { transitionState } from './components/TransitionPicker';
 import { buildFrame } from './frame';
 import { colorForGroup, getSequence, presentationToText, renamedGroups, renameRepeats } from './lyrics';
@@ -412,6 +412,23 @@ describe('output frame', () => {
     const after = buildFrame(useStore.getState()).background!;
     expect(after.key).not.toBe(before.key);
     expect(after).toMatchObject({ paused: false });
+  });
+});
+
+describe('the editors’ rulers', () => {
+  it('count from the slide’s edge, in 50s, saying the 500s', () => {
+    // The slide starts 236 px along the ruler, at half its size: 8 marks before it, from just past the ruler's own corner.
+    const ticks = rulerTicks(RULER + 216, 1000, 0.5, 50, 500);
+    expect(ticks[0]).toEqual({ pos: RULER + 16, v: -400, label: false });
+    expect(ticks.find((t) => t.v === 0)).toEqual({ pos: RULER + 216, v: 0, label: true });
+    expect(ticks.filter((t) => t.label).map((t) => t.v)).toEqual([0, 500, 1000, 1500]);
+  });
+
+  it('say 0, never -0, in a window so large that they start there', () => {
+    // Just less than one mark before the slide: rounding up gives -0.
+    const [first] = rulerTicks(RULER + 36, 2000, 0.725, 50, 500);
+    expect(first).toEqual({ pos: RULER + 36, v: 0, label: true });
+    expect(first.v.toLocaleString()).toBe('0');
   });
 });
 

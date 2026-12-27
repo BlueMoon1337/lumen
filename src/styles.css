@@ -6608,11 +6608,16 @@ h3.looks-name {
   background: var(--hover, rgba(255, 255, 255, 0.08));
 }
 
+/* Where it is, then its size and angle: all in one row, "306.3" was cut off. */
 .deck-nums {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-bottom: 8px;
+}
+
+.deck-nums .deck-num:nth-child(3) {
+  grid-column: 1;
 }
 
 .deck-num {
@@ -6625,6 +6630,7 @@ h3.looks-name {
 .deck-num input {
   width: 100%;
   min-width: 0;
+  color: var(--text);
 }
 
 .deck-arrange {

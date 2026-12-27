@@ -349,16 +349,20 @@ export function CenterGuides({
   );
 }
 
+/** A ruler's marks, from its start to its end: where they are, what they say, and whether they say it. */
+export function rulerTicks(origin: number, length: number, scale: number, minor: number, major: number) {
+  const out: { pos: number; v: number; label: boolean }[] = [];
+  // A ruler that starts at 0 starts at 0, not at the -0 that rounding up gives, which is written "-0".
+  const from = Math.ceil((RULER - origin) / scale / minor) * minor || 0;
+  const to = (length - origin) / scale;
+  for (let v = from; v <= to; v += minor) out.push({ pos: origin + v * scale, v, label: v % major === 0 });
+  return out;
+}
+
 export function Rulers({ left, top, scale, width, height }: { left: number; top: number; scale: number; width: number; height: number }) {
   const minor = 50 * scale >= 6 ? 50 : 100;
   const major = 500 * scale >= 60 ? 500 : 1000;
-  const ticks = (origin: number, length: number) => {
-    const out: { pos: number; v: number; label: boolean }[] = [];
-    const from = Math.ceil((RULER - origin) / scale / minor) * minor;
-    const to = (length - origin) / scale;
-    for (let v = from; v <= to; v += minor) out.push({ pos: origin + v * scale, v, label: v % major === 0 });
-    return out;
-  };
+  const ticks = (origin: number, length: number) => rulerTicks(origin, length, scale, minor, major);
   return (
     <>
       <svg className="ruler ruler-top" width={width} height={RULER}>
