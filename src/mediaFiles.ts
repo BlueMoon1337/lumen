@@ -8,7 +8,7 @@
  * - An item renamed has its file renamed after it.
  */
 import { placeOf } from './libraryFiles';
-import { leftAlone, mediaFileOf, reloadMedia, returning, setMediaFile, storedFiles, type MediaFile } from './media';
+import { leftAlone, mediaChanged, mediaFileOf, reloadMedia, returning, setMediaFile, storedFiles, type MediaFile } from './media';
 import { mimeFromName } from './mime';
 import { notify } from './notices';
 import { ownFiles } from './slideshows';
@@ -87,7 +87,10 @@ async function bringBack(id: string) {
   if (!holder) return;
   const name = await window.lumenDesktop!.bringBackMedia!(file.folder, holder);
   aside.delete(holder);
-  if (name !== null && name !== file.name) await setMediaFile(id, { ...file, name });
+  if (name === null) return;
+  // A screen showing the item asked for its file as Undo brought the item back, before it was there.
+  if (name === file.name) mediaChanged(id, 'back');
+  else await setMediaFile(id, { ...file, name });
 }
 
 /** What an item's file is called when the item is: its name, with the extension the file has (or one of the same kind in the name). */

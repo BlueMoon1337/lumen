@@ -312,10 +312,14 @@ describe('the files of deleted media', () => {
     expect((await lumen.loadMedia(clouds.id))?.url).toContain('/Media/Assets/Clouds.mp4');
     lumen.s().deleteMedia(clouds.id);
     await later();
+    const told = vi.fn();
+    lumen.mediaChangeListeners.add(told);
     lumen.undo();
     const shown = await lumen.loadMedia(clouds.id);
     expect(shown?.url).toContain('/Media/Assets/Clouds.mp4');
     expect(lumen.useMissingMedia.getState().ids).toEqual([]);
+    // The screens have it too: one that asked for it before it was there asks again.
+    expect(told.mock.calls).toEqual([[clouds.id, 'back']]);
     // Undone while the file is on its way out, too. (The next one's then stays.)
     const next = await lumen.add('Next.mp4');
     lumen.undoBatch('Delete 2 Items', () => [clouds, next].forEach((m) => lumen.s().deleteMedia(m.id)));

@@ -68,8 +68,14 @@ function setMissing(id: string, missing: boolean) {
 /** Bumped when an item's file changes (reconnected), so whatever shows it loads it again. */
 const useMediaVersions = create<Record<string, number>>(() => ({}));
 
-/** Told when an item's file changes (reconnected), so that its thumbnail is made and the screens load it again, or when it's `gone` for good. */
-export const mediaChangeListeners = new Set<(id: string, gone: boolean) => void>();
+/**
+ * What happened to an item's file: it's another one now (reconnected), so its thumbnail is made
+ * again and the screens load it again; it's back in its folder (Undo), so the screens do, which may
+ * have asked for it too early; or it's gone for good.
+ */
+export type MediaChange = 'new' | 'back' | 'gone';
+export const mediaChangeListeners = new Set<(id: string, change: MediaChange) => void>();
+export const mediaChanged = (id: string, change: MediaChange) => mediaChangeListeners.forEach((f) => f(id, change));
 
 /** How many times each item's file has changed, so a load begun before a change is ignored. */
 const generation = new Map<string, number>();
@@ -77,7 +83,7 @@ const generation = new Map<string, number>();
 /** Drops what's loaded for an item, so it loads again from its new file (and, when its contents
  * changed, makes its thumbnail again). */
 function forget(id: string, contentsChanged = true) {
-  if (contentsChanged) mediaChangeListeners.forEach((f) => f(id, false));
+  if (contentsChanged) mediaChanged(id, 'new');
   files.delete(id);
   generation.set(id, (generation.get(id) ?? 0) + 1);
   pending.delete(id);
@@ -219,7 +225,7 @@ export async function storeMediaFile(
 
 export const deleteMediaBlob = (id: string) => {
   // Its thumbnail goes with it (thumbnails.ts listens).
-  mediaChangeListeners.forEach((f) => f(id, true));
+  mediaChanged(id, 'gone');
   const cached = loaded.get(id);
   if (cached?.url.startsWith('blob:')) URL.revokeObjectURL(cached.url);
   loaded.delete(id);

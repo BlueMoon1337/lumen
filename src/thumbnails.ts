@@ -55,8 +55,9 @@ const making = new Map<string, Promise<Thumbnail | null>>();
 /** How many times each item's file has changed: a thumbnail begun before a change is thrown away. */
 const generation = new Map<string, number>();
 
-// A reconnected file gets a new thumbnail.
-mediaChangeListeners.add((id) => {
+// A reconnected file gets a new thumbnail. (One that's back in its folder is the same.)
+mediaChangeListeners.add((id, change) => {
+  if (change === 'back') return;
   generation.set(id, (generation.get(id) ?? 0) + 1);
   for (const key of SIZES.map((size) => keyOf(id, size))) {
     const t = ready.get(key);
