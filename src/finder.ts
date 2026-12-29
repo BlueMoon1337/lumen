@@ -9,7 +9,8 @@ import { openContextMenu, type ContextEntries } from './components/ContextMenu';
 import { deleteMedia } from './components/deleting';
 import { pickFiles } from './components/ui';
 import { convertPhotos } from './heic';
-import { getMediaBlob, keepsFiles, loadMedia, mediaFileOf, storeMediaFile, useMissingMedia } from './media';
+import { getMediaBlob, keepsFiles, loadMedia, mediaFileOf, storedAs, storeMediaFile, useMissingMedia } from './media';
+import { findMediaFiles } from './mediaFiles';
 import { dismiss, notify, renotify, slowNotice } from './notices';
 import { extensionForMime, mimeFromName } from './mime';
 import { useStore } from './store';
@@ -32,12 +33,9 @@ export function finderName(m: Pick<MediaItem, 'name' | 'mime'>): string {
 }
 
 /** Saves an item Lumen still keeps itself as a file in its folder (and plays it from there). */
-async function moveToFolder(m: MediaItem): Promise<boolean> {
-  if (await mediaFileOf(m.id)) return true;
-  const blob = await getMediaBlob(m.id);
-  if (!blob) return false;
-  await storeMediaFile(m.id, blob, finderName(m), m.kind, m.mime, { sameContents: true });
-  return true;
+async function moveToFolder(m: MediaItem) {
+  if ((await storedAs(m.id)) !== 'bytes') return;
+  await storeMediaFile(m.id, (await getMediaBlob(m.id))!, finderName(m), m.kind, m.mime, { sameContents: true });
 }
 
 /** Shows the items' files in Finder (the last one selected), offering to reconnect any that are missing. */
@@ -125,19 +123,20 @@ export function offerReconnect(e: MouseEvent | ReactMouseEvent, m: MediaItem) {
  * Media Lumen kept itself (everything before this version, in the desktop app) moves into its
  * folders: each item is saved as a file there, then played from it, which frees the space Lumen
  * held it in. Runs once at launch, a file at a time; anything that can't be moved stays as it was.
+ * Items that have nothing stored look for their file there.
  */
 export async function moveMediaToFolders(): Promise<void> {
   if (!canShowInFinder()) return;
-  const items = useStore.getState().media;
+  await findMediaFiles();
   const waiting: MediaItem[] = [];
-  for (const m of items) if (!(await mediaFileOf(m.id))) waiting.push(m);
+  for (const m of useStore.getState().media) if ((await storedAs(m.id)) === 'bytes') waiting.push(m);
   if (!waiting.length) return;
   const notice = notify(`Moving media into Documents ▸ Lumen ▸ Media (0 of ${waiting.length})…`, 'info', 0);
   let done = 0;
   let failed = 0;
   for (const m of waiting) {
     try {
-      if (!(await moveToFolder(m))) failed++;
+      await moveToFolder(m);
     } catch {
       failed++;
     }

@@ -269,7 +269,7 @@ In the desktop app it's in the menu bar; in a browser it's under **More ▸ File
   - **Themes…**: the themes you tick, as a `.lumenthemes` file, with their background media.
   - **Lumen App ▸ Disk Image… / Zip…** (desktop app): a copy of Lumen itself, to install on another computer. The disk image is like the downloaded one (the app, Applications and the Read Me); Windows exports a zip. Only the app goes: presentations, libraries and media stay in Documents ▸ Lumen.
 
-Importing a Lumen file adds its presentations as new ones (to the open library), and its playlist, themes and media. A theme or media file the library already has is shared rather than copied. Exports save through the system's Save panel in the desktop app, and as downloads in a browser. To move everything to another computer, use **Settings ▸ Back Up Library…** and **Restore Backup…**.
+Importing a Lumen file adds its presentations as new ones (to the open library), and its playlist, themes and media. A theme or media file the library already has is shared rather than copied. Exports save through the system's Save panel in the desktop app, and as downloads in a browser. To move everything to another computer, use **Settings ▸ Back Up Library…** and **Restore Backup…**. A backup doesn't include media: copy **Documents ▸ Lumen ▸ Media** to the same place on the other computer first, and the restored library finds its images, videos and tracks there.
 
 ## The Presentation menu
 
@@ -471,7 +471,7 @@ Use **File ▸ Import ▸ File…** (⇧⌘I), the import buttons in the Library
 | `.rvbible` (ProPresenter Bible)          | The whole translation, stored on this computer so lookups work offline. Pick it in **Bible** mode and type references in the Bible's language or in English: `Juan 3:16-18`, `Sal 23`, `1 Co 13`, `John 3:16`. A space works for the colon (`Juan 3 16`), a verse's part reads as the verse (`Juan 3:16a`), a book's number can be written as a word (`Primera de Juan 1:9`, `1ra Juan`, `First John`), and a range written out (`Juan 3:16 al 18`, `Efesios 2:8, 9`). Manage imported Bibles in Settings.                                                                                                                                                                                                                                                                                                                                                   |
 | `.txt`                                   | Lyrics in the Reflow format below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
-Songs already in your library (same title and slides) are reused rather than duplicated, so re-importing is safe. ProPresenter 6 files (`.pro6`) aren't supported yet. Bible text and media stay on the computer; library backups don't include them. Check that your licence covers projecting the translations you import.
+Songs already in your library (same title and slides) are reused rather than duplicated, so re-importing is safe. ProPresenter 6 files (`.pro6`) aren't supported yet. Bible text and media stay on the computer; library backups don't include them (a library restored on the same computer finds its media again in Documents ▸ Lumen ▸ Media). Check that your licence covers projecting the translations you import.
 
 ## Importing PowerPoint and Keynote
 
@@ -648,7 +648,7 @@ src/
   desktop.ts       connects the shared code to the desktop app (window.lumenDesktop)
   liveFrame.ts     pushes each new frame to output windows and the operator's monitor
   media.ts         IndexedDB storage for images and videos
-  mediaFiles.ts  the media's files in Documents ▸ Lumen follow the library: renamed with their items, out of Media ▸ Assets when those are deleted (back with Undo, and to the Trash at the next launch)
+  mediaFiles.ts  the media's files in Documents ▸ Lumen follow the library: renamed with their items, out of Media ▸ Assets when those are deleted (back with Undo, and to the Trash at the next launch), and found there again for a restored library
   mime.ts          what kind of file a media file is, by its name
   screens.ts       screen setup: matching outputs to displays, corner pin and color math
   outputs.ts       display detection and hot-plug, opening and closing output windows (desktop app windows or browser popups)

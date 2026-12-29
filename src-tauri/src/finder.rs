@@ -171,6 +171,13 @@ pub(crate) fn names(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The names of the files in a media folder, for finding those of items that have none (a backup's).
+#[tauri::command]
+pub async fn media_folder_files(app: AppHandle, folder: String) -> Result<Vec<String>, String> {
+    let dir = self::folder(&app, &folder)?;
+    Ok(names(&dir).into_iter().filter(|name| dir.join(name).is_file()).collect())
+}
+
 /// Moves a file into a folder under this name, or a numbered one when another file has it, and
 /// gives the name it got. One at a time, so that two files can't both find a name free.
 pub(crate) fn take_name(file: &Path, dir: &Path, name: &str) -> std::io::Result<String> {

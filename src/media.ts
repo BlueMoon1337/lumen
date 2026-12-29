@@ -121,6 +121,12 @@ export async function mediaFileOf(id: string): Promise<MediaFile | null> {
   return isMediaFile(value) ? value : null;
 }
 
+/** How an item is stored: as a file, by Lumen itself (as in a browser), or not at all. */
+export async function storedAs(id: string): Promise<'file' | 'bytes' | null> {
+  const value = await request<unknown>('readonly', (s) => s.get(id));
+  return value instanceof Blob ? 'bytes' : isMediaFile(value) ? 'file' : null;
+}
+
 /** The files stored items play from, by item, but for the items `skip` names. */
 export async function storedFiles(skip: (id: string) => boolean): Promise<Map<string, MediaFile>> {
   const ids = await request<IDBValidKey[]>('readonly', (s) => s.getAllKeys());

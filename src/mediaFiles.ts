@@ -8,13 +8,14 @@
  * - An item renamed has its file renamed after it.
  */
 import { placeOf } from './libraryFiles';
-import { leftAlone, mediaChanged, mediaFileOf, reloadMedia, returning, setMediaFile, storedFiles, type MediaFile } from './media';
+import { leftAlone, mediaChanged, mediaFileOf, reloadMedia, returning, setMediaFile, storedAs, storedFiles, type MediaFile } from './media';
 import { mimeFromName } from './mime';
 import { notify } from './notices';
 import { ownFiles } from './slideshows';
 import { useStore, type AppState } from './store';
 import { mediaTransitionOf } from './transitions';
-import { diskFileName } from './util';
+import type { MediaItem } from './types';
+import { composed, diskFileName } from './util';
 
 const KEY = 'lumen.deletedMedia';
 
@@ -183,6 +184,86 @@ export async function clearDeletedMedia(): Promise<void> {
       await setMediaFile(item, { folder, name, type });
     }
   });
+}
+
+/** A file's name as a Mac's or Windows' disk tells it from others: not by the case of its letters, or how its accents are written. */
+const keyOf = (name: string) => composed(name).toLowerCase();
+const byNumber = new Intl.Collator(undefined, { numeric: true });
+
+/**
+ * Which of the files in a media folder are those of `items`, which have none, by item: the one
+ * `names` gives an item (a backup says what each was called), or the one named as it is. One of
+ * several files of a name is numbered ("Loop 2.mp4"), as its item isn't. `taken` are other items'.
+ */
+export function matchFiles(
+  items: Pick<MediaItem, 'id' | 'name' | 'kind' | 'mime'>[],
+  files: string[],
+  taken: string[] = [],
+  names: Record<string, string> = {},
+): Map<string, string> {
+  type Item = (typeof items)[number];
+  /** The files by what their items can be called: their names, with the extension or without; and those without their number. */
+  const [named, numbered] = [new Map<string, string[]>(), new Map<string, string[]>()];
+  for (const file of [...files].sort(byNumber.compare)) {
+    const [, title, number, extension] = /^(.*?)( \d+)?(\.[^.]*)?$/s.exec(file)!;
+    const add = (to: Map<string, string[]>, stem: string) => {
+      for (const name of new Set([keyOf(stem), keyOf(stem + (extension ?? ''))])) to.set(name, [...(to.get(name) ?? []), file]);
+    };
+    add(named, title + (number ?? ''));
+    if (number) add(numbered, title);
+  }
+  const found = new Map<string, string>();
+  const used = new Set(taken.map(keyOf));
+  const look = (find: (m: Item) => string | undefined) => {
+    for (const m of items) {
+      const file = found.has(m.id) ? undefined : find(m);
+      if (!file) continue;
+      found.set(m.id, file);
+      used.add(keyOf(file));
+    }
+  };
+  /** The files of an item's kind that are called what it is, those of its very type first. */
+  const own = (m: Item, among: Map<string, string[]>) => {
+    const like = (among.get(keyOf(diskFileName(m.name))) ?? []).filter((f) => mimeFromName(f).startsWith(`${m.kind}/`));
+    return [...like.filter((f) => mimeFromName(f) === m.mime), ...like.filter((f) => mimeFromName(f) !== m.mime)];
+  };
+  const free = (file: string) => !used.has(keyOf(file));
+  look((m) => (names[m.id] ? named.get(keyOf(names[m.id]))?.find((f) => keyOf(f) === keyOf(names[m.id])) : undefined));
+  look((m) => own(m, named).find(free));
+  look((m) => own(m, numbered).find(free));
+  // A file added twice is there once.
+  look((m) => own(m, named)[0]);
+  return found;
+}
+
+/**
+ * Finds the files of the items Lumen has none for. Those of a backup have none after a Reset, or on
+ * another computer Documents ▸ Lumen was copied to: the backup's `names` say what each was called.
+ */
+export const findMediaFiles = (names?: Record<string, string>): Promise<void> =>
+  inTurn(async () => {
+    const desktop = window.lumenDesktop;
+    if (!desktop?.mediaFolderFiles) return;
+    const lost: MediaItem[] = [];
+    for (const m of useStore.getState().media) if (!(await storedAs(m.id))) lost.push(m);
+    if (!lost.length) return;
+    const others = [...(await filesOfOthers(() => false)).values()];
+    for (const folder of ['Media/Assets', 'Media/Audio'] as const) {
+      const items = lost.filter((m) => (m.kind === 'audio') === (folder === 'Media/Audio'));
+      if (!items.length) continue;
+      const taken = others.filter((f) => f.folder === folder).map((f) => f.name);
+      const found = matchFiles(items, await desktop.mediaFolderFiles(folder), taken, names);
+      for (const m of items) {
+        const name = found.get(m.id);
+        if (name && !(await storedAs(m.id))) await setMediaFile(m.id, { folder, name, type: m.mime });
+      }
+    }
+  });
+
+/** What each item's file is called, for a backup. */
+export async function mediaFileNames(): Promise<Record<string, string>> {
+  const files = await storedFiles(() => false).catch(() => new Map<string, MediaFile>());
+  return Object.fromEntries(useStore.getState().media.flatMap((m) => (files.has(m.id) ? [[m.id, files.get(m.id)!.name]] : [])));
 }
 
 /** Deleted items whose files are still to be moved: what Lumen knows of them is kept until then. */

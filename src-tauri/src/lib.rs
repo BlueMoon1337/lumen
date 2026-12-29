@@ -162,6 +162,7 @@ pub fn run() {
             finder::save_media_piece,
             finder::drop_media_part,
             finder::copy_media_file,
+            finder::media_folder_files,
             finder::reveal_finder_file,
             finder::lumen_folder,
             finder::lumen_file_exists,

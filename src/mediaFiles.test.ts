@@ -77,6 +77,8 @@ const desktop = {
     return to;
   },
   dropMediaPart: async (folder: string, part: string) => void parts.delete(`${folder}/${part}`),
+  mediaFolderFiles: async (folder: string) =>
+    [...files.keys()].filter((f) => f.startsWith(`${folder}/`)).map((f) => f.slice(folder.length + 1)),
   lumenFileExists: async (folder: string, name: string) => files.has(`${folder}/${name}`),
   lumenFileStamps: async (folder: string, names: string[]) => names.map((name) => files.get(`${folder}/${name}`) ?? null),
   readLumenFile: async (folder: string, name: string) => new TextEncoder().encode(files.get(`${folder}/${name}`)).buffer,
@@ -138,6 +140,9 @@ async function launch() {
     ...history,
     ...media,
     fileNameFor: followed.fileNameFor,
+    matchFiles: followed.matchFiles,
+    findMediaFiles: followed.findMediaFiles,
+    mediaFileNames: followed.mediaFileNames,
     exportLibrary,
     notices,
     add: async (name: string, text = name) => (await s().addMediaFiles([new File([text], name)]))[0],
@@ -263,6 +268,97 @@ describe('new media files', () => {
     await adding;
     expect(said(lumen)).toEqual([]);
     lumen.close();
+  });
+});
+
+describe('the files of a restored library', () => {
+  const item = (id: string, name: string, mime = 'video/mp4'): MediaItem => ({
+    id,
+    name,
+    kind: mime.split('/')[0] as MediaItem['kind'],
+    mime,
+  });
+
+  it('are found again after a Reset, or on another computer', async () => {
+    let lumen = await launch();
+    const loop = await lumen.add('Loop.mp4', 'the first');
+    const other = await lumen.add('Loop.mp4', 'the second');
+    const same = await lumen.add('Loop.mp4', 'the first');
+    const song = await lumen.add('Oceans.mp3');
+    // Reordered since, so the order doesn't say which is which.
+    lumen.s().moveMedia([other.id], loop.id);
+    const backup = structuredClone({ library: lumen.exportLibrary(), names: await lumen.mediaFileNames() });
+    expect(backup.names).toEqual({
+      [loop.id]: 'Loop.mp4',
+      [other.id]: 'Loop 2.mp4',
+      [same.id]: 'Loop.mp4',
+      [song.id]: 'Oceans.mp3',
+    });
+    lumen.close();
+    // Reset: Lumen knows of nothing. The files are where they were.
+    db.clear();
+    storage.clear();
+    lumen = await launch();
+    lumen.s().importLibrary(backup.library);
+    expect(await lumen.loadMedia(loop.id)).toBeNull();
+    expect(lumen.useMissingMedia.getState().ids).toEqual([loop.id]);
+    await lumen.findMediaFiles(backup.names);
+    const text = async (id: string) => {
+      const file = await lumen.mediaFileOf(id);
+      return file && files.get(`${file.folder}/${file.name}`);
+    };
+    expect(await Promise.all([loop, other, same, song].map((m) => text(m.id)))).toEqual([
+      'the first',
+      'the second',
+      'the first',
+      'Oceans.mp3',
+    ]);
+    expect(lumen.useMissingMedia.getState().ids).toEqual([]);
+    expect((await lumen.loadMedia(loop.id))?.url).toContain('/Media/Assets/Loop.mp4');
+    lumen.close();
+  });
+
+  it('are left alone when Lumen has them', async () => {
+    const lumen = await launch();
+    const loop = await lumen.add('Loop.mp4');
+    const listed = vi.spyOn(desktop, 'mediaFolderFiles');
+    await lumen.findMediaFiles({ [loop.id]: 'Other.mp4' });
+    expect(listed).not.toHaveBeenCalled();
+    lumen.s().addMedia([item('gone', 'Gone')]);
+    const loaded = await lumen.loadMedia(loop.id);
+    await lumen.findMediaFiles();
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect(await lumen.loadMedia(loop.id)).toBe(loaded);
+    expect(await lumen.mediaFileOf('gone')).toBeNull();
+    lumen.close();
+  });
+
+  it('are told by their items’ names, kinds and numbers', async () => {
+    const { matchFiles } = await launch();
+    const match = (items: MediaItem[], files: string[], taken?: string[], names?: Record<string, string>) =>
+      Object.fromEntries(matchFiles(items, files, taken, names));
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => item(id, 'Loop'));
+    expect(match([a], ['Other.mp4', 'loop.MP4', 'Loop.txt', '.Loop.mp4'])).toEqual({ a: 'loop.MP4' });
+    // Several of a name, in order; and one that was added twice.
+    expect(match([a, b, c], ['Loop 10.mp4', 'Loop 2.mp4', 'Loop.mp4'])).toEqual({ a: 'Loop.mp4', b: 'Loop 2.mp4', c: 'Loop 10.mp4' });
+    expect(match([a, b, c], ['Loop.mp4', 'Loop 2.mp4'])).toEqual({ a: 'Loop.mp4', b: 'Loop 2.mp4', c: 'Loop.mp4' });
+    // An item whose own name ends in a number has the file of that name.
+    expect(match([a, item('two', 'Loop 2')], ['Loop 2.mp4'])).toEqual({ two: 'Loop 2.mp4' });
+    expect(match([item('psalm', 'Psalm 23')], ['Psalm 23.mp4', 'Psalm.mp4'])).toEqual({ psalm: 'Psalm 23.mp4' });
+    // Not another item's, while there's one of its own.
+    expect(match([a], ['Loop.mp4', 'Loop 2.mp4'], ['LOOP.mp4'])).toEqual({ a: 'Loop 2.mp4' });
+    expect(match([a], ['Loop.mp4'], ['Loop.mp4'])).toEqual({ a: 'Loop.mp4' });
+    // Of its kind, and of its type if there is one.
+    expect(match([a], ['Loop.png', 'Loop.mov'])).toEqual({ a: 'Loop.mov' });
+    expect(match([a], ['Loop.mov', 'Loop.mp4'])).toEqual({ a: 'Loop.mp4' });
+    expect(match([item('i', 'Loop', 'image/png')], ['Loop.gif', 'Loop.png', 'Loop.mp4'])).toEqual({ i: 'Loop.png' });
+    // Names a disk doesn't take as they are, with a dot in them, or with an extension; and accents written another way.
+    expect(match([item('q', '¿Quién? 1/2')], ['¿Quién- 1-2.mp4'.normalize('NFD')])).toEqual({ q: '¿Quién- 1-2.mp4'.normalize('NFD') });
+    expect(match([item('s', 'Sermon 3.5')], ['Sermon 3.mp4', 'Sermon 3.5.mp4'])).toEqual({ s: 'Sermon 3.5.mp4' });
+    expect(match([item('e', 'Loop.mp4')], ['Loop.mp4'])).toEqual({ e: 'Loop.mp4' });
+    // A backup's names come first, for files that are still there.
+    expect(match([a, b], ['Loop.mp4', 'Clouds.mp4'], [], { a: 'clouds.mp4', b: 'Gone.mp4' })).toEqual({ a: 'Clouds.mp4', b: 'Loop.mp4' });
+    expect(match([a], [], [], { a: '../Loop.mp4' })).toEqual({});
   });
 });
 

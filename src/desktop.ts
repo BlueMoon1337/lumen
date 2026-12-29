@@ -96,6 +96,7 @@ export function installDesktopBridge() {
     revealFinderFile: (folder, name) => invoke('reveal_finder_file', { folder, name }),
     lumenFolder: () => invoke<string>('lumen_folder'),
     lumenFileExists: (folder, name) => invoke<boolean>('lumen_file_exists', { folder, name }),
+    mediaFolderFiles: (folder) => invoke<string[]>('media_folder_files', { folder }),
     lumenFileStamps: (folder, names) => invoke<(string | null)[]>('lumen_file_stamps', { folder, names }),
     mediaServers: () => invoke<string[]>('media_servers'),
     readLumenFile: (folder, name) => invoke<ArrayBuffer>('read_lumen_file', { folder, name }),

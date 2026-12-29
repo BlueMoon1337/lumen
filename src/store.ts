@@ -2485,6 +2485,9 @@ export function openSampleLibrary() {
   location.reload();
 }
 
+/** A library as Back Up Library saves it, with what each media item's file is called (where Lumen keeps them as files). */
+export type Backup = LibraryData & { mediaFiles?: Record<string, string> };
+
 export function exportLibrary(): LibraryData {
   const s = useStore.getState();
   return useStore.persist.getOptions().partialize!(s) as LibraryData;
@@ -2511,7 +2514,7 @@ function isLibraryData(x: unknown): x is LibraryData {
  * The library in a file: a backup, or one just as Lumen keeps it (Settings ▸ Library saves one it
  * couldn't read that way, for a version of Lumen that can). Null when it's neither.
  */
-export function libraryFrom(json: string): LibraryData | null {
+export function libraryFrom(json: string): Backup | null {
   try {
     const data = JSON.parse(json) as LibraryData | StorageValue<LibraryData>;
     const library = 'state' in data ? useStore.persist.getOptions().migrate!(data.state, data.version ?? 0) : data;

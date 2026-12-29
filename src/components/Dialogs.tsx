@@ -9,8 +9,9 @@ import { cssFamilyFor, faceName, FONT_ACCEPT, isFontInstalled } from '../fonts';
 import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
 import { useDisplays } from '../outputs';
 import { notify } from '../notices';
-import { exportLibrary, groupPresetChanges, libraryFrom, unreadLibraries, useStore } from '../store';
+import { exportLibrary, groupPresetChanges, libraryFrom, unreadLibraries, useStore, type Backup } from '../store';
 import { forgetLibraryFiles } from '../libraryFiles';
+import { findMediaFiles, mediaFileNames } from '../mediaFiles';
 import { count, localDay } from '../util';
 import type { ColorLabel } from '../types';
 import { ColorButton } from './ColorPicker';
@@ -494,8 +495,20 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
       danger: true,
     });
     if (!replace) return;
-    s.importLibrary(data);
+    const { mediaFiles, ...library } = data;
+    s.importLibrary(library);
+    void findMediaFiles(mediaFiles);
     onClose();
+  };
+  const backUp = async () => {
+    const backup: Backup = { ...exportLibrary(), mediaFiles: await mediaFileNames() };
+    await saveBytes(
+      `Lumen Backup ${localDay()}.json`,
+      new TextEncoder().encode(JSON.stringify(backup, null, 2)),
+      'Lumen Backup',
+      ['json'],
+      'application/json',
+    );
   };
 
   return (
@@ -677,18 +690,7 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
       <section className="settings-section">
         <h4>Library</h4>
         <div className="button-row">
-          <button
-            className="btn"
-            onClick={() =>
-              void saveBytes(
-                `Lumen Backup ${localDay()}.json`,
-                new TextEncoder().encode(JSON.stringify(exportLibrary(), null, 2)),
-                'Lumen Backup',
-                ['json'],
-                'application/json',
-              )
-            }
-          >
+          <button className="btn" onClick={() => void backUp()}>
             Back Up Library…
           </button>
           <button className="btn" onClick={() => void importJson()}>
