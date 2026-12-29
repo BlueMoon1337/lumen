@@ -277,6 +277,8 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
     let moved = false;
     let next: DeckSlide | null = null;
     const onMove = (ev: PointerEvent) => {
+      // The editor has closed meanwhile (a menu command).
+      if (!areaRef.current) return;
       const at = toSlide(ev.clientX, ev.clientY);
       const dx = at.x - start.x;
       const dy = at.y - start.y;
