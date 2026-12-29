@@ -1,19 +1,33 @@
 /**
  * Libraries in Finder (the desktop app): each presentation is kept as a .lumen file in
  * Documents ▸ Lumen ▸ Libraries ▸ (its library), named after it, as ProPresenter keeps .pro files
- * in its Libraries folder. The files follow the library: a presentation changed, renamed, moved
- * to another library or deleted rewrites, moves or removes its file a moment later. They're copies
- * to find, back up or share (File ▸ Import opens them); Lumen's own library is still the original.
+ * in its Libraries folder. The files follow the library: a presentation changed (or its theme),
+ * renamed, moved to another library or deleted rewrites, moves or removes its file a moment later.
+ * They're copies to find, back up or share (File ▸ Import opens them); Lumen's own library is still
+ * the original.
  */
 import { notify } from './notices';
-import { encodeJson, presentationFile, safeFileName } from './fileFormats';
+import { besidesIn, encodeJson, presentationFile, safeFileName } from './fileFormats';
 import type { LumenFolder } from './outputs';
-import { unreadLibraries, useStore } from './store';
+import { unreadLibraries, useStore, type AppState } from './store';
 import type { Presentation } from './types';
 import { composed } from './util';
 
-/** Each presentation's file, as written last: its folder, name, and the presentation's updatedAt then. */
-type Written = Record<string, { folder: LumenFolder; name: string; at: number }>;
+/**
+ * Each presentation's file, as written last: its folder, name, and the presentation's updatedAt then.
+ * `look` stands for its theme and media then, which change without the presentation.
+ */
+type Written = Record<string, { folder: LumenFolder; name: string; at: number; look?: string }>;
+
+/** A few letters that differ when what's in a presentation's file besides it does; none when there's nothing. */
+function lookOf(s: AppState, p: Presentation): string | undefined {
+  const besides = besidesIn(s, p);
+  if (!besides.length) return undefined;
+  const text = JSON.stringify(besides);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(36);
+}
 
 const KEY = 'lumen.libraryFiles';
 const WAIT_MS = 1500;
@@ -132,14 +146,15 @@ async function runSync() {
       const to = plan[p.id];
       const was = written[p.id];
       const moved = was && pathOf(was) !== pathOf(to);
-      if (was && !moved && was.at === p.updatedAt) continue;
+      const look = lookOf(s, p);
+      if (was && !moved && was.at === p.updatedAt && was.look === look) continue;
       try {
         // Under the same name in another letter case, it would keep the old one: that goes first.
         const there = before.get(placeOf(to));
         if (there && pathOf(there) !== pathOf(to)) await remove(there);
         await desktop.writeFinderFile(to.folder, to.name, encodeJson(presentationFile(s, p.id)));
         if (moved) await leave(was);
-        written[p.id] = { ...to, at: p.updatedAt };
+        written[p.id] = { ...to, at: p.updatedAt, look };
       } catch {
         // Tried again at the next change.
       }
@@ -163,8 +178,12 @@ async function runSync() {
 export function startLibraryFiles(): () => void {
   if (!window.lumenDesktop?.removeLumenFile) return () => {};
   let timer = window.setTimeout(() => void syncLibraryFiles(), WAIT_MS);
+  let due = false;
   const unsubscribe = useStore.subscribe((s, before) => {
-    if (s.presentations === before.presentations && s.libraries === before.libraries) return;
+    due ||= (['presentations', 'libraries', 'themes', 'media'] as const).some((part) => s[part] !== before[part]);
+    // Not while a theme is being edited: at every step, all of its presentations' files would be written.
+    if (!due || s.editingThemeId) return;
+    due = false;
     window.clearTimeout(timer);
     timer = window.setTimeout(() => void syncLibraryFiles(), WAIT_MS);
   });

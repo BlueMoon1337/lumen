@@ -59,15 +59,20 @@ export function mediaUsedBy(presentations: Presentation[], themes: Theme[]): str
   return [...ids];
 }
 
-function fileFor(s: Library, kind: LumenFile['kind'], presentations: Presentation[], themes: Theme[]): LumenFile {
+/** The media items presentations and themes show. */
+function mediaOf(s: Library, presentations: Presentation[], themes: Theme[]): MediaItem[] {
   const used = new Set(mediaUsedBy(presentations, themes));
+  return used.size ? s.media.filter((m) => used.has(m.id)) : [];
+}
+
+function fileFor(s: Library, kind: LumenFile['kind'], presentations: Presentation[], themes: Theme[]): LumenFile {
   return {
     format: 'lumen',
     version: 1,
     kind,
     presentations: structuredClone(presentations),
     themes: structuredClone(themes),
-    media: s.media.filter((m) => used.has(m.id)),
+    media: mediaOf(s, presentations, themes),
     files: [...new Map(presentations.flatMap(ownFiles).map((f) => [f.id, f])).values()],
   };
 }
@@ -79,6 +84,12 @@ export function presentationFile(s: Library, id: string): LumenFile {
   const p = s.presentations[id];
   if (!p) throw new Error('There’s no presentation to export.');
   return fileFor(s, 'presentation', [p], themesOf(s, [p]));
+}
+
+/** What a presentation's file has besides the presentation: the theme it chose, and the media the two show. */
+export function besidesIn(s: Library, p: Presentation): (Theme | MediaItem)[] {
+  const themes = themesOf(s, [p]);
+  return [...themes, ...mediaOf(s, [p], themes)];
 }
 
 export function playlistFile(s: Library, playlist: Playlist): LumenFile {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { forgetLibraryFiles, plannedFiles, syncLibraryFiles } from './libraryFiles';
+import { forgetLibraryFiles, plannedFiles, startLibraryFiles, syncLibraryFiles } from './libraryFiles';
 import { useStore } from './store';
-import type { Presentation } from './types';
+import type { MediaItem, Presentation, Theme } from './types';
 
 const pres = (id: string, title: string, category = 'song'): Presentation =>
   ({ id, title, category, groups: [], arrangement: [], updatedAt: 1 }) as unknown as Presentation;
@@ -111,6 +111,75 @@ describe('keeping the Libraries folder in step', () => {
     expect([...files.keys()].sort()).toEqual(['Libraries/Songs/Evening.lumen', 'Libraries/Songs/Morning.lumen']);
     expect(titleIn('Libraries/Songs/Evening.lumen')).toBe('Evening');
     expect(titleIn('Libraries/Songs/Morning.lumen')).toBe('Morning');
+  });
+
+  describe('with a theme and media of their own', () => {
+    const theme = (id: string, background: Partial<Theme['background']> = {}): Theme => {
+      const base = useStore.getState().themes[0];
+      return { ...base, id, name: id, background: { ...base.background, ...background } };
+    };
+    const media = (id: string, name: string): MediaItem => ({ id, name, kind: 'video', mime: 'video/mp4' });
+    const OCEANS = 'Libraries/Songs/Oceans.lumen';
+    const file = (path: string) => JSON.parse(files.get(path)!) as { themes: Theme[]; media: MediaItem[] };
+    /** The files written by `change`. */
+    const written = async (change: () => void) => {
+      change();
+      const before = new Map(files);
+      for (const f of files.keys()) files.set(f, '');
+      await syncLibraryFiles();
+      const now = [...files].flatMap(([f, text]) => (text ? [f] : []));
+      for (const [f, text] of before) if (files.get(f) === '') files.set(f, text);
+      return now;
+    };
+    const s = useStore.getState;
+    const { themes, media: noMedia } = s();
+    beforeEach(async () => {
+      useStore.setState({
+        themes: [...themes, theme('blue', { mediaId: 'waves' }), theme('plain')],
+        media: [media('waves', 'Waves'), media('rain', 'Rain')],
+        presentations: {
+          a: { ...pres('a', 'Oceans'), themeId: 'blue' },
+          b: { ...pres('b', 'Rain'), themeId: 'plain' },
+          c: pres('c', 'Plain'),
+        },
+      });
+      await syncLibraryFiles();
+    });
+    afterEach(() => useStore.setState({ themes, media: noMedia, editingThemeId: null }));
+
+    it('follow their theme, and what its media is called', async () => {
+      expect(await written(() => {})).toEqual([]);
+      expect(await written(() => s().updateTheme('blue', { color: '#0000ff' }))).toEqual([OCEANS]);
+      expect(file(OCEANS).themes.map((t) => t.color)).toEqual(['#0000ff']);
+      expect(await written(() => s().updateMedia('waves', { name: 'Big Waves' }))).toEqual([OCEANS]);
+      expect(file(OCEANS).media.map((m) => m.name)).toEqual(['Big Waves']);
+      // Those of a theme or a media item they don't use stay as they are.
+      expect(await written(() => s().updateMedia('rain', { name: 'Big Rain' }))).toEqual([]);
+      expect(await written(() => s().updateTheme(themes[0].id, { color: '#ff0000' }))).toEqual([]);
+      // Deleted, it's no longer their theme.
+      expect(await written(() => s().deleteTheme('blue'))).toEqual([OCEANS]);
+      expect(file(OCEANS)).toMatchObject({ themes: [], media: [] });
+    });
+
+    it('are written once the theme has been edited, not at every step', async () => {
+      vi.useFakeTimers();
+      Object.assign(window, { setTimeout, clearTimeout });
+      const color = () => file(OCEANS).themes[0].color;
+      const stop = startLibraryFiles();
+      await vi.advanceTimersByTimeAsync(2000);
+      const was = color();
+      useStore.setState({ editingThemeId: 'blue' });
+      for (const c of ['#111111', '#222222', '#333333']) {
+        s().updateTheme('blue', { color: c });
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(color()).toBe(was);
+      }
+      useStore.setState({ editingThemeId: null });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(color()).toBe('#333333');
+      stop();
+      vi.useRealTimers();
+    });
   });
 
   it('leaves the files of a library Lumen couldn’t open: they’re how its songs come back', async () => {
