@@ -12,7 +12,7 @@ import { useEffect } from 'react';
 import { canPasteMedia, clipboardMedia } from '../clipboardMedia';
 import { undoBatch } from '../history';
 import { notify } from '../notices';
-import { recordStep } from '../richText';
+import { oneStep } from '../richText';
 import { useLibrarySelection, useMediaSelection, usePlaylistSelection } from '../selection';
 import { useStore, type AppState } from '../store';
 import { isSlideshow, slideWords } from '../slideshows';
@@ -132,26 +132,21 @@ async function writeClipboard(text: string) {
   }
 }
 
-/**
- * A change about to be made with execCommand, which a slide text editor's own Undo doesn't see by
- * itself (src/richText.ts): remembered as one of its steps. Other fields' own Undo sees it.
- */
-const beforeChange = (el: TextElement) => !isInput(el) && recordStep(el);
-
-/** Types text in place of the selection, as typing would (so the field's own Undo takes it back). */
-const insertText = (el: TextElement, text: string) => {
-  beforeChange(el);
-  document.execCommand('insertText', false, text);
+/** A change made as typing would, so the field's own Undo takes it back: a slide text editor's is Lumen's (src/richText.ts). */
+const execute = (el: TextElement, command: 'insertText' | 'delete', text?: string) => {
+  const change = () => void document.execCommand(command, false, text);
+  if (isInput(el)) change();
+  else oneStep(el, change);
 };
+
+/** Types text in place of the selection. */
+const insertText = (el: TextElement, text: string) => execute(el, 'insertText', text);
 
 /** Pastes text into a field: its line breaks as newlines, or in one line where a field has only that. */
 const pasteText = (el: TextElement, text: string) =>
   insertText(el, el instanceof HTMLInputElement ? newlines(text).replace(/\n/g, ' ') : newlines(text));
 
-const deleteSelection = (el: TextElement) => {
-  beforeChange(el);
-  document.execCommand('delete');
-};
+const deleteSelection = (el: TextElement) => execute(el, 'delete');
 
 /** The word around the caret, when nothing is selected (as macOS's Transformations do). */
 function selectWordAtCaret(el: TextElement) {

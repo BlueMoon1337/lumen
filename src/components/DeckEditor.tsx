@@ -44,6 +44,7 @@ import { textFrame } from '../deckShapes';
 import { convertPhotos } from '../heic';
 import { getMediaBlob, useMedia } from '../media';
 import { notify } from '../notices';
+import { oneStep, recordStep, trackEditor, undoKeyDown } from '../richText';
 import { deckFileOf } from '../slideshows';
 import { useStore } from '../store';
 import { slideTheme } from '../theme';
@@ -742,7 +743,7 @@ function wordsOnly(e: ReactClipboardEvent<HTMLElement> | ReactDragEvent<HTMLElem
     window.getSelection()?.removeAllRanges();
     window.getSelection()?.addRange(at);
   }
-  if (text) document.execCommand('insertText', false, newlines(text));
+  if (text) oneStep(e.currentTarget, () => document.execCommand('insertText', false, newlines(text)));
 }
 
 function DeckTextEditor({
@@ -768,6 +769,7 @@ function DeckTextEditor({
     const el = ref.current;
     if (!el) return;
     showText(el, text, element.fill ? undefined : element.shadow);
+    trackEditor(el, null);
     el.focus();
     const range = document.createRange();
     range.selectNodeContents(el);
@@ -846,6 +848,7 @@ function DeckTextEditor({
           {...ownWords}
           onKeyDown={(e) => {
             e.stopPropagation();
+            if (undoKeyDown(e)) return;
             if (e.key === 'Escape') {
               e.preventDefault();
               ref.current?.blur();
@@ -921,10 +924,18 @@ function ColorField({
 /** While typing, a button changes the selected words (keeping the selection), not the whole box. */
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault();
 
+/** The box being typed in. */
+const box = () => document.querySelector<HTMLElement>('.deck-text-content');
+
+/** Formats the words selected in the box being typed in, as the browser does. */
+function formatWords(command: 'bold' | 'italic' | 'underline' | 'foreColor', value?: string) {
+  const el = box();
+  if (el) oneStep(el, () => document.execCommand(command, false, value));
+}
+
 /** The size of the words selected in the box being typed in (none while it isn't), and how to change it. */
 function useTypedSize(editing: boolean) {
   const [size, setSize] = useState<number | null>(null);
-  const box = () => document.querySelector<HTMLElement>('.deck-text-content');
   useEffect(() => {
     if (!editing) return setSize(null);
     const update = () => {
@@ -942,6 +953,8 @@ function useTypedSize(editing: boolean) {
   const resize = (to: number, before: DeckText) => {
     const el = box();
     if (!el) return;
+    // An arrow held down is one step.
+    recordStep(el, 'size');
     resizeWords(el, to, before);
     // As if typed: the box keeps what's in it when it's left, and the size shown here follows.
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -975,8 +988,8 @@ function ElementInspector({
   const setText = (patch: Partial<TextFormat>, control?: string) =>
     onChange((x) => (x.kind === 'shape' && x.text ? { ...x, text: formatText(x.text, patch) } : x), control);
   const style = (cmd: 'bold' | 'italic' | 'underline', key: 'bold' | 'italic' | 'underline') =>
-    editingText ? document.execCommand(cmd) : fmt && setText({ [key]: !fmt[key] });
-  const color = (c: string) => (editingText ? document.execCommand('foreColor', false, c) : setText({ color: rgba(c) }));
+    editingText ? formatWords(cmd) : fmt && setText({ [key]: !fmt[key] });
+  const color = (c: string) => (editingText ? formatWords('foreColor', c) : setText({ color: rgba(c) }));
   const fill = e.kind === 'shape' ? e.fill : null;
   const stroke = e.kind === 'shape' || e.kind === 'picture' ? e.stroke : null;
   return (

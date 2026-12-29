@@ -4,6 +4,7 @@
  * copied. Anything that shows the words as plain text (the stage display's, search) takes the
  * tags out with plainText.
  */
+import type { KeyboardEvent } from 'react';
 
 export interface Run {
   text: string;
@@ -305,14 +306,16 @@ export interface BesideStep {
  * A slide text editor's own Undo and Redo, for its typing and its formatting: ⌘Z and Edit ▸ Undo
  * take back what was typed while the words are being edited, rather than the presentation's last
  * change (a Text Style, say). The browser's own can't take back formatting, which rebuilds the
- * editor's contents, and isn't the same in every browser.
+ * editor's contents, and isn't the same in every browser. The text boxes of PowerPoint slides have
+ * it too: the browser's own knows nothing of the sizes Lumen gives their words.
  */
 interface EditorHistory {
   undo: Snapshot[];
   redo: Snapshot[];
   /** The last change recorded, to make a run of typing one step. */
   last: { kind: string; at: number } | null;
-  base: BaseStyle;
+  /** Null where the browser formats the words (a PowerPoint slide's text box). */
+  base: BaseStyle | null;
 }
 
 const histories = new WeakMap<HTMLElement, EditorHistory>();
@@ -327,22 +330,35 @@ export function onEditorHistory(fn: () => void): () => void {
 
 const TYPING_STEP_MS = 1500;
 
+/** What kind of change it is, for a quick run of one kind to be a step. A letter whose accent has a key of its own is typing too. */
+const kindOf = (type: string) =>
+  /^(insert(Text|CompositionText|FromComposition)|deleteCompositionText)$/.test(type) ? 'typing' : type.startsWith('delete') ? type : null;
+
+function onBeforeInput(e: InputEvent) {
+  const root = e.currentTarget as HTMLElement;
+  const type = e.inputType;
+  // The browser's own Undo (from its menus) is replaced by this one.
+  if (type === 'historyUndo' || type === 'historyRedo') {
+    e.preventDefault();
+    editorStep(root, type === 'historyUndo' ? 'undo' : 'redo', 'browser');
+    return;
+  }
+  if (quiet === root) return;
+  if (type.startsWith('format')) markedAt = performance.now();
+  const h = histories.get(root);
+  // Words dragged to another place left the one they were in just before: one step.
+  if (type === 'insertFromDrop' && h?.last?.kind === 'deleteByDrag') h.last = null;
+  else record(root, kindOf(type));
+}
+
 /** Starts a slide text editor's own Undo and Redo: typing, deleting and pasting each become steps. */
-export function trackEditor(root: HTMLElement, base: BaseStyle) {
-  const h: EditorHistory = { undo: [], redo: [], last: null, base };
-  histories.set(root, h);
-  root.addEventListener('beforeinput', (e) => {
-    // The browser's own Undo (from its menus) is replaced by this one.
-    if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') {
-      e.preventDefault();
-      editorStep(root, e.inputType === 'historyUndo' ? 'undo' : 'redo', 'browser');
-      return;
-    }
-    if (quiet === root) return;
-    record(root, e.inputType.startsWith('insertText') ? 'typing' : e.inputType.startsWith('delete') ? e.inputType : null);
-  });
+export function trackEditor(root: HTMLElement, base: BaseStyle | null) {
+  histories.set(root, { undo: [], redo: [], last: null, base });
+  root.addEventListener('beforeinput', onBeforeInput);
   changed();
 }
+
+const snapshot = (root: HTMLElement, h: EditorHistory): Snapshot => ({ html: root.innerHTML, sel: selectionIn(root, h.base ?? PLAIN) });
 
 /** Remembers the editor as it is, before a change. `kind` joins a quick run of the same kind into one step; null never joins. */
 function record(root: HTMLElement, kind: string | null) {
@@ -352,7 +368,7 @@ function record(root: HTMLElement, kind: string | null) {
   const joins = kind && h.last?.kind === kind && now - h.last.at < TYPING_STEP_MS;
   h.last = kind ? { kind, at: now } : null;
   h.redo = [];
-  if (!joins) h.undo.push({ html: root.innerHTML, sel: selectionIn(root, h.base) });
+  if (!joins) h.undo.push(snapshot(root, h));
   changed();
 }
 
@@ -371,8 +387,8 @@ function restore(root: HTMLElement, step: Snapshot) {
   root.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-/** A change about to be made to an editor by Lumen itself (a line break, pasted words), as a step of its Undo. */
-export const recordStep = (root: HTMLElement) => record(root, null);
+/** A change about to be made to an editor by Lumen itself, as a step of its Undo; a quick run of one `kind` (a size's arrow held down), as one. */
+export const recordStep = (root: HTMLElement, kind: string | null = null) => record(root, kind);
 
 /** A change made beside the words, as a step of their editor's Undo: ⌘Z takes it back there and then, in its turn with the typing. */
 export function recordBeside(root: HTMLElement, beside: BesideStep) {
@@ -385,15 +401,25 @@ export function recordBeside(root: HTMLElement, beside: BesideStep) {
 /** The editor a change in several parts is being made to, as one step (oneStep). */
 let quiet: HTMLElement | null = null;
 
-/** A change Lumen makes to an editor in several parts (words dragged out of one place and into another), as one step of its Undo. */
+/**
+ * A change Lumen makes to an editor itself, as one step of its Undo: with the browser's commands,
+ * which some browsers tell of as typing too and some don't, and in several parts for words dragged
+ * from one place to another. No step when nothing changes (Bold for what's typed next).
+ */
 export function oneStep(root: HTMLElement, change: () => void) {
-  record(root, null);
+  const h = histories.get(root);
+  const before = h && snapshot(root, h);
   quiet = root;
   try {
     change();
   } finally {
     quiet = null;
   }
+  if (!h || !before || before.html === root.innerHTML) return;
+  h.undo.push(before);
+  h.redo = [];
+  h.last = null;
+  changed();
 }
 
 /** When B, I or U was last applied (see boldFromMenu). */
@@ -402,17 +428,10 @@ let markedAt = -Infinity;
 /** toggleMark, as one step of the editor's Undo. */
 export function applyMark(root: HTMLElement, mark: Mark, base: BaseStyle): boolean {
   markedAt = performance.now();
-  const before = { html: root.innerHTML, sel: selectionIn(root, base) };
-  if (!toggleMark(root, mark, base)) return false;
-  const h = histories.get(root);
-  if (h) {
-    h.undo.push(before);
-    h.redo = [];
-    h.last = null;
-    changed();
-  }
-  root.dispatchEvent(new Event('input', { bubbles: true }));
-  return true;
+  let done = false;
+  oneStep(root, () => (done = toggleMark(root, mark, base)));
+  if (done) root.dispatchEvent(new Event('input', { bubbles: true }));
+  return done;
 }
 
 /**
@@ -423,7 +442,9 @@ export function boldFromMenu(): boolean {
   const root = focusedEditor();
   const h = root && histories.get(root);
   if (!root || !h) return false;
-  if (performance.now() - markedAt >= 400) applyMark(root, 'b', h.base);
+  if (performance.now() - markedAt < 400) return true;
+  if (h.base) applyMark(root, 'b', h.base);
+  else oneStep(root, () => document.execCommand('bold'));
   return true;
 }
 
@@ -460,12 +481,21 @@ export function editorStep(root: HTMLElement, command: 'undo' | 'redo', source: 
   const to = command === 'undo' ? h.redo : h.undo;
   const step = from.pop();
   if (step) {
-    to.push({ html: root.innerHTML, sel: selectionIn(root, h.base), beside: step.beside });
+    to.push({ ...snapshot(root, h), beside: step.beside });
     h.last = null;
     if (!step.beside) restore(root, step);
     else if (command === 'undo') step.beside.back();
     else step.beside.again();
   }
   changed();
+  return true;
+}
+
+/** ⌘Z, ⇧⌘Z and Ctrl+Y in a slide text editor: its own Undo and Redo. Whether the key was one of them. */
+export function undoKeyDown(e: KeyboardEvent<HTMLElement>): boolean {
+  const key = e.key.toLowerCase();
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || !(key === 'z' || (key === 'y' && !e.shiftKey))) return false;
+  e.preventDefault();
+  editorStep(e.currentTarget, key === 'z' && !e.shiftKey ? 'undo' : 'redo', 'key');
   return true;
 }

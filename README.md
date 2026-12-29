@@ -203,7 +203,7 @@ A slide comes on screen with its own transition, else its presentation's, else t
 
 - Each action is one step: deleting, cutting or pasting slides, a group or label, a pasted text style, a transition, a rename, moving a playlist item, an import.
 - Typing in a field, or dragging a slider or color, is one step for as long as you keep at it.
-- In a text field, ⌘Z undoes the typing, as usual; click outside it to undo whole steps.
+- In a text field, ⌘Z undoes the typing, as usual (and what was done to the words' look and size, on a slide); click outside it to undo whole steps.
 - Showing slides, clearing the screen, Bible mode's passage, screen setup, pane sizes and other preferences aren't edits and stay as they are.
 - Up to 200 steps, until Lumen is closed. A deleted media file is kept until the next launch, so undoing brings it back.
 

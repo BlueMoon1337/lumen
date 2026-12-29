@@ -22,13 +22,12 @@ import { caretRangeAt, followPointer, isTypingTarget, newlines } from '../util';
 import { useStore } from '../store';
 import {
   applyMark,
-  editorStep,
   formatAtSelection,
   oneStep,
-  recordStep,
   richFromDom,
   richToHtml,
   trackEditor,
+  undoKeyDown,
   type BaseStyle,
   type Mark,
 } from '../richText';
@@ -402,20 +401,17 @@ const markAllowed = (theme: Theme, mark: Mark) => (mark !== 'i' || !theme.italic
 
 /** ⌘B, ⌘I, ⌘U and ⌘Z for formatting, and Enter, in a slide text editor. */
 function richEditKeyDown(e: React.KeyboardEvent<HTMLElement>, theme: Theme) {
+  // The words' own Undo and Redo, not the presentation's (src/richText.ts).
+  if (undoKeyDown(e)) return;
   const mod = e.metaKey || e.ctrlKey;
   const mark = ({ b: 'b', i: 'i', u: 'u' } as const)[e.key.toLowerCase()];
   if (mark && mod && !e.altKey && !e.shiftKey) {
     e.preventDefault();
     if (markAllowed(theme, mark)) applyMark(e.currentTarget, mark, baseOf(theme));
-  } else if (mod && !e.altKey && (e.key.toLowerCase() === 'z' || (e.key.toLowerCase() === 'y' && !e.shiftKey))) {
-    // The words' own Undo and Redo, not the presentation's (src/richText.ts).
-    e.preventDefault();
-    editorStep(e.currentTarget, e.key.toLowerCase() === 'z' && !e.shiftKey ? 'undo' : 'redo', 'key');
   } else if (e.key === 'Enter' && !mod && !e.altKey) {
     // A line break (<br>), not a new block, so the lines come back as they were typed.
     e.preventDefault();
-    recordStep(e.currentTarget);
-    document.execCommand('insertLineBreak');
+    oneStep(e.currentTarget, () => document.execCommand('insertLineBreak'));
   }
 }
 
