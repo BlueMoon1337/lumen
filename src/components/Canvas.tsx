@@ -4,7 +4,7 @@ import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
 import { liveVideoElement } from '../liveVideo';
 import { parseRich } from '../richText';
-import { useMedia, type LoadedMedia } from '../media';
+import { anew, useMedia, type LoadedMedia } from '../media';
 import { every } from '../steadyTimer';
 import { toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
@@ -389,20 +389,25 @@ function sidesOf(width: number, height: number, color: string) {
   return `linear-gradient(${across}, ${color} ${side}px, transparent ${side}px ${far}px, ${color} ${far}px)`;
 }
 
+/** How many pictures this window's screens have shown. */
+let showings = 0;
+
 /**
  * An image as big as the screen, cropped to its shape. A GIF is shown whole instead, with the
  * screen's color at its sides: it hides what's behind there too (the media it replaces, the slide
- * under an announcement), as a picture that fills the screen does.
+ * under an announcement), as a picture that fills the screen does. On the screens (`live`), one
+ * that plays once plays each time it's shown.
  */
-function ImageFill({ media }: { media: LoadedMedia }) {
+function ImageFill({ media, live = false }: { media: LoadedMedia; live?: boolean }) {
   const color = useContext(ScreenColor);
   const [size, setSize] = useState<[number, number] | null>(null);
+  const [showing] = useState(() => ++showings);
   if (!media.whole) return <img className="media-fill" src={media.url} alt="" draggable={false} />;
   return (
     <img
       className="media-fill"
       style={{ objectFit: 'contain', background: size ? sidesOf(...size, color) : undefined }}
-      src={media.url}
+      src={live && media.stops ? anew(media.url, showing) : media.url}
       alt=""
       draggable={false}
       onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])}
@@ -474,7 +479,7 @@ function MediaFill({
       }}
     />
   ) : (
-    <ImageFill media={media} />
+    <ImageFill media={media} live />
   );
 }
 

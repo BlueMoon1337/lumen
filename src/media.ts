@@ -254,9 +254,28 @@ export interface LoadedMedia {
   isVideo: boolean;
   /** A GIF: the screens show it whole, where other pictures and videos are cropped to fill them. */
   whole: boolean;
+  /** A GIF that plays once, or a few times, and stops at its last picture. */
+  stops?: boolean;
 }
 
 const kindOf = (type: string) => ({ isVideo: type.startsWith('video/'), whole: type.toLowerCase() === 'image/gif' });
+
+/** How much of a GIF says whether it goes on forever. */
+const GIF_START = 4096;
+
+/** Whether a GIF stops by itself, from its first bytes. */
+export function gifStops(start: ArrayBuffer): boolean {
+  const bytes = new Uint8Array(start);
+  const at = new TextDecoder('latin1').decode(bytes).search(/NETSCAPE2\.0|ANIMEXTS1\.0/);
+  // How often it's played again: 0 is forever, and without a number it plays once.
+  return at < 0 || bytes[at + 13] + bytes[at + 14] > 0;
+}
+
+/**
+ * An address of its own for each time (`n`) an item is shown. A GIF that has stopped would stay at
+ * its last picture, as the web view kept it; under another address, it starts from the beginning.
+ */
+export const anew = (url: string, n: number) => (url.startsWith('http') ? `${url}${url.includes('?') ? '&' : '?'}n=${n}` : `${url}#${n}`);
 
 const loaded = new Map<string, LoadedMedia>();
 const pending = new Map<string, Promise<LoadedMedia | null>>();
@@ -312,7 +331,9 @@ export function loadMedia(id: string): Promise<LoadedMedia | null> {
     p = request<unknown>('readonly', (s) => s.get(id))
       .then(async (value) => {
         if (value instanceof Blob) {
-          const media = { url: URL.createObjectURL(value), ...kindOf(value.type) };
+          const kind = kindOf(value.type);
+          const stops = kind.whole && gifStops(await value.slice(0, GIF_START).arrayBuffer());
+          const media = { url: URL.createObjectURL(value), ...kind, stops };
           if (current()) loaded.set(id, media);
           return media;
         }
@@ -324,12 +345,13 @@ export function loadMedia(id: string): Promise<LoadedMedia | null> {
         if (!current()) return null;
         setMissing(id, stamp === null);
         if (stamp === null) return null;
-        const url = await fileUrl(value);
+        const address = await fileUrl(value);
         // A file replaced in Finder is asked for anew, not shown from what the web view kept of the old one.
-        const media = {
-          url: stamp && url.startsWith('http') ? `${url}?v=${encodeURIComponent(stamp)}` : url,
-          ...kindOf(value.type),
-        };
+        const url = stamp && address.startsWith('http') ? `${address}?v=${encodeURIComponent(stamp)}` : address;
+        const kind = kindOf(value.type);
+        const start = kind.whole && fetch(url, { headers: { Range: `bytes=0-${GIF_START - 1}` } });
+        const stops = start && (await start.then(async (r) => gifStops(await r.arrayBuffer())).catch(() => false));
+        const media = { url, ...kind, stops };
         if (current()) {
           loaded.set(id, media);
           files.set(id, { file: value, stamp });

@@ -3,6 +3,7 @@ import { buildFrame } from './frame';
 import { removeFromTab } from './components/deleting';
 import { extensionsOf } from './components/ui';
 import { isBackgroundName, isLogoName, isOutroName } from './countdowns';
+import { anew, gifStops } from './media';
 import { extensionForMime, mimeFromName } from './mime';
 import { moveBefore, nextMedia, useStore } from './store';
 import type { MediaItem } from './types';
@@ -34,6 +35,27 @@ describe('importing', () => {
       for (const ext of extensionsOf(accept)) expect(mimeFromName(`file.${ext}`), ext).toMatch(new RegExp(`^${kind}`));
     expect(mimeFromName('Church Logo.svg')).toBe('image/svg+xml');
     expect(extensionForMime('image/svg+xml')).toBe('svg');
+  });
+});
+
+describe('a GIF', () => {
+  /** A GIF's first bytes, played again so many times (none: it doesn't say). */
+  const start = (again?: number, before: number[] = []) => {
+    const text = (s: string) => [...s].map((c) => c.charCodeAt(0));
+    const loops = again === undefined ? [] : [0x21, 0xff, 11, ...text('NETSCAPE2.0'), 3, 1, again & 255, again >> 8, 0];
+    return new Uint8Array([...text('GIF89a'), 8, 0, 8, 0, 0, 0, 0, ...before, ...loops, 0x21, 0xf9, 4, 0, 10, 0, 0, 0, 0x2c]).buffer;
+  };
+
+  it('stops by itself unless it says it goes on forever', () => {
+    expect([start(0), start(), start(1), start(256)].map(gifStops)).toEqual([false, true, true, true]);
+    // After a comment and a table of colors, whatever bytes those have.
+    expect(gifStops(start(0, [...Array(768).keys(), 0x21, 0xfe, 3, 0xe9, 0xff, 0x80, 0]))).toBe(false);
+  });
+
+  it('has an address of its own for each time it’s shown', () => {
+    expect(anew('http://127.0.0.1:5/k/Media/Assets/a.gif?v=12-34', 2)).toBe('http://127.0.0.1:5/k/Media/Assets/a.gif?v=12-34&n=2');
+    expect(anew('http://127.0.0.1:5/k/Media/Assets/a.gif', 3)).toBe('http://127.0.0.1:5/k/Media/Assets/a.gif?n=3');
+    expect(anew('blob:http://localhost/1-2', 4)).toBe('blob:http://localhost/1-2#4');
   });
 });
 

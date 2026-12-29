@@ -222,7 +222,8 @@ fn serve(stream: TcpStream, base: &Path, prefix: &str) -> std::io::Result<()> {
             "HTTP/1.1 404 Not Found\r\n{cors}Content-Length: 0\r\nConnection: close\r\n\r\n"
         );
     };
-    let asked = target.split_once("?v=").and_then(|(_, stamp)| decode(stamp));
+    // "?v=<stamp>", and "&n=<number>" for a GIF shown again (src/media.ts).
+    let asked = target.split_once("?v=").and_then(|(_, stamp)| decode(stamp.split('&').next()?));
     let path = found(path, asked.as_deref());
     let Ok(mut file) = File::open(&path) else {
         return write!(
@@ -356,7 +357,12 @@ mod streaming {
         std::fs::rename(&was, &now).unwrap();
         super::renamed(was.clone(), now);
         std::fs::write(&was, "another").unwrap();
-        for (address, length) in [(format!("a%20b.mp4?v={stamp}"), 3_000_000), ("a%20b.mp4".into(), 7)] {
+        for (address, length) in [
+            (format!("a%20b.mp4?v={stamp}"), 3_000_000),
+            (format!("a%20b.mp4?v={stamp}&n=2"), 3_000_000),
+            ("a%20b.mp4".into(), 7),
+            ("a%20b.mp4?n=2".into(), 7),
+        ] {
             let mut s = TcpStream::connect(host).unwrap();
             write!(s, "HEAD /{key}/Media/Assets/{address} HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
             let mut head = String::new();
