@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::AppHandle;
 
-use crate::finder::{FOLDERS, base, check_name, numbered};
+use crate::finder::{FOLDERS, base, check_name, names, take_name};
 
 /// Where they're set aside, under Documents ▸ Lumen: each in a folder of its item's, so that two
 /// files of one name can't meet (`Media/.Deleted/Assets/<item>/Walk In.mp4`).
@@ -26,15 +26,6 @@ fn aside_from(base: &Path, folder: &str) -> Result<PathBuf, String> {
 fn place(base: &Path, folder: &str, item: &str) -> Result<PathBuf, String> {
     check_name(item)?;
     Ok(aside_from(base, folder)?.join(item))
-}
-
-/// The names in a folder, but for hidden ones (Finder's .DS_Store).
-fn names(dir: &Path) -> Vec<String> {
-    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    entries
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|name| !name.starts_with('.'))
-        .collect()
 }
 
 /// Takes a deleted item's file out of its folder. False when it isn't there any more.
@@ -65,17 +56,11 @@ fn bring_back(base: &Path, folder: &str, item: &str) -> Result<Option<String>, S
         let _ = std::fs::remove_dir(&place);
         return Ok(None);
     };
-    let mut free = name.clone();
-    let mut n = 2;
-    while dir.join(&free).exists() {
-        free = numbered(&name, n);
-        n += 1;
-    }
-    std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::rename(place.join(&name), dir.join(&free)))
+    let back = std::fs::create_dir_all(&dir)
+        .and_then(|_| take_name(&place.join(&name), &dir, &name))
         .map_err(|e| format!("Couldn’t put {name} back in {}: {e}", dir.display()))?;
     let _ = std::fs::remove_dir(&place);
-    Ok(Some(free))
+    Ok(Some(back))
 }
 
 /// A file put back in its folder at launch.

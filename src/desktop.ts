@@ -1,4 +1,4 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { DetectedDisplay } from './screens';
@@ -17,6 +17,23 @@ function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
     stopped = true;
     stop?.();
   };
+}
+
+/** Where files chosen in an Open panel, or copied in Finder, are, for those whose bytes weren't read. */
+const onDisk = new WeakMap<Blob, string>();
+
+/**
+ * A file chosen in an Open panel or copied in Finder. A video or a track is left on the disk, for
+ * copyMediaFile to copy from there: it can be more than the page can hold. (So it has a name, a type
+ * and a size, and no bytes to read here.)
+ */
+async function openedFile({ name, path, size }: { name: string; path: string; size: number }): Promise<File> {
+  const type = mimeFromName(name);
+  if (!/^(video|audio)\//.test(type)) return new File([await invoke<ArrayBuffer>('read_opened_file', { path })], name, { type });
+  const file = new File([], name, { type });
+  Object.defineProperty(file, 'size', { value: size });
+  onDisk.set(file, path);
+  return file;
 }
 
 /**
@@ -61,6 +78,21 @@ export function installDesktopBridge() {
       invoke('finder_file', { folder, name, size, head: head && Array.from(head), tail: tail && Array.from(tail) }),
     writeFinderFile: (folder, name, data) =>
       invoke('write_finder_file', data, { headers: { 'x-file-name': encodeURIComponent(name), 'x-folder': encodeURIComponent(folder) } }),
+    copyMediaFile: (file, folder, name, progress) => {
+      const path = onDisk.get(file);
+      return path ? invoke('copy_media_file', { path, folder, name, progress: new Channel<number>(progress) }) : null;
+    },
+    saveMediaPiece: (folder, name, part, at, data, last) =>
+      invoke<string | null>('save_media_piece', data, {
+        headers: {
+          'x-file-name': encodeURIComponent(name),
+          'x-folder': encodeURIComponent(folder),
+          'x-part': part,
+          'x-at': String(at),
+          'x-last': last ? 'yes' : 'no',
+        },
+      }),
+    dropMediaPart: (folder, part) => invoke('drop_media_part', { folder, part }),
     revealFinderFile: (folder, name) => invoke('reveal_finder_file', { folder, name }),
     lumenFolder: () => invoke<string>('lumen_folder'),
     lumenFileExists: (folder, name) => invoke<boolean>('lumen_file_exists', { folder, name }),
@@ -75,14 +107,9 @@ export function installDesktopBridge() {
     revealLumenFolder: (folder) => invoke('reveal_lumen_folder', { folder }),
     readClipboardText: () => invoke<string | null>('read_clipboard_text'),
     clipboardFiles: async () => {
-      const copied = await invoke<{ name: string; path: string }[]>('clipboard_files');
+      const copied = await invoke<{ name: string; path: string; size: number }[]>('clipboard_files');
       // Only media is read: a large file of another kind (a zip, say) isn't.
-      const media = copied.filter((f) => /^(image|video|audio)\//.test(mimeFromName(f.name)));
-      return Promise.all(
-        media.map(
-          async (f) => new File([await invoke<ArrayBuffer>('read_opened_file', { path: f.path })], f.name, { type: mimeFromName(f.name) }),
-        ),
-      );
+      return Promise.all(copied.filter((f) => /^(image|video|audio)\//.test(mimeFromName(f.name))).map(openedFile));
     },
     clipboardImage: async () => {
       const png = await invoke<ArrayBuffer>('clipboard_image');
@@ -143,13 +170,10 @@ export function installDesktopBridge() {
         }
       : undefined,
     openFiles: async (options) => {
-      const opened = await invoke<{ folder: string | null; files: { name: string; path: string }[] }>('open_files', { options });
-      const files = await Promise.all(
-        opened.files.map(
-          async (f) => new File([await invoke<ArrayBuffer>('read_opened_file', { path: f.path })], f.name, { type: mimeFromName(f.name) }),
-        ),
-      );
-      return { folder: opened.folder, files };
+      const opened = await invoke<{ folder: string | null; files: { name: string; path: string; size: number }[] }>('open_files', {
+        options,
+      });
+      return { folder: opened.folder, files: await Promise.all(opened.files.map(openedFile)) };
     },
   };
 }

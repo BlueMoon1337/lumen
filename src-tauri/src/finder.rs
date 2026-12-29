@@ -4,14 +4,19 @@
 //! there as files (the page plays them through the asset protocol), so Show in Finder opens with
 //! the item's own file selected, and a file moved or deleted in Finder can be reconnected.
 
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, Once};
 use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
-use tauri::ipc::{InvokeBody, Request, Response};
-use tauri::{AppHandle, Manager};
+use tauri::ipc::{Channel, InvokeBody, Request, Response};
+use tauri::{AppHandle, Manager, State};
 
+use crate::files::{OpenedFiles, opened_path};
 use crate::media_server::{found, renamed};
 
 /// The folders media goes in, under Documents ▸ Lumen.
@@ -82,10 +87,18 @@ pub fn reveal_lumen_folder(app: AppHandle, folder: String) -> Result<(), String>
 /// Makes Lumen's folders, and gives the path of Documents ▸ Lumen, for the page to play files from.
 #[tauri::command]
 pub fn lumen_folder(app: AppHandle) -> Result<String, String> {
+    /// The page asks for the folder before it saves anything in it, so the first time, nothing is being saved.
+    static FIRST: Once = Once::new();
     for which in FOLDERS {
         let dir = folder(&app, which)?;
         std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn’t make the folder {}: {e}", dir.display()))?;
     }
+    FIRST.call_once(|| {
+        FOLDERS
+            .iter()
+            .filter_map(|f| folder(&app, f).ok())
+            .for_each(|dir| clear_parts(&dir))
+    });
     Ok(base(&app)?.to_string_lossy().into_owned())
 }
 
@@ -149,6 +162,38 @@ pub(crate) fn numbered(name: &str, n: u32) -> String {
     }
 }
 
+/// The names in a folder, but for hidden ones (Finder's .DS_Store).
+pub(crate) fn names(dir: &Path) -> Vec<String> {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    entries
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| !name.starts_with('.'))
+        .collect()
+}
+
+/// Moves a file into a folder under this name, or a numbered one when another file has it, and
+/// gives the name it got. One at a time, so that two files can't both find a name free.
+pub(crate) fn take_name(file: &Path, dir: &Path, name: &str) -> std::io::Result<String> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock();
+    // "clouds.mp4" is "Clouds.mp4" on a Mac's or Windows' disk: this very file, so the name's free.
+    let taken = |name: &str| {
+        let there = dir.join(name);
+        there.exists() && !same_file::is_same_file(file, there).unwrap_or(false)
+    };
+    let mut free = name.to_string();
+    let mut n = 2;
+    while taken(&free) {
+        free = numbered(name, n);
+        n += 1;
+    }
+    let place = dir.join(&free);
+    if place != file {
+        std::fs::rename(file, place)?;
+    }
+    Ok(free)
+}
+
 /// Renames a file, to a numbered name when another file has the one asked for, and gives the name
 /// it has then. Nothing when it isn't there.
 fn rename(dir: &Path, name: &str, to: &str) -> Result<Option<String>, String> {
@@ -158,19 +203,8 @@ fn rename(dir: &Path, name: &str, to: &str) -> Result<Option<String>, String> {
     if !file.is_file() {
         return Ok(None);
     }
-    // "clouds.mp4" is "Clouds.mp4" on a Mac's or Windows' disk: this very file, so the name's free.
-    let taken = |name: &str| {
-        let there = dir.join(name);
-        there.exists() && !same_file::is_same_file(&file, there).unwrap_or(false)
-    };
-    let mut free = to.to_string();
-    let mut n = 2;
-    while taken(&free) {
-        free = numbered(to, n);
-        n += 1;
-    }
+    let free = take_name(&file, dir, to).map_err(|e| format!("Couldn’t rename {}: {e}", file.display()))?;
     if free != name {
-        std::fs::rename(&file, dir.join(&free)).map_err(|e| format!("Couldn’t rename {}: {e}", file.display()))?;
         renamed(file, dir.join(&free));
     }
     Ok(Some(free))
@@ -196,9 +230,8 @@ pub struct FinderFile {
 
 /// Whether a file starts with `head` and ends with `tail`: with the same size, the same file (a
 /// different one of the same size and name almost never matches both).
-fn same_ends(path: &std::path::Path, head: &[u8], tail: &[u8]) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return false };
+fn same_ends(path: &Path, head: &[u8], tail: &[u8]) -> bool {
+    let Ok(mut f) = File::open(path) else { return false };
     let mut buf = vec![0; head.len()];
     if f.read_exact(&mut buf).is_err() || buf != head {
         return false;
@@ -209,6 +242,22 @@ fn same_ends(path: &std::path::Path, head: &[u8], tail: &[u8]) -> bool {
 
 /// Where an item's copy goes: its own name, or a numbered one if a different file has that name.
 /// A file there with the same size, beginning and end is this one, already saved.
+fn place_for(dir: &Path, name: &str, size: u64, head: &[u8], tail: &[u8]) -> Result<FinderFile, String> {
+    check_name(name)?;
+    for n in 1..1000 {
+        let candidate = if n == 1 { name.to_string() } else { numbered(name, n) };
+        let path = dir.join(&candidate);
+        let saved = match std::fs::metadata(&path) {
+            Ok(there) if there.len() == size && same_ends(&path, head, tail) => true,
+            Ok(_) => continue,
+            Err(_) => false,
+        };
+        return Ok(FinderFile { name: candidate, saved });
+    }
+    Err("There are too many files with that name.".into())
+}
+
+/// The same, for a file the page has.
 #[tauri::command]
 pub fn finder_file(
     app: AppHandle,
@@ -218,31 +267,29 @@ pub fn finder_file(
     head: Option<Vec<u8>>,
     tail: Option<Vec<u8>>,
 ) -> Result<FinderFile, String> {
-    check_name(&name)?;
     let dir = self::folder(&app, &folder)?;
-    let (head, tail) = (head.unwrap_or_default(), tail.unwrap_or_default());
-    for n in 1..1000 {
-        let candidate = if n == 1 { name.clone() } else { numbered(&name, n) };
-        match std::fs::metadata(dir.join(&candidate)) {
-            Ok(meta) if meta.len() == size && same_ends(&dir.join(&candidate), &head, &tail) => {
-                return Ok(FinderFile {
-                    name: candidate,
-                    saved: true,
-                });
-            }
-            Ok(_) => continue,
-            Err(_) => {
-                return Ok(FinderFile {
-                    name: candidate,
-                    saved: false,
-                });
-            }
-        }
-    }
-    Err("There are too many files with that name.".into())
+    place_for(&dir, &name, size, &head.unwrap_or_default(), &tail.unwrap_or_default())
 }
 
-/// Saves an item's copy (the request's bytes), named by `x-file-name`, in the folder `x-folder` names.
+/// Where a file is while it's being saved: beside its place, under a hidden name, so that a save that
+/// fails (a full disk) never leaves half a file there.
+fn part_of(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!(".{name}{PART}"))
+}
+const PART: &str = ".lumen-part";
+
+/// Clears away what's left of files Lumen was closed in the middle of saving.
+fn clear_parts(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        if name.to_str().is_some_and(|n| n.starts_with('.') && n.ends_with(PART)) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Saves a presentation's copy (the request's bytes), named by `x-file-name`, in the folder
+/// `x-folder` names, over the one it had there.
 #[tauri::command]
 pub async fn write_finder_file(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     let header = |key: &str| crate::files::header(&request, key);
@@ -254,14 +301,147 @@ pub async fn write_finder_file(app: AppHandle, request: Request<'_>) -> Result<(
         return Err("There was nothing to save.".into());
     };
     let path = dir.join(&name);
-    // Written beside it first, so a failed save (a full disk) never leaves half a copy in its place.
-    let part = dir.join(format!(".{name}.lumen-part"));
+    let part = part_of(&dir, &name);
     let saved = std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, &path));
     if let Err(e) = saved {
         let _ = std::fs::remove_file(&part);
         return Err(format!("Couldn’t save {}: {e}", path.display()));
     }
     Ok(())
+}
+
+/// Adds a piece to a new media file, `at` this many bytes in. With the `last` one the file takes its
+/// place in the folder, and this gives the name it got there.
+fn save_piece(dir: &Path, name: &str, part: &str, at: u64, bytes: &[u8], last: bool) -> Result<Option<String>, String> {
+    check_name(name)?;
+    check_name(part)?;
+    let part = part_of(dir, part);
+    let write = || {
+        std::fs::create_dir_all(dir)?;
+        let mut file = File::options().create(true).write(true).truncate(false).open(&part)?;
+        if file.metadata()?.len() < at {
+            return Err(std::io::Error::other("part of it is gone"));
+        }
+        // A piece sent twice goes over itself.
+        file.set_len(at)?;
+        file.seek(SeekFrom::Start(at))?;
+        file.write_all(bytes)?;
+        drop(file);
+        if last { take_name(&part, dir, name).map(Some) } else { Ok(None) }
+    };
+    write().map_err(|e| format!("Couldn’t save {}: {e}", dir.join(name).display()))
+}
+
+/// Saves a new media file (the request's bytes), named by `x-file-name`, in the folder `x-folder`
+/// names. A video can be more than a web view can hold, so it comes a piece at a time: `x-part` tells
+/// it from others being saved, `x-at` says where the piece goes, and `x-last` that it's all there now.
+#[tauri::command]
+pub async fn save_media_piece(app: AppHandle, request: Request<'_>) -> Result<Option<String>, String> {
+    let header = |key: &str| crate::files::header(&request, key);
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("There was nothing to save.".into());
+    };
+    let dir = folder(&app, &header("x-folder"))?;
+    let at = header("x-at").parse().map_err(|_| "Where the piece goes is missing.")?;
+    save_piece(
+        &dir,
+        &header("x-file-name"),
+        &header("x-part"),
+        at,
+        bytes,
+        header("x-last") == "yes",
+    )
+}
+
+/// Gives up on a file being saved in pieces.
+#[tauri::command]
+pub async fn drop_media_part(app: AppHandle, folder: String, part: String) -> Result<(), String> {
+    check_name(&part)?;
+    let _ = std::fs::remove_file(part_of(&self::folder(&app, &folder)?, &part));
+    Ok(())
+}
+
+/// How much of a file is compared to tell whether it's one that's there already (as in src/media.ts).
+const SAMPLE: u64 = 64 * 1024;
+
+/// A file's size, and its first and last bytes.
+fn ends(path: &Path) -> std::io::Result<(u64, Vec<u8>, Vec<u8>)> {
+    let mut file = File::open(path)?;
+    let size = file.metadata()?.len();
+    let (mut head, mut tail) = (Vec::new(), Vec::new());
+    (&mut file).take(SAMPLE).read_to_end(&mut head)?;
+    file.seek(SeekFrom::Start(size.saturating_sub(SAMPLE)))?;
+    file.take(SAMPLE).read_to_end(&mut tail)?;
+    Ok((size, head, tail))
+}
+
+/// Copies a file, telling `progress` how much of it is done, in percent.
+fn copy(from: &Path, to: &Path, size: u64, progress: impl Fn(u64)) -> std::io::Result<()> {
+    // On one disk, a Mac copies a file of any size at once, and it takes no more room. (Not a locked
+    // one, whose copy would be locked too; nor one that's still in iCloud.)
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        let (file, folder) = (std::fs::metadata(from)?, std::fs::metadata(to.parent().unwrap_or(to))?);
+        if file.st_flags() == 0 && file.st_dev() == folder.st_dev() && std::fs::copy(from, to).is_ok() {
+            return Ok(());
+        }
+    }
+    let (mut from, mut to) = (File::open(from)?, File::create(to)?);
+    let mut bytes = Vec::new();
+    let mut done = 0;
+    loop {
+        bytes.clear();
+        let read = (&mut from).take(8 << 20).read_to_end(&mut bytes)? as u64;
+        if read == 0 {
+            return Ok(());
+        }
+        to.write_all(&bytes)?;
+        done += read;
+        progress((done * 100 / size.max(1)).min(100));
+    }
+}
+
+/// Puts a copy of a file in a folder, unless it's there already.
+fn copy_in(dir: &Path, name: &str, from: &Path, progress: impl Fn(u64)) -> Result<FinderFile, String> {
+    static COPIES: AtomicU32 = AtomicU32::new(0);
+    let (size, head, tail) = ends(from).map_err(|e| format!("Couldn’t read {}: {e}", from.display()))?;
+    let place = place_for(dir, name, size, &head, &tail)?;
+    if place.saved {
+        return Ok(place);
+    }
+    let part = part_of(dir, &format!("copy-{}", COPIES.fetch_add(1, Ordering::Relaxed)));
+    let copied = std::fs::create_dir_all(dir)
+        .and_then(|_| copy(from, &part, size, progress))
+        .and_then(|_| take_name(&part, dir, name));
+    match copied {
+        Ok(name) => Ok(FinderFile { name, saved: false }),
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(format!("Couldn’t save {}: {e}", dir.join(name).display()))
+        }
+    }
+}
+
+/// Adds a file chosen in an Open panel, or copied in Finder, to a media folder. It goes from disk to
+/// disk, as a video can be more than a web view can hold.
+#[tauri::command]
+pub async fn copy_media_file(
+    app: AppHandle,
+    opened: State<'_, OpenedFiles>,
+    path: String,
+    folder: String,
+    name: String,
+    progress: Channel<u64>,
+) -> Result<FinderFile, String> {
+    let from = opened_path(&opened, &path)?;
+    let dir = self::folder(&app, &folder)?;
+    let copying = tauri::async_runtime::spawn_blocking(move || {
+        copy_in(&dir, &name, &from, |percent| {
+            let _ = progress.send(percent);
+        })
+    });
+    copying.await.map_err(|e| e.to_string())?
 }
 
 /// Opens Finder (Explorer on Windows) with the copy selected.
@@ -290,9 +470,10 @@ pub fn reveal_finder_file(app: AppHandle, folder: String, name: String) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{numbered, rename, same_ends, stamp};
+    use super::{SAMPLE, clear_parts, copy_in, ends, numbered, part_of, rename, same_ends, save_piece, stamp};
     use crate::media_server::found;
-    use std::path::PathBuf;
+    use std::cell::RefCell;
+    use std::path::{Path, PathBuf};
 
     /// A folder of files, each holding its own name.
     fn folder_of(test: &str, files: &[&str]) -> PathBuf {
@@ -378,6 +559,83 @@ mod tests {
         assert!(!same_ends(&path, b"abc", b"hiJ"));
         assert!(same_ends(&path, b"", b""));
         let _ = std::fs::remove_file(path);
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let entries = std::fs::read_dir(dir).unwrap().flatten();
+        let mut names: Vec<_> = entries.map(|e| e.file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn saves_a_file_in_pieces() {
+        let dir = folder_of("pieces", &[]);
+        let save = |name, part, at, bytes: &str, last| save_piece(&dir, name, part, at, bytes.as_bytes(), last);
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        // Two of one name at the same time: each is whole, under a name of its own.
+        assert_eq!(save("Sermon.mp4", "a1", 0, "In the ", false), Ok(None));
+        assert_eq!(save("Sermon.mp4", "b2", 0, "For God ", false), Ok(None));
+        assert_eq!(save("Sermon.mp4", "a1", 7, "beginning ", false), Ok(None));
+        assert_eq!(names_in(&dir), [".a1.lumen-part", ".b2.lumen-part"]);
+        assert_eq!(save("Sermon.mp4", "b2", 8, "so loved", true), Ok(Some("Sermon.mp4".into())));
+        // A piece that's sent again counts once.
+        assert_eq!(save("Sermon.mp4", "a1", 7, "beginning ", false), Ok(None));
+        assert_eq!(save("Sermon.mp4", "a1", 17, "was the Word", true), Ok(Some("Sermon 2.mp4".into())));
+        assert_eq!(read("Sermon.mp4"), "For God so loved");
+        assert_eq!(read("Sermon 2.mp4"), "In the beginning was the Word");
+        // In one piece; an empty one; and one whose beginning is gone.
+        assert_eq!(save("Logo.png", "c3", 0, "logo", true), Ok(Some("Logo.png".into())));
+        assert_eq!(save("Empty.mp3", "d4", 0, "", true), Ok(Some("Empty.mp3".into())));
+        assert!(save("Lost.mp4", "e5", 7, "beginning", true).is_err());
+        assert!(save("../Out.mp4", "f6", 0, "x", true).is_err());
+        assert!(save("Out.mp4", "../f6", 0, "x", true).is_err());
+        assert_eq!(read("Logo.png"), "logo");
+        // What's left of one that was never finished goes.
+        clear_parts(&dir);
+        assert_eq!(names_in(&dir), ["Empty.mp3", "Logo.png", "Sermon 2.mp4", "Sermon.mp4"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn copies_a_file_that_is_not_there_yet() {
+        let dir = folder_of("copies", &["Walk In.mp4"]);
+        let elsewhere = folder_of("copied-from", &[]);
+        let from = elsewhere.join("Walk In.mp4");
+        // More than one piece of it.
+        let video: Vec<u8> = (0..20u32 << 20).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&from, &video).unwrap();
+        let heard = RefCell::new(Vec::new());
+        let add = |name: &str| copy_in(&dir, name, &from, |percent| heard.borrow_mut().push(percent)).unwrap();
+        // Another file has its name.
+        let first = add("Walk In.mp4");
+        assert_eq!((first.name.as_str(), first.saved), ("Walk In 2.mp4", false));
+        assert!(std::fs::read(dir.join("Walk In 2.mp4")).unwrap() == video);
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(*heard.borrow(), [40, 80, 100]);
+        // Added again, it's there already.
+        let again = add("Walk In.mp4");
+        assert_eq!((again.name.as_str(), again.saved), ("Walk In 2.mp4", true));
+        assert_eq!(names_in(&dir), ["Walk In 2.mp4", "Walk In.mp4"]);
+        assert!(copy_in(&dir, "Gone.mp4", &elsewhere.join("Gone.mp4"), |_| {}).is_err());
+        assert!(copy_in(&dir, "../Out.mp4", &from, |_| {}).is_err());
+        assert_eq!(names_in(&dir), ["Walk In 2.mp4", "Walk In.mp4"]);
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(elsewhere).unwrap();
+    }
+
+    #[test]
+    fn reads_the_ends_of_a_file() {
+        let dir = folder_of("ends", &["Small.mp3"]);
+        let small = b"Small.mp3".to_vec();
+        assert_eq!(ends(&dir.join("Small.mp3")).unwrap(), (9, small.clone(), small));
+        let long: Vec<u8> = (0..SAMPLE as u32 * 3).map(|i| (i % 251) as u8).collect();
+        std::fs::write(dir.join("Long.mp3"), &long).unwrap();
+        let (size, head, tail) = ends(&dir.join("Long.mp3")).unwrap();
+        assert_eq!(size, SAMPLE * 3);
+        assert!(head == long[..SAMPLE as usize] && tail == long[SAMPLE as usize * 2..]);
+        assert_eq!(part_of(&dir, "a1"), dir.join(".a1.lumen-part"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

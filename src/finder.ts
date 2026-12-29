@@ -10,7 +10,7 @@ import { deleteMedia } from './components/deleting';
 import { pickFiles } from './components/ui';
 import { convertPhotos } from './heic';
 import { getMediaBlob, keepsFiles, loadMedia, mediaFileOf, storeMediaFile, useMissingMedia } from './media';
-import { dismiss, notify, renotify } from './notices';
+import { dismiss, notify, renotify, slowNotice } from './notices';
 import { extensionForMime, mimeFromName } from './mime';
 import { useStore } from './store';
 import type { MediaItem } from './types';
@@ -36,7 +36,7 @@ async function moveToFolder(m: MediaItem): Promise<boolean> {
   if (await mediaFileOf(m.id)) return true;
   const blob = await getMediaBlob(m.id);
   if (!blob) return false;
-  await storeMediaFile(m.id, blob, finderName(m), m.kind, m.mime, true);
+  await storeMediaFile(m.id, blob, finderName(m), m.kind, m.mime, { sameContents: true });
   return true;
 }
 
@@ -81,13 +81,18 @@ export async function reconnectMedia(m: MediaItem): Promise<void> {
   const type = file.type || mimeFromName(file.name) || m.mime;
   if (!type.startsWith(`${m.kind}/`))
     return void notify(`“${m.name}” is ${m.kind === 'audio' ? 'audio' : `a ${m.kind}`}: choose a file of that kind.`, 'info');
+  const notice = slowNotice();
+  const doing = `Adding “${m.name}”…`;
+  notice.say(doing);
   try {
-    await storeMediaFile(m.id, file, file.name, m.kind, type);
+    await storeMediaFile(m.id, file, file.name, m.kind, type, { progress: (percent) => notice.say(`${doing} ${percent}%`) });
     // A file of another type (a .mov for an .mp4): the item's type follows it.
     if (type.toLowerCase() !== m.mime.toLowerCase()) useStore.getState().updateMedia(m.id, { mime: type });
     notify(`Reconnected “${m.name}”.`, 'success', 2500);
   } catch (e) {
     notify(`Couldn’t reconnect “${m.name}”: ${e instanceof Error ? e.message : String(e)}`, 'error');
+  } finally {
+    notice.end();
   }
 }
 

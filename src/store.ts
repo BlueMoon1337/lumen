@@ -65,7 +65,7 @@ import type {
 import { fitsTab, type LibraryIcon } from './types';
 import { versesLibrary } from './libraryIcons';
 import { fileTitle, nextOccurrence, uid } from './util';
-import { dismiss, notify } from './notices';
+import { dismiss, notify, slowNotice } from './notices';
 
 /** The part of the state that is saved and exported. */
 export interface LibraryData {
@@ -1631,7 +1631,8 @@ export const useStore = create<AppState>()(
         addMediaFiles: async (files, playlistId, options) => {
           const added: MediaItem[] = [];
           const failed: string[] = [];
-          for (const file of files) {
+          const notice = slowNotice();
+          for (const [i, file] of files.entries()) {
             // Some systems give no type for .mp4, .mov or .m4v files; go by the name then.
             const mime = file.type || mimeFromName(file.name);
             const kind = mime.startsWith('video/')
@@ -1654,14 +1655,19 @@ export const useStore = create<AppState>()(
             else if (kind !== 'audio' && (options?.background || isBackgroundName(item.name))) item.background = true;
             // In the desktop app, saved in Documents ▸ Lumen ▸ Media ▸ Assets (or Audio) and played from there.
             // One file that can't be saved (the disk is full, say) doesn't lose the others.
+            const doing = `Adding “${item.name}”${files.length > 1 ? ` (${i + 1} of ${files.length})` : ''}…`;
+            notice.say(doing);
             try {
-              await storeMediaFile(item.id, file, file.name, kind, item.mime);
+              await storeMediaFile(item.id, file, file.name, kind, item.mime, {
+                progress: (percent) => notice.say(`${doing} ${percent}%`),
+              });
             } catch (e) {
               failed.push(`${file.name}: ${e instanceof Error ? e.message : String(e)}`);
               continue;
             }
             added.push(item);
           }
+          notice.end();
           if (failed.length)
             notify(`Couldn’t add ${failed.length === 1 ? failed[0] : `${failed.length} files:\n${failed.join('\n')}`}`, 'error', 12000);
           // Audio added while the Audio Library shuffles joins this round, as a playlist's does.

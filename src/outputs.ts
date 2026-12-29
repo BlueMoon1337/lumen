@@ -77,7 +77,27 @@ export interface DesktopBridge {
     head?: Uint8Array,
     tail?: Uint8Array,
   ): Promise<{ name: string; saved: boolean }>;
+  /** Saves a presentation's copy, over the one it had. */
   writeFinderFile(folder: LumenFolder, name: string, data: Uint8Array): Promise<void>;
+  /**
+   * Puts a file chosen in an Open panel, or copied in Finder, in a media folder, unless it's there
+   * already: it's copied from where it is, as a video can be more than the page can hold. Null for
+   * any other file. `progress` hears how much of it is done, in percent.
+   */
+  copyMediaFile(
+    file: Blob,
+    folder: LumenFolder,
+    name: string,
+    progress?: (percent: number) => void,
+  ): Promise<{ name: string; saved: boolean }> | null;
+  /**
+   * Saves a new media file, a piece at a time: `at` says where the piece goes, and `part` tells the
+   * file from others being saved. The last piece gives the name it got: the one asked for, or a
+   * numbered one when another file has that by now.
+   */
+  saveMediaPiece(folder: LumenFolder, name: string, part: string, at: number, data: Uint8Array, last: boolean): Promise<string | null>;
+  /** Gives up on a file being saved in pieces. */
+  dropMediaPart(folder: LumenFolder, part: string): Promise<void>;
   revealFinderFile(folder: LumenFolder, name: string): Promise<void>;
   /** Makes Lumen's folders, and gives the path of Documents ▸ Lumen. */
   lumenFolder(): Promise<string>;

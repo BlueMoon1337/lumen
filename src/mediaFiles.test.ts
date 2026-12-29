@@ -25,6 +25,13 @@ let held: Promise<void> | null = null;
 const storage = new Map<string, string>();
 /** Lumen's media server's addresses (none when it couldn't start). */
 let servers: string[] = [];
+/** The new files being saved, a piece at a time, by folder and part; and the pieces' sizes. */
+const parts = new Map<string, string>();
+const pieces: number[] = [];
+/** How many more pieces the disk has room for. */
+let room = Infinity;
+/** Files chosen in an Open panel, which are copied on the disk: the bytes of each are here, not in it. */
+const chosen = new Map<Blob, string>();
 
 const free = (folder: string, name: string) => {
   for (let n = 1; ; n++) {
@@ -46,8 +53,30 @@ const desktop = {
     const same = files.get(`${folder}/${name}`) === new TextDecoder().decode(head);
     return { name: same ? name : free(folder, name), saved: same };
   },
-  writeFinderFile: async (folder: string, name: string, data: Uint8Array) =>
-    void files.set(`${folder}/${name}`, new TextDecoder().decode(data)),
+  copyMediaFile: (file: Blob, folder: string, name: string, progress?: (percent: number) => void) => {
+    const text = chosen.get(file);
+    if (text === undefined) return null;
+    progress?.(50);
+    const there = [...files].find(([place, t]) => place.startsWith(`${folder}/`) && t === text);
+    const to = there ? there[0].slice(folder.length + 1) : free(folder, name);
+    files.set(`${folder}/${to}`, text);
+    return Promise.resolve({ name: to, saved: !!there });
+  },
+  saveMediaPiece: async (folder: string, name: string, part: string, at: number, data: Uint8Array, last: boolean) => {
+    await null;
+    if (room-- <= 0) throw new Error('disk full');
+    const place = `${folder}/${part}`;
+    const before = parts.get(place) ?? '';
+    expect(before.length).toBe(at);
+    pieces.push(data.length);
+    parts.set(place, before + new TextDecoder().decode(data));
+    if (!last) return null;
+    const to = free(folder, name);
+    files.set(`${folder}/${to}`, parts.get(place)!);
+    parts.delete(place);
+    return to;
+  },
+  dropMediaPart: async (folder: string, part: string) => void parts.delete(`${folder}/${part}`),
   lumenFileExists: async (folder: string, name: string) => files.has(`${folder}/${name}`),
   lumenFileStamps: async (folder: string, names: string[]) => names.map((name) => files.get(`${folder}/${name}`) ?? null),
   readLumenFile: async (folder: string, name: string) => new TextEncoder().encode(files.get(`${folder}/${name}`)).buffer,
@@ -118,13 +147,16 @@ async function launch() {
     },
   };
 }
+/** The real one, while the tests have a clock of their own. */
+const soon = setImmediate;
 /** Long enough for what was deleted to have faded out. */
 const later = () => vi.advanceTimersByTimeAsync(5000);
 const assets = () => [...files.keys()].map((f) => f.replace('Media/Assets/', '')).sort();
 
 beforeEach(() => {
-  for (const x of [db, files, aside, open, storage]) x.clear();
-  trash.length = moves.length = 0;
+  for (const x of [db, files, aside, open, storage, parts, chosen]) x.clear();
+  trash.length = moves.length = pieces.length = 0;
+  room = Infinity;
   held = null;
   servers = ['http://127.0.0.1:4000/key'];
   vi.useFakeTimers();
@@ -140,8 +172,98 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('new media files', () => {
+  const MB = 1024 * 1024;
+  const said = (lumen: Awaited<ReturnType<typeof launch>>) => lumen.notices.useNotices.getState().notices.map((n) => n.text);
+
+  it('go to the disk a piece at a time, big ones too', async () => {
+    const lumen = await launch();
+    const text = 'abcdefghij'.repeat((40 * MB) / 10);
+    const sermon = await lumen.add('Sermon.mp4', text);
+    expect(pieces).toEqual([16 * MB, 16 * MB, text.length - 32 * MB]);
+    expect(files.get('Media/Assets/Sermon.mp4') === text).toBe(true);
+    expect((await lumen.mediaFileOf(sermon.id))?.name).toBe('Sermon.mp4');
+    // One that fills its pieces exactly, a small one, and an empty one.
+    for (const [name, size] of [['Even.mp4', 32 * MB] as const, ['Small.mp4', 3] as const, ['Empty.mp4', 0] as const]) {
+      pieces.length = 0;
+      await lumen.add(name, 'x'.repeat(size));
+      expect(pieces).toEqual(size > 16 * MB ? [16 * MB, 16 * MB] : [size]);
+      expect(files.get(`Media/Assets/${name}`)?.length).toBe(size);
+    }
+    expect(parts.size).toBe(0);
+    lumen.close();
+  });
+
+  it('of one name added at the same time are each their own', async () => {
+    const lumen = await launch();
+    const [one, two] = await Promise.all([lumen.add('Loop.mp4', 'the first'), lumen.add('Loop.mp4', 'the second')]);
+    const text = async (id: string) => files.get(`Media/Assets/${(await lumen.mediaFileOf(id))!.name}`);
+    expect([await text(one.id), await text(two.id)]).toEqual(['the first', 'the second']);
+    expect(assets()).toEqual(['Loop 2.mp4', 'Loop.mp4']);
+    lumen.close();
+  });
+
+  it('that the disk has no room for leave nothing behind', async () => {
+    const lumen = await launch();
+    room = 1;
+    const added = await lumen.s().addMediaFiles([new File(['x'.repeat(20 * MB)], 'Sermon.mp4'), new File(['y'], 'Small.mp4')]);
+    expect(added).toEqual([]);
+    expect(said(lumen)).toEqual(['Couldn’t add 2 files:\nSermon.mp4: disk full\nSmall.mp4: disk full']);
+    expect([parts.size, files.size, db.size]).toEqual([0, 0, 0]);
+    lumen.close();
+  });
+
+  it('are copied on the disk when they were chosen in an Open panel', async () => {
+    const lumen = await launch();
+    const pick = (name: string, text: string) => {
+      const file = new File([], name, { type: 'video/mp4' });
+      chosen.set(file, text);
+      return file;
+    };
+    const [one, two, again] = await lumen.s().addMediaFiles([pick('Loop.mp4', 'one'), pick('Loop.mp4', 'two'), pick('Loop.mp4', 'one')]);
+    const names = await Promise.all([one, two, again].map(async (m) => (await lumen.mediaFileOf(m.id))?.name));
+    expect(names).toEqual(['Loop.mp4', 'Loop 2.mp4', 'Loop.mp4']);
+    expect(files.get('Media/Assets/Loop 2.mp4')).toBe('two');
+    expect(pieces).toEqual([]);
+    lumen.close();
+  });
+
+  it('say how far they are when it takes a while', async () => {
+    const lumen = await launch();
+    let go = () => {};
+    const slow = vi.spyOn(desktop, 'saveMediaPiece').mockImplementation(async (_folder, name, _part, _at, _data, last) => {
+      await new Promise<void>((done) => (go = done));
+      return last ? name : null;
+    });
+    const adding = lumen.s().addMediaFiles([new File(['x'.repeat(40 * MB)], 'Sermon.mp4'), new File(['y'], 'Loop.mp4')]);
+    /** Until a piece is on its way. (Not by the clock, which is this test's.) */
+    const piece = async (n: number) => {
+      while (slow.mock.calls.length < n) await new Promise((done) => soon(done));
+    };
+    await piece(1);
+    vi.advanceTimersByTime(900);
+    expect(said(lumen)).toEqual([]);
+    vi.advanceTimersByTime(200);
+    expect(said(lumen)).toEqual(['Adding “Sermon” (1 of 2)…']);
+    go();
+    await piece(2);
+    expect(said(lumen)).toEqual(['Adding “Sermon” (1 of 2)… 40%']);
+    go();
+    await piece(3);
+    expect(said(lumen)).toEqual(['Adding “Sermon” (1 of 2)… 80%']);
+    go();
+    await piece(4);
+    expect(said(lumen)).toEqual(['Adding “Loop” (2 of 2)…']);
+    go();
+    await adding;
+    expect(said(lumen)).toEqual([]);
+    lumen.close();
+  });
 });
 
 describe('the files of deleted media', () => {

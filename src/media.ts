@@ -2,8 +2,8 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 import { idbRequest } from './idb';
-import type { LumenFolder } from './outputs';
-import { diskFileName } from './util';
+import type { DesktopBridge, LumenFolder } from './outputs';
+import { diskFileName, uid } from './util';
 
 const request = <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>) => idbRequest('blobs', mode, run);
 
@@ -146,6 +146,41 @@ export async function setMediaFile(id: string, file: MediaFile, renamed = false)
 export const keepsFiles = () => !!window.lumenDesktop?.lumenFolder;
 
 /**
+ * How much of a file goes to the disk at a time. The page can't hold a long video: nothing over 2 GB
+ * on Windows, and elsewhere sending it whole took four times its size in memory.
+ */
+const PIECE = 16 * 1024 * 1024;
+
+/** Saves a file the page has (dropped on Lumen, say) in a media folder, unless it's there already. */
+async function saveInPieces(
+  desktop: DesktopBridge,
+  blob: Blob,
+  folder: LumenFolder,
+  name: string,
+  progress?: (percent: number) => void,
+): Promise<{ name: string; saved: boolean }> {
+  const bytes = async (from: number, to: number) => new Uint8Array(await blob.slice(from, to).arrayBuffer());
+  // Its first and last 64 KB, so a different file of the same name and size isn't taken for it.
+  const SAMPLE = 64 * 1024;
+  const [head, tail] = [await bytes(0, SAMPLE), await bytes(Math.max(0, blob.size - SAMPLE), blob.size)];
+  const place = await desktop.finderFile(folder, name, blob.size, head, tail);
+  if (place.saved) return place;
+  const part = uid();
+  try {
+    for (let at = 0; ; at += PIECE) {
+      const last = at + PIECE >= blob.size;
+      const got = await desktop.saveMediaPiece(folder, place.name, part, at, await bytes(at, at + PIECE), last);
+      if (last) return { name: got ?? place.name, saved: false };
+      progress?.(Math.floor(((at + PIECE) / blob.size) * 100));
+    }
+  } catch (e) {
+    // The disk is full, or the file can't be read any more: what's there of it goes.
+    await desktop.dropMediaPart(folder, part).catch(() => {});
+    throw e;
+  }
+}
+
+/**
  * Stores an imported (or reconnected) media or audio item. In the desktop app it's saved as a file
  * in Documents ▸ Lumen ▸ Media ▸ Assets (audio: Media ▸ Audio), named `fileName` (or numbered,
  * if a different file has that name), and played from there; in a browser, the browser keeps it.
@@ -156,8 +191,15 @@ export async function storeMediaFile(
   fileName: string,
   kind: 'image' | 'video' | 'audio',
   type = blob.type,
-  /** The same contents, only kept differently (moved into Documents ▸ Lumen): its thumbnail stays. */
-  sameContents = false,
+  {
+    sameContents = false,
+    progress,
+  }: {
+    /** The same contents, only kept differently (moved into Documents ▸ Lumen): its thumbnail stays. */
+    sameContents?: boolean;
+    /** Hears how much of a big file is saved, in percent. */
+    progress?: (percent: number) => void;
+  } = {},
 ) {
   const desktop = window.lumenDesktop;
   if (!desktop?.finderFile || !keepsFiles()) {
@@ -168,13 +210,8 @@ export async function storeMediaFile(
   await lumenBase();
   const folder: LumenFolder = kind === 'audio' ? 'Media/Audio' : 'Media/Assets';
   const name = diskFileName(fileName);
-  // Its first and last 64 KB, so a different file of the same name and size isn't taken for it.
-  const SAMPLE = 64 * 1024;
-  const head = new Uint8Array(await blob.slice(0, Math.min(SAMPLE, blob.size)).arrayBuffer());
-  const tail = new Uint8Array(await blob.slice(Math.max(0, blob.size - SAMPLE)).arrayBuffer());
-  const file = await desktop.finderFile(folder, name, blob.size, head, tail);
+  const file = await (desktop.copyMediaFile(blob, folder, name, progress) ?? saveInPieces(desktop, blob, folder, name, progress));
   if (file.saved) leftAlone.add(id);
-  else await desktop.writeFinderFile(folder, file.name, new Uint8Array(await blob.arrayBuffer()));
   const kept: MediaFile = { folder, name: file.name, type: type || blob.type };
   await request('readwrite', (s) => s.put(kept, id));
   forget(id, !sameContents);
