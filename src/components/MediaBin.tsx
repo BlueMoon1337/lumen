@@ -497,7 +497,7 @@ function RandomBackground() {
           : 'No backgrounds yet: add them in Media ▸ Backgrounds'
       }
     >
-      <Icon name="shuffle" size={12} /> Random Background
+      <Icon name="shuffle" size={12} /> <span>Random Background</span>
     </button>
   );
 }
@@ -732,21 +732,24 @@ function MediaGrid() {
       }}
     >
       <div className="crumbs">
-        <Icon name="chevronLeft" size={14} />
-        <Icon name="chevronRight" size={14} />
-        <span className="crumb">
-          <Icon name={playlist ? 'playlist' : 'image'} size={13} /> {playlist ? 'Playlists' : 'Media'}
-        </span>
-        <span className="crumb-sep">›</span>
-        <span className="crumb">{playlist?.name ?? FILTERS.find((f) => f.value === filter)?.label}</span>
-        <span className="pane-footer-spacer" />
-        {!playlist && isTab(filter) && (
-          <button type="button" className="btn small tab-add" onClick={(e) => openTabPicker(e.currentTarget, filter)}>
-            <Icon name="plus" size={12} /> Add from Media Bin
-          </button>
-        )}
-        <RandomBackground />
-        <TransitionButton target="media" className="media-transition" prefix="Media" />
+        <div className="crumb-path">
+          <Icon name="chevronLeft" size={14} />
+          <Icon name="chevronRight" size={14} />
+          <span className="crumb">
+            <Icon name={playlist ? 'playlist' : 'image'} size={13} /> {playlist ? 'Playlists' : 'Media'}
+          </span>
+          <span className="crumb-sep">›</span>
+          <span className="crumb-name">{playlist?.name ?? FILTERS.find((f) => f.value === filter)?.label}</span>
+        </div>
+        <div className="crumb-actions">
+          {!playlist && isTab(filter) && (
+            <button type="button" className="btn small tab-add" onClick={(e) => openTabPicker(e.currentTarget, filter)}>
+              <Icon name="plus" size={12} /> <span>Add from Media Bin</span>
+            </button>
+          )}
+          <RandomBackground />
+          <TransitionButton target="media" className="media-transition" prefix="Media" />
+        </div>
       </div>
       {empty ? (
         <div className="import-empty">
@@ -873,8 +876,9 @@ function VideoInputs() {
         <span className="crumb">
           <Icon name="video" size={13} /> Video Inputs
         </span>
-        <span className="pane-footer-spacer" />
-        <TransitionButton target="media" className="media-transition" prefix="Media" />
+        <div className="crumb-actions">
+          <TransitionButton target="media" className="media-transition" prefix="Media" />
+        </div>
       </div>
       {!supported ? (
         <p className="muted inputs-note">This window can’t use cameras. Open Lumen from localhost, over HTTPS, or in the desktop app.</p>

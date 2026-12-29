@@ -459,24 +459,26 @@ export function BibleView() {
               entries={translationMenu}
               onChange={(id) => (id === '__import' ? void importBible(i) : pickTranslation(i, id))}
             />
-            <span className="bible-slot-label">Verse</span>
-            <MenuSelect
-              label="Verse box"
-              className="bible-slot"
-              value={row.verse}
-              display={slotName(row.verse)}
-              entries={slotMenu}
-              onChange={(v) => setRow(i, { verse: v as BibleSlot })}
-            />
-            <span className="bible-slot-label">Reference</span>
-            <MenuSelect
-              label="Reference box"
-              className="bible-slot"
-              value={row.reference}
-              display={slotName(row.reference)}
-              entries={slotMenu}
-              onChange={(v) => setRow(i, { reference: v as BibleSlot })}
-            />
+            <div className="bible-slot">
+              Verse
+              <MenuSelect
+                label="Verse box"
+                value={row.verse}
+                display={slotName(row.verse)}
+                entries={slotMenu}
+                onChange={(v) => setRow(i, { verse: v as BibleSlot })}
+              />
+            </div>
+            <div className="bible-slot">
+              Reference
+              <MenuSelect
+                label="Reference box"
+                value={row.reference}
+                display={slotName(row.reference)}
+                entries={slotMenu}
+                onChange={(v) => setRow(i, { reference: v as BibleSlot })}
+              />
+            </div>
             <span className="pres-bar-spacer" />
             {i === 0 ? (
               <>
