@@ -113,7 +113,8 @@ const rangeOf = (passage: string) => parseReference(passage, STANDARD_BOOKS) as 
  */
 function numberedAlike(bible: BibleMeta, { book, chapter }: PassageRange): boolean {
   const own = bible.books.find((b) => b.code === book.code);
-  const alike = (b: BibleBookMeta, c: number) => b.verses[c - 1] === standard.get(b.code)!.verses[c - 1];
+  // (3 John only ends in one verse or two.)
+  const alike = (b: BibleBookMeta, c: number) => b.code === '3JN' || b.verses[c - 1] === standard.get(b.code)!.verses[c - 1];
   return !!own && alike(own, chapter) && (book.code !== 'PSA' || alike(own, 119));
 }
 

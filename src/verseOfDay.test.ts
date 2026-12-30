@@ -190,6 +190,9 @@ describe('Picking one', () => {
     expect(await withOnly('Psalms 133:1', nlt, greek)).toBe(false);
     expect(await withOnly('Psalms 133:1', nlt)).toBe(true);
     expect(await withOnly('John 3:16', nlt, greek)).toBe(true);
+    // The end of 3 John is one verse in some and two in others.
+    const longer = await renumbered('ESV', '3JN', ([n]) => [n + 1]);
+    expect(await withOnly('3 John 1:2', nlt, longer)).toBe(true);
   });
 
   it('tries another when a Bible has no words there', async () => {

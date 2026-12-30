@@ -118,6 +118,7 @@ describe('standard versification', () => {
   it('knows every book, chapter and verse count for online translations', () => {
     expect(STANDARD_BOOKS).toHaveLength(66);
     expect(STANDARD_BOOKS.reduce((n, b) => n + b.verses.length, 0)).toBe(1189);
+    expect(STANDARD_BOOKS.reduce((n, b) => n + b.verses.reduce((m, v) => m + v, 0), 0)).toBe(31102);
     const range = parseReference('Gen 25:30-34', STANDARD_BOOKS);
     expect(range).toMatchObject({ chapter: 25, verse: 30, endVerse: 34 });
     expect(parseReference('Psalm 119', STANDARD_BOOKS)).toMatchObject({ endVerse: 176 });
