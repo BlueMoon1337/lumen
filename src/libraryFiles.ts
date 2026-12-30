@@ -11,7 +11,7 @@ import { besidesIn, encodeJson, presentationFile, safeFileName } from './fileFor
 import type { LumenFolder } from './outputs';
 import { unreadLibraries, useStore, type AppState } from './store';
 import type { Presentation } from './types';
-import { composed } from './util';
+import { composed, shortHash } from './util';
 
 /**
  * Each presentation's file, as written last: its folder, name, and the presentation's updatedAt then.
@@ -22,11 +22,7 @@ type Written = Record<string, { folder: LumenFolder; name: string; at: number; l
 /** A few letters that differ when what's in a presentation's file besides it does; none when there's nothing. */
 function lookOf(s: AppState, p: Presentation): string | undefined {
   const besides = besidesIn(s, p);
-  if (!besides.length) return undefined;
-  const text = JSON.stringify(besides);
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
-  return (hash >>> 0).toString(36);
+  return besides.length ? shortHash(JSON.stringify(besides)) : undefined;
 }
 
 const KEY = 'lumen.libraryFiles';

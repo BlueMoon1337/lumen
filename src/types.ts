@@ -413,6 +413,8 @@ export interface Settings {
   lastBible?: string;
   /** Bible mode's choices (see bibleSettings in src/bibleSlides.ts for the defaults). */
   bible?: Partial<BibleSettings>;
+  /** Settings ▸ Library: a backup made each day by itself (src/backups.ts), unless turned off. */
+  autoBackup?: boolean;
   /** Settings ▸ Verse of the Day: shown each time Lumen opens, unless turned off. */
   verseOfDay?: boolean;
   /** The Bible it's read from (an imported one's id or an online one's), and one shown beside it ('none' for none); Bible mode's when unset. */

@@ -1,8 +1,9 @@
 //! Lumen's folder in Documents, laid out like ProPresenter's: Media ▸ Assets holds the media bin's
-//! images and videos, Media ▸ Audio the Audio tab's tracks, and Libraries ▸ (each library) a copy
-//! of each presentation as a .lumen file, kept up to date as it changes. In the desktop app media is kept
-//! there as files (the page plays them through the asset protocol), so Show in Finder opens with
-//! the item's own file selected, and a file moved or deleted in Finder can be reconnected.
+//! images and videos, Media ▸ Audio the Audio tab's tracks, Libraries ▸ (each library) a copy of
+//! each presentation as a .lumen file, kept up to date as it changes, and Backups the automatic
+//! backups (src/backups.ts). In the desktop app media is kept there as files (the page plays them
+//! through the asset protocol), so Show in Finder opens with the item's own file selected, and a
+//! file moved or deleted in Finder can be reconnected.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -21,6 +22,8 @@ use crate::media_server::{found, renamed};
 
 /// The folders media goes in, under Documents ▸ Lumen.
 pub(crate) const FOLDERS: [&str; 2] = ["Media/Assets", "Media/Audio"];
+/// The automatic backups' folder there, made with the first one.
+const BACKUPS: &str = "Backups";
 
 /// Documents ▸ Lumen (the home folder's Lumen if there's no Documents folder).
 pub(crate) fn base(app: &AppHandle) -> Result<PathBuf, String> {
@@ -34,16 +37,21 @@ fn library_folder(which: &str) -> Option<&str> {
     which.strip_prefix("Libraries/").filter(|name| check_name(name).is_ok())
 }
 
+/// Whether it's a folder Lumen keeps files in: the page can't read or write any other.
+fn is_ours(which: &str) -> bool {
+    FOLDERS.contains(&which) || which == BACKUPS || library_folder(which).is_some()
+}
+
 fn folder(app: &AppHandle, which: &str) -> Result<PathBuf, String> {
-    if !FOLDERS.contains(&which) && library_folder(which).is_none() {
+    if !is_ours(which) {
         return Err(format!("“{which}” isn’t one of Lumen’s folders."));
     }
     // With the system's own slashes: Windows' Explorer doesn't take the others.
     Ok(base(app)?.join(which).components().collect())
 }
 
-/// Deletes a file Lumen keeps (a presentation's copy, when it's deleted, renamed or moved), and its
-/// library's folder once that's empty.
+/// Deletes a file Lumen keeps (a presentation's copy, when it's deleted, renamed or moved, or a
+/// backup that's too old), and a library's folder once that's empty.
 #[tauri::command]
 pub fn remove_lumen_file(app: AppHandle, folder: String, name: String) -> Result<(), String> {
     check_name(&name)?;
@@ -96,6 +104,7 @@ pub fn lumen_folder(app: AppHandle) -> Result<String, String> {
     FIRST.call_once(|| {
         FOLDERS
             .iter()
+            .chain([&BACKUPS])
             .filter_map(|f| folder(&app, f).ok())
             .for_each(|dir| clear_parts(&dir))
     });
@@ -171,7 +180,8 @@ pub(crate) fn names(dir: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The names of the files in a media folder, for finding those of items that have none (a backup's).
+/// The names of the files in a folder: for finding those of media items that have none (a backup's),
+/// and the backups there are.
 #[tauri::command]
 pub async fn media_folder_files(app: AppHandle, folder: String) -> Result<Vec<String>, String> {
     let dir = self::folder(&app, &folder)?;
@@ -295,26 +305,38 @@ fn clear_parts(dir: &Path) {
     }
 }
 
-/// Saves a presentation's copy (the request's bytes), named by `x-file-name`, in the folder
-/// `x-folder` names, over the one it had there.
+/// Writes a file under a hidden name and, once it's whole, puts it in the place of the one that's
+/// there. `surely`: on the disk itself by then, so that a power cut can't take both.
+fn write_over(dir: &Path, name: &str, bytes: &[u8], surely: bool) -> std::io::Result<()> {
+    let part = part_of(dir, name);
+    let write = || {
+        let mut file = File::create(&part)?;
+        file.write_all(bytes)?;
+        if surely {
+            file.sync_all()?;
+        }
+        drop(file);
+        std::fs::rename(&part, dir.join(name))
+    };
+    write().inspect_err(|_| {
+        let _ = std::fs::remove_file(&part);
+    })
+}
+
+/// Saves a presentation's copy, or a backup (the request's bytes), named by `x-file-name`, in the
+/// folder `x-folder` names, over the one it had there.
 #[tauri::command]
 pub async fn write_finder_file(app: AppHandle, request: Request<'_>) -> Result<(), String> {
     let header = |key: &str| crate::files::header(&request, key);
     let name = header("x-file-name");
     check_name(&name)?;
-    let dir = folder(&app, &header("x-folder"))?;
+    let which = header("x-folder");
+    let dir = folder(&app, &which)?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn’t make the folder {}: {e}", dir.display()))?;
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("There was nothing to save.".into());
     };
-    let path = dir.join(&name);
-    let part = part_of(&dir, &name);
-    let saved = std::fs::write(&part, bytes).and_then(|_| std::fs::rename(&part, &path));
-    if let Err(e) = saved {
-        let _ = std::fs::remove_file(&part);
-        return Err(format!("Couldn’t save {}: {e}", path.display()));
-    }
-    Ok(())
+    write_over(&dir, &name, bytes, which == BACKUPS).map_err(|e| format!("Couldn’t save {}: {e}", dir.join(&name).display()))
 }
 
 /// Adds a piece to a new media file, `at` this many bytes in. With the `last` one the file takes its
@@ -477,7 +499,7 @@ pub fn reveal_finder_file(app: AppHandle, folder: String, name: String) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{SAMPLE, clear_parts, copy_in, ends, numbered, part_of, rename, same_ends, save_piece, stamp};
+    use super::{SAMPLE, clear_parts, copy_in, ends, is_ours, numbered, part_of, rename, same_ends, save_piece, stamp, write_over};
     use crate::media_server::found;
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
@@ -601,6 +623,42 @@ mod tests {
         // What's left of one that was never finished goes.
         clear_parts(&dir);
         assert_eq!(names_in(&dir), ["Empty.mp3", "Logo.png", "Sermon 2.mp4", "Sermon.mp4"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn writes_only_in_its_own_folders() {
+        for ours in ["Media/Assets", "Media/Audio", "Libraries/Songs", "Backups"] {
+            assert!(is_ours(ours), "{ours}");
+        }
+        for other in [
+            "",
+            "Media",
+            "Libraries",
+            "Libraries/",
+            "Libraries/../Media",
+            "Backups/Old",
+            "../Backups",
+            "backups",
+        ] {
+            assert!(!is_ours(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn writes_a_file_over_the_one_it_had() {
+        let dir = folder_of("over", &["Backup.json", "Other.json"]);
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        for (surely, text) in [(true, "first"), (false, "second"), (true, "third")] {
+            write_over(&dir, "Backup.json", text.as_bytes(), surely).unwrap();
+            assert_eq!(read("Backup.json"), text);
+        }
+        assert_eq!(names_in(&dir), ["Backup.json", "Other.json"]);
+        // One that can't take its place (a folder has it) leaves nothing behind.
+        std::fs::create_dir(dir.join("Taken.json")).unwrap();
+        std::fs::write(dir.join("Taken.json").join("in it"), "x").unwrap();
+        assert!(write_over(&dir, "Taken.json", b"text", true).is_err());
+        assert_eq!(names_in(&dir), ["Backup.json", "Other.json", "Taken.json"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

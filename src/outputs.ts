@@ -14,8 +14,8 @@ import { useStore } from './store';
 import type { PairedPlayer, PairPrompt, RemoteRequest, RemoteStatus } from './remote';
 import type { ScreenKind } from './types';
 
-/** Lumen's media folders, in Documents ▸ Lumen. */
-export type LumenFolder = 'Media/Assets' | 'Media/Audio' | `Libraries/${string}`;
+/** Lumen's folders, in Documents ▸ Lumen. */
+export type LumenFolder = 'Media/Assets' | 'Media/Audio' | 'Backups' | `Libraries/${string}`;
 
 /** An output window the desktop app should have open. */
 export interface DesktopOutputRequest {
@@ -77,7 +77,7 @@ export interface DesktopBridge {
     head?: Uint8Array,
     tail?: Uint8Array,
   ): Promise<{ name: string; saved: boolean }>;
-  /** Saves a presentation's copy, over the one it had. */
+  /** Saves a presentation's copy, or an automatic backup, over the one it had. */
   writeFinderFile(folder: LumenFolder, name: string, data: Uint8Array): Promise<void>;
   /**
    * Puts a file chosen in an Open panel, or copied in Finder, in a media folder, unless it's there
@@ -102,7 +102,7 @@ export interface DesktopBridge {
   /** Makes Lumen's folders, and gives the path of Documents ▸ Lumen. */
   lumenFolder(): Promise<string>;
   lumenFileExists(folder: LumenFolder, name: string): Promise<boolean>;
-  /** The names of the files in a media folder. */
+  /** The names of the files in one of Lumen's folders. */
   mediaFolderFiles(folder: LumenFolder): Promise<string[]>;
   /** Each file's size and when it last changed, or null where it's gone: a file replaced in Finder changes it. */
   lumenFileStamps?(folder: LumenFolder, names: string[]): Promise<(string | null)[]>;

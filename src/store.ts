@@ -951,6 +951,8 @@ export function mergeSaved(persisted: unknown, current: AppState): AppState {
 /** The library's place in local storage, and where one that Lumen couldn't read is put aside. */
 const LIBRARY = 'lumen-library';
 const UNREAD = 'lumen-unread';
+/** What the last automatic backup holds (see backups.ts). */
+export const BACKED_UP = 'lumen.backup';
 /** Words being typed that aren't in the library yet (see typing.ts). */
 export const TYPING = 'lumen-typing';
 
@@ -966,6 +968,8 @@ export const unreadLibraries = (): string[] =>
 function putAside() {
   const text = localStorage.getItem(LIBRARY);
   if (text === null) return;
+  // Its last backup may be all there is of it: the sample library's go beside it, not over it.
+  localStorage.removeItem(BACKED_UP);
   let key = UNREAD;
   for (let n = 2; localStorage.getItem(key) !== null; n++) key = `${UNREAD}${n}`;
   // Moved, as there may not be room for it twice; under a name no longer than its own, it fits.
@@ -2309,11 +2313,13 @@ export const useStore = create<AppState>()(
               ? s.timer
               : { ...initialTimer, ...countdown, remainingMs: countdown?.durationMs ?? initialTimer.durationMs },
             // Settings added since the backup was made take their defaults, as at launch (merge);
-            // favorite screens are this computer's, like its displays, unless the backup has some.
+            // favorite screens are this computer's, like its displays, unless the backup has some, and
+            // whether it makes backups by itself always is.
             settings: {
               ...defaultSettings,
               ...data.settings,
               favoriteDisplays: data.settings?.favoriteDisplays ?? s.settings.favoriteDisplays,
+              autoBackup: s.settings.autoBackup,
             },
             // Bible text, font files and displays stay on this computer: a backup without them keeps these.
             bibles: data.bibles ?? s.bibles,
@@ -2349,11 +2355,12 @@ export const useStore = create<AppState>()(
       onRehydrateStorage: () => (_state, error) => {
         if (!error) return;
         console.error('Lumen couldn’t read its library.', error);
+        const backedUp = localStorage.getItem(BACKED_UP) !== null;
         putAside();
         notify(
           `Lumen couldn’t read its library, so it opened with the sample one. Yours is kept: save it to a file in Settings ▸ Library.${
             typeof window !== 'undefined' && window.lumenDesktop
-              ? ' To go on with your songs now, use File ▸ Import with the files in Documents ▸ Lumen ▸ Libraries.'
+              ? ` To go on with your songs now, ${backedUp ? 'restore the last backup there' : 'use File ▸ Import with the files in Documents ▸ Lumen ▸ Libraries'}.`
               : ''
           }`,
           'error',

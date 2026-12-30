@@ -4,6 +4,17 @@ import { CROSSFADE_MAX, songCrossfade } from '../countdowns';
 import { inkFor } from '../theme';
 import { SPLIT_COLORS, splitVerseColors } from '../bibleSlides';
 import { checkForUpdates, useUpdates } from '../updates';
+import {
+  automaticBackups,
+  backsUp,
+  backUp,
+  backupTime,
+  forgetBackup,
+  isBackedUp,
+  readBackup,
+  useBackups,
+  type AutomaticBackup,
+} from '../backups';
 import { addFontFiles, importFiles } from '../commands';
 import { cssFamilyFor, faceName, FONT_ACCEPT, isFontInstalled } from '../fonts';
 import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
@@ -11,6 +22,7 @@ import { useDisplays } from '../outputs';
 import { notify } from '../notices';
 import { forgetLive } from '../resume';
 import { exportLibrary, groupPresetChanges, libraryFrom, unreadLibraries, useStore, type Backup } from '../store';
+import { FINDER_LABEL } from '../finder';
 import { forgetLibraryFiles } from '../libraryFiles';
 import { findMediaFiles, mediaFileNames } from '../mediaFiles';
 import { count, localDay } from '../util';
@@ -34,6 +46,33 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = IS_MAC ? '⌘' : 'Ctrl';
 const ALT = IS_MAC ? '⌥' : 'Alt';
 const CTRL = IS_MAC ? '⌃' : 'Ctrl';
+
+/** Settings ▸ Library: whether a backup is made each day by itself, and when the last one was (the desktop app). */
+function AutomaticBackups() {
+  const on = useStore((s) => s.settings.autoBackup !== false);
+  const last = useBackups((b) => b.last);
+  const complete = useStore(isBackedUp);
+  return (
+    <>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => useStore.getState().updateSettings({ autoBackup: e.target.checked ? undefined : false })}
+        />
+        Back up automatically every day
+      </label>
+      <p className="muted small-print">
+        {on
+          ? 'Backups go in Documents ▸ Lumen ▸ Backups: one for each of the last 14 days you changed something.'
+          : 'No more are made. Those already in Documents ▸ Lumen ▸ Backups stay there.'}
+        {on &&
+          last &&
+          ` Last backup: ${backupTime({ day: localDay(new Date(last.at)), at: last.at })}.${complete ? ' Nothing has changed since.' : ''}`}
+      </p>
+    </>
+  );
+}
 
 /** Settings ▸ Library: libraries Lumen couldn't open with (it kept them, and opened with the sample one). */
 function UnreadLibraries() {
@@ -480,28 +519,46 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
   const screens = useStore((s) => s.screens.screens);
   const displayCount = useDisplays((s) => s.displays.length);
 
-  const importJson = async () => {
-    const [file] = await pickFiles('.json,application/json', false);
-    if (!file) return;
-    const data = libraryFrom(await file.text());
-    if (!data)
-      return alertDialog({
-        title: 'That file isn’t a Lumen backup.',
-        message: 'Choose a file made with Back Up Library. To add songs or playlists, use File ▸ Import instead.',
-      });
+  const restore = async ({ mediaFiles, ...library }: Backup, from = '') => {
     const replace = await confirmDialog({
       title: 'Replace your whole library with this backup?',
-      message: `Your presentations, playlists, themes and settings are replaced by the backup’s. ${undoHint()}`,
+      message: `Your presentations, playlists, themes and settings are replaced by the backup’s${from}. ${undoHint()}`,
       confirmLabel: 'Replace',
       danger: true,
     });
     if (!replace) return;
-    const { mediaFiles, ...library } = data;
+    // What it replaces is backed up too, in a file of its own.
+    if (backsUp()) await backUp();
+    forgetBackup();
     s.importLibrary(library);
     void findMediaFiles(mediaFiles);
     onClose();
   };
-  const backUp = async () => {
+  const importJson = async () => {
+    const [file] = await pickFiles('.json,application/json', false);
+    if (!file) return;
+    const data = libraryFrom(await file.text());
+    if (data) return restore(data);
+    await alertDialog({
+      title: 'That file isn’t a Lumen backup.',
+      message: 'Choose a file made with Back Up Library. To add songs or playlists, use File ▸ Import instead.',
+    });
+  };
+  const bringBack = async (made: AutomaticBackup) => {
+    const data = await readBackup(made).catch(() => null);
+    if (data) return restore(data, ` (${backupTime(made)})`);
+    await alertDialog({
+      title: 'Lumen couldn’t read that backup.',
+      message: `It’s the file “${made.file}” in Documents ▸ Lumen ▸ Backups.`,
+    });
+  };
+  // Listed beforehand, so the menu (or the Open panel) comes up as the button is clicked.
+  const [made, setMade] = useState<AutomaticBackup[]>([]);
+  const lastBackup = useBackups((b) => b.last);
+  useEffect(() => {
+    if (window.lumenDesktop) void automaticBackups().then(setMade, () => {});
+  }, [lastBackup]);
+  const saveBackup = async () => {
     const backup: Backup = { ...exportLibrary(), mediaFiles: await mediaFileNames() };
     await saveBytes(
       `Lumen Backup ${localDay()}.json`,
@@ -510,6 +567,18 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
       ['json'],
       'application/json',
     );
+  };
+
+  const reset = async () => {
+    if (backsUp() && !(await backUp()))
+      return alertDialog({
+        title: 'Your library couldn’t be backed up, so nothing was erased.',
+        message: 'To erase it anyway, turn off “Back up automatically every day” first.',
+      });
+    forgetBackup();
+    forgetLive();
+    useStore.persist.clearStorage();
+    location.reload();
   };
 
   return (
@@ -691,10 +760,26 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
       <section className="settings-section">
         <h4>Library</h4>
         <div className="button-row">
-          <button className="btn" onClick={() => void backUp()}>
+          <button className="btn" onClick={() => void saveBackup()}>
             Back Up Library…
           </button>
-          <button className="btn" onClick={() => void importJson()}>
+          <button
+            className="btn"
+            onClick={(e) =>
+              made.length
+                ? openContextMenu(e, [
+                    { header: 'Automatic Backups' },
+                    ...made.map((b) => ({ label: backupTime(b), action: () => void bringBack(b) })),
+                    '-',
+                    { label: 'Choose a File…', action: () => void importJson() },
+                    {
+                      label: FINDER_LABEL,
+                      action: () => void window.lumenDesktop?.revealLumenFolder('Backups').catch(failed('Couldn’t show the backups')),
+                    },
+                  ])
+                : void importJson()
+            }
+          >
             Restore Backup…
           </button>
           <button
@@ -703,16 +788,13 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
               confirmThen(
                 {
                   title: 'Erase everything and start again with the sample library?',
-                  message:
-                    'Every presentation, playlist, theme and setting is deleted. This can’t be undone, so back up your library first.',
+                  message: `Every presentation, playlist, theme and setting is deleted. This can’t be undone, ${
+                    backsUp() ? 'but Lumen backs up your library first (Restore Backup brings it back)' : 'so back up your library first'
+                  }.`,
                   confirmLabel: 'Erase Everything',
                   danger: true,
                 },
-                () => {
-                  forgetLive();
-                  useStore.persist.clearStorage();
-                  location.reload();
-                },
+                () => void reset(),
               )
             }
           >
@@ -720,6 +802,7 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
           </button>
         </div>
         <UnreadLibraries />
+        {window.lumenDesktop && <AutomaticBackups />}
         <p className="muted small-print">
           A backup holds every presentation, playlist, theme, message and setting; media files and Bible text stay on this computer. To
           share songs or playlists, use File ▸ Export.

@@ -5,6 +5,7 @@ import { startFrameSync, useLiveFrame } from '../liveFrame';
 import { checkForUpdates, startUpdateChecks } from '../updates';
 import { moveMediaToFolders } from '../finder';
 import { startLibraryFiles } from '../libraryFiles';
+import { forgetBackup, startBackups } from '../backups';
 import { clearDeletedMedia, startMediaFiles, stillWaiting } from '../mediaFiles';
 import { checkMediaFiles, deleteUnusedBlobs } from '../media';
 import { dismiss, notify, useNotices } from '../notices';
@@ -465,7 +466,7 @@ export default function ControlApp() {
             If it keeps coming back, something in your library may be damaged. Lumen can open with the sample library instead: yours is
             kept, and Settings ▸ Library saves it to a file.
           </p>
-          <button className="btn" onClick={() => (forgetLive(), openSampleLibrary())}>
+          <button className="btn" onClick={() => (forgetLive(), forgetBackup(), openSampleLibrary())}>
             Open with the Sample Library
           </button>
           <p className="muted small-print">{errorText(error)}</p>
@@ -533,8 +534,10 @@ function OperatorWindow() {
   useEffect(() => startScreenManager(), []);
   // Player can play a random countdown or the outro (src/remote.ts).
   useEffect(() => startPlayerRemote(), []);
-  // Documents ▸ Lumen ▸ Libraries keeps a .lumen copy of each presentation (the desktop app).
+  // Documents ▸ Lumen ▸ Libraries keeps a .lumen copy of each presentation (the desktop app),
   useEffect(() => startLibraryFiles(), []);
+  // and Backups a copy of the whole library for each day it changed.
+  useEffect(() => startBackups(), []);
   const openScreens = useCallback(() => setDialog('screens'), [setDialog]);
   useScreensCommands();
   useViewCommands();

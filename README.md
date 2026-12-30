@@ -147,7 +147,7 @@ npm run format       # Prettier
 - **File menu** like ProPresenter's: new presentations, playlists and libraries; import songs, folders, media, text from the clipboard and Bibles; export presentations, bundles, text, slide images, playlists and themes (see The File menu below).
 - **Edit menu** like ProPresenter's, for text fields and for slides: select several slides (⌘-click, ⇧-click, Select All) and cut, copy, paste (or paste and match style), duplicate or delete them, or copy and paste their text style (see The Edit menu below).
 - **Deleting** that asks first for anything holding other things, goes straight away for a slide, and can always be undone (see Deleting below).
-- **Persistence**: everything saves automatically, and Settings backs the whole library up to a file and restores it. If the saved library can't be opened, Lumen says so and starts with the sample one, and keeps the one it couldn't open: **Settings ▸ Library** saves it to a file or deletes it.
+- **Persistence**: everything saves automatically. The desktop app also backs the whole library up every day (see Backups below), and Settings backs it up to a file and restores it. If the saved library can't be opened, Lumen says so and starts with the sample one, and keeps the one it couldn't open: **Settings ▸ Library** saves it to a file or deletes it.
 - **Keeps going**: a slide or panel that can't be shown says so in its own place, with **Try Again**; the rest of the window and the screens carry on. If the whole window has to start again (it crashed, or was reloaded), the screens keep showing what they had, and the window comes back with the same slide, media, music, messages and countdown live. If it has to start again twice within half a minute, nothing is put back, as what was live may be what's bringing it down.
 
 ## Slides, groups and labels
@@ -270,6 +270,8 @@ In the desktop app it's in the menu bar; in a browser it's under **More ▸ File
   - **Lumen App ▸ Disk Image… / Zip…** (desktop app): a copy of Lumen itself, to install on another computer. The disk image is like the downloaded one (the app, Applications and the Read Me); Windows exports a zip. Only the app goes: presentations, libraries and media stay in Documents ▸ Lumen.
 
 Importing a Lumen file adds its presentations as new ones (to the open library), and its playlist, themes and media. A theme or media file the library already has is shared rather than copied. Exports save through the system's Save panel in the desktop app, and as downloads in a browser. To move everything to another computer, use **Settings ▸ Back Up Library…** and **Restore Backup…**. A backup doesn't include media: copy **Documents ▸ Lumen ▸ Media** to the same place on the other computer first, and the restored library finds its images, videos and tracks there.
+
+**Backups.** The desktop app backs up the whole library by itself: one file for each day something changed, in **Documents ▸ Lumen ▸ Backups**, kept up to date while Lumen is open. The latest 14 days that have one are kept, and older ones are deleted. **Settings ▸ Library ▸ Restore Backup…** lists them; restoring one can be undone, and the library it replaces is backed up first. So is a library erased with **Reset…**. When many songs disappear at once, the next backup goes in a file of its own, so the one that has them stays. **Back up automatically every day**, in the same place, turns this off. Like the ones you make yourself, these backups don't include media or imported Bibles.
 
 ## The Presentation menu
 
@@ -605,6 +607,7 @@ src/
   steadyTimer.ts   timers (fades, recording, timed slides) that keep their pace while Lumen's window is covered or minimized
   typing.ts        words being typed on a slide, kept until they're in the library: Lumen may quit first
   resume.ts        what's live, kept for the window's page: if it has to start again, it goes on from there and the screens stay up
+  backups.ts       automatic backups: a file a day in Documents ▸ Lumen ▸ Backups, listing them, bringing one back
   history.ts       undo and redo: each store action is a step, typing joins into one, names for the Edit menu
   slideOps.ts      slide and group edits shared by menus, inspector and keys: assign a group, paste a text style, transitions
   transitions.ts   transition kinds, which one a slide uses, labels, mapping ProPresenter's effects
