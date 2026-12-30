@@ -504,7 +504,7 @@ const LONGEST_WAIT = 2 ** 31 - 1;
  * The Timers tab's countdown stops at 0:00 (no overtime) and goes back to its length, ready to
  * start again. Music it's fading out (Countdown Fade) goes with it.
  */
-function whenTimerEnds(endsAt: number | null) {
+export function whenTimerEnds(endsAt: number | null) {
   timerEnd?.();
   timerEnd = undefined;
   if (endsAt == null) return;

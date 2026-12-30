@@ -26,6 +26,7 @@ import {
   bibleSettings,
   buildBibleSlides,
   rangeLabel,
+  sameBibleSlides,
   slideCapacity,
   SPLIT_COLORS,
   splitVerseColors,
@@ -147,8 +148,6 @@ function SlotThumb({ theme, slot }: { theme: Theme; slot: 'text' | 'caption' }) 
     </svg>
   );
 }
-
-let lastDraftKey = '';
 
 /** A verse slide's right-click menu: show it, or copy it (or the whole passage) to paste into a presentation. */
 function bibleSlideMenu(index: number, slideId: string): ContextEntries {
@@ -273,10 +272,9 @@ export function BibleView() {
   const colors = useStore(useShallow((st) => splitVerseColors(st.settings)));
   useEffect(() => {
     if (!content) return;
-    const key = JSON.stringify([content.title, template.id, content.slides, colors]);
-    if (key === lastDraftKey && draft) return;
-    lastDraftKey = key;
-    s.setBibleDraft({ title: content.title, themeId: template.id, ...bibleGroups(content.slides, colors) });
+    const made = { title: content.title, themeId: template.id, ...bibleGroups(content.slides, colors) };
+    // The same ones stay (after Edit, say, or the window starting again), so the slide on screen is still lit.
+    if (!draft || !sameBibleSlides(draft, made)) s.setBibleDraft(made);
   }, [content, template.id, colors]);
 
   const seq = draft && content ? getSequence(draft) : [];

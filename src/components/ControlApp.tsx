@@ -10,6 +10,7 @@ import { checkMediaFiles, deleteUnusedBlobs } from '../media';
 import { dismiss, notify, useNotices } from '../notices';
 import { startScreenManager } from '../outputs';
 import { startPlayerRemote } from '../remote';
+import { forgetLive, resume, startKeeping } from '../resume';
 import { after } from '../steadyTimer';
 import { openSampleLibrary, unreadLibraries, useStore, type AppState } from '../store';
 import { editorHistoryState, onEditorHistory } from '../richText';
@@ -51,6 +52,8 @@ import { isSlideshow, ownFiles } from '../slideshows';
 import { closeVerse, isVerseShown, useVerse, verseOnOpening } from '../verseOfDay';
 import { VerseOfDay } from './VerseOfDay';
 
+// Its page loaded again (after a crash, say): what was live goes back before the screens hear from it.
+resume();
 // Record edits for undo from the start, before any view reads the store's actions.
 installHistory();
 
@@ -462,7 +465,7 @@ export default function ControlApp() {
             If it keeps coming back, something in your library may be damaged. Lumen can open with the sample library instead: yours is
             kept, and Settings ▸ Library saves it to a file.
           </p>
-          <button className="btn" onClick={openSampleLibrary}>
+          <button className="btn" onClick={() => (forgetLive(), openSampleLibrary())}>
             Open with the Sample Library
           </button>
           <p className="muted small-print">{errorText(error)}</p>
@@ -486,6 +489,7 @@ function OperatorWindow() {
   const fonts = useStore((s) => s.fonts);
 
   useEffect(() => startFrameSync(), []);
+  useEffect(() => startKeeping(), []);
   // Words still being typed when Lumen closed.
   useEffect(() => void resumeTyping().catch(() => {}), []);
   // Settings ▸ Highlight Color.

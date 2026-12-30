@@ -8,6 +8,7 @@ import {
   bibleSettings,
   buildBibleSlides,
   rangeLabel,
+  sameBibleSlides,
   slideCapacity,
   splitText,
   verseTag,
@@ -170,6 +171,15 @@ describe('Bible mode in the store', () => {
     const live = useStore.getState().presentations[BIBLE_LIVE_ID];
     expect(live.groups[1].slides[0].text).toBe('Second verse text.');
     expect(live.hidden).toBe(true);
+  });
+
+  it('tells a passage made again from another one, or the same in another theme', () => {
+    const [once, again] = [english, english].map((p) => draftOf(buildBibleSlides([p], settings(), 500)));
+    expect(again.groups[0].id).not.toBe(once.groups[0].id);
+    // As it's saved, too.
+    expect(sameBibleSlides(JSON.parse(JSON.stringify(once)) as typeof once, again)).toBe(true);
+    expect(sameBibleSlides(once, draftOf(buildBibleSlides([spanish], settings(), 500)))).toBe(false);
+    expect(sameBibleSlides(once, { ...again, themeId: 'theme-classic' })).toBe(false);
   });
 
   it('steps through the verses on screen with the arrow keys', () => {

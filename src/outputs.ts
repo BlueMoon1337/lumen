@@ -351,6 +351,17 @@ function desired(): { host: OutputHost; route: string; title: string }[] {
 export const useWindowedOutputs = create<{ windows: { key: string; screenId: string }[] }>(() => ({ windows: [] }));
 let windowedSeq = 0;
 
+/** Lumen is running already, and only its window started again: the screens stay as they're set. */
+let resumed = false;
+
+/** Takes up the outputs where the window had them before it had to start again (src/resume.ts). */
+export function resumeOutputs(waiting: string[], windows: { key: string; screenId: string }[]) {
+  resumed = true;
+  useDisplays.setState({ waiting });
+  useWindowedOutputs.setState({ windows });
+  windowedSeq = Math.max(windowedSeq, ...windows.map((w) => Number(w.key.replace(/\D+/, ''))));
+}
+
 /** The route a windowed output shows: the screen's (first) output, filling the window. */
 export const windowedRoute = (screenId: string) => `screen?screen=${encodeURIComponent(screenId)}`;
 
@@ -510,7 +521,7 @@ export function startScreenManager(): () => void {
         const d = changed ?? found;
         if (!d) return;
         useDisplays.setState({ displays: d });
-        connectAtLaunch(d);
+        if (!resumed) connectAtLaunch(d);
       })
       .catch(() => {})
       .finally(() => {

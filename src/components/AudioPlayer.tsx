@@ -48,6 +48,12 @@ export function fadeOutMusic(seconds: number) {
   s.clearLayers(['audio']);
 }
 
+/** A browser may not let a page play sound until it's clicked (one it has just loaded again): the track is shown paused, then. */
+const refused = (e: DOMException) => {
+  const s = useStore.getState();
+  if (e.name === 'NotAllowedError' && s.live.audioId) s.setAudioPaused(true);
+};
+
 /** Two tracks crossfade at equal power, so the sound doesn't dip in the middle. */
 const fadeIn = (t: number) => Math.sin((t * Math.PI) / 2);
 const fadeOut = (t: number) => Math.cos((t * Math.PI) / 2);
@@ -102,7 +108,9 @@ export function AudioPlayer() {
   } | null>(null);
   // The end of the Timers countdown whose end has cleared the music already.
   const timerCleared = useRef<number | null>(null);
-  const startAt = useRef<number | null>(null);
+  // Where a track starts other than at its top: one playing as this window started again (src/resume.ts)
+  // goes on where it was, as does music brought back.
+  const startAt = useRef(audioId ? { id: audioId, time: useAudioStatus.getState().time } : null);
 
   // Players Lumen paused itself, so a pause from anywhere else (macOS, a keyboard's play/pause key)
   // can be told apart and shown as one.
@@ -307,7 +315,7 @@ export function AudioPlayer() {
       const v = liveVideoElement();
       if (!v || !Number.isFinite(v.duration) || v.duration - v.currentTime < 0.5) return;
       resumable.current = null;
-      startAt.current = keep.time;
+      startAt.current = { id: keep.audioId, time: keep.time };
       useStore.getState().playAudio(keep.audioId, keep.from);
       // The round goes on where it was: the same songs played, the same ones to come, in the order arranged.
       useStore.setState((s) => ({
@@ -323,13 +331,12 @@ export function AudioPlayer() {
     const a = el(curRef.current);
     // While a crossfade switches players, only the incoming one starts.
     if (!a || !current || !audioId || (incoming.current && incoming.current !== a)) return;
-    // From the top, or where music a countdown took away was (brought back by pushing it back).
     // One that couldn't be played is tried again (its file may have been put right), so it's skipped again if not.
     if (a.error) a.load();
-    a.currentTime = startAt.current ?? 0;
+    a.currentTime = startAt.current?.id === audioId ? startAt.current.time : 0;
     startAt.current = null;
     if (useStore.getState().live.audioPaused) return;
-    void a.play().catch(() => {});
+    void a.play().catch(refused);
     if (incoming.current === a) {
       ramp(a, true, inMs.current, () => {
         if (incoming.current === a) incoming.current = null;
@@ -366,7 +373,7 @@ export function AudioPlayer() {
       hold(a);
       const o = 1 - curRef.current;
       if (decksRef.current[o]) release(o);
-    } else void a.play().catch(() => {});
+    } else void a.play().catch(refused);
   }, [paused, current, audioId]);
 
   const report = () => {

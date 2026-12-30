@@ -9,6 +9,7 @@ import { cssFamilyFor, faceName, FONT_ACCEPT, isFontInstalled } from '../fonts';
 import { DEFAULT_GROUPS, DEFAULT_LABELS, groupPresets, LABEL_SWATCHES, labelPresets } from '../labels';
 import { useDisplays } from '../outputs';
 import { notify } from '../notices';
+import { forgetLive } from '../resume';
 import { exportLibrary, groupPresetChanges, libraryFrom, unreadLibraries, useStore, type Backup } from '../store';
 import { forgetLibraryFiles } from '../libraryFiles';
 import { findMediaFiles, mediaFileNames } from '../mediaFiles';
@@ -708,6 +709,7 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
                   danger: true,
                 },
                 () => {
+                  forgetLive();
                   useStore.persist.clearStorage();
                   location.reload();
                 },

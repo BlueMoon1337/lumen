@@ -20,6 +20,17 @@ export const useMediaStatus = create<{ time: number; duration: number }>(() => (
 export const useVideoClock = create<VideoClock>(() => ({ endsAt: null, remainingMs: null, endedAt: null }));
 
 /**
+ * Where a video `duration` seconds long is by its clock: the screens play it on while this window
+ * starts again. One that ran out meanwhile is a moment from its end, to do what it does when done.
+ */
+export function videoPlace({ endsAt, remainingMs }: VideoClock, duration: number, loop: boolean, now = Date.now()): number {
+  if (endsAt === null) return remainingMs === null ? 0 : Math.max(0, duration - remainingMs / 1000);
+  const left = (endsAt - now) / 1000;
+  if (left > 0 || !duration) return Math.max(0, duration - left);
+  return loop ? -left % duration : Math.max(0, duration - 0.05);
+}
+
+/**
  * The live video's clock: an audio player of the video's file, which plays its sound without
  * decoding its picture (the screens and the preview already decode it; a 4K countdown decoded a
  * third time stuttered as it faded out). The capture records its sound.
@@ -65,15 +76,27 @@ export function MediaClock() {
   const media = useMedia(item ? mediaId : null);
   const ref = useRef<HTMLAudioElement>(null);
   const seen = useRef(seek.n);
+  // The video that was live when this window started again (src/resume.ts) goes on where the screens have it by now.
+  const goingOn = useRef(item ? { id: item.id, clock: useVideoClock.getState(), duration: useMediaStatus.getState().duration } : null);
 
   useEffect(() => {
     const v = ref.current;
     if (!v || !media) return;
+    const was = goingOn.current?.id === mediaId ? goingOn.current : null;
+    goingOn.current = null;
     // One that couldn't be played is tried again (its file may have been put right).
     if (v.error) v.load();
-    v.currentTime = 0;
+    const place = () => (was ? videoPlace(was.clock, was.duration, v.loop) : 0);
+    v.currentTime = place();
     seen.current = useStore.getState().live.mediaSeek.n;
-    if (!useStore.getState().live.mediaPaused) void v.play().catch(() => {});
+    if (useStore.getState().live.mediaPaused) return;
+    void v
+      .play()
+      .then(() => {
+        // One going on where it was took a moment to load, which the screens didn't wait for.
+        if (was && !v.ended && ref.current === v) v.currentTime = place();
+      })
+      .catch(() => {});
   }, [media, restart]);
 
   useEffect(() => {
@@ -91,8 +114,10 @@ export function MediaClock() {
   }, [seek]);
 
   useEffect(() => {
-    if (media) return;
+    // One going on where it was keeps its clock while its file loads.
+    if (media || (goingOn.current && goingOn.current.id === item?.id)) return;
     useMediaStatus.setState({ time: 0, duration: 0 });
+    useVideoClock.setState({ endsAt: null, remainingMs: null });
     // Cleared (the Logo button, a clear, another layer taking over): stop it. Taking its src away
     // isn't enough, as a video keeps playing what it loaded, and this copy plays the sound.
     const v = ref.current;
@@ -101,7 +126,7 @@ export function MediaClock() {
       v.removeAttribute('src');
       v.load();
     }
-  }, [media]);
+  }, [media, item?.id]);
 
   // A video that can't be played (its file missing or damaged, or in a format this computer can't
   // play) never ends: that's said, and it does what it's set to when done (the next one plays, say).
@@ -171,10 +196,6 @@ export function MediaClock() {
     return () => setLiveVideoElement(null);
   }, []);
 
-  useEffect(() => {
-    if (!media) useVideoClock.setState({ endsAt: null, remainingMs: null });
-  }, [media]);
-
   return (
     <audio
       // Files from Documents ▸ Lumen come through the asset protocol; the capture records this sound.
@@ -195,6 +216,8 @@ export function MediaClock() {
       onSeeked={clock}
       onRateChange={clock}
       onEnded={() => {
+        // One that had ended before this window started again was only put back at its end.
+        if (useVideoClock.getState().endedAt != null) return;
         useVideoClock.setState({ endsAt: null, remainingMs: 0, endedAt: Date.now() });
         useStore.getState().mediaEnded();
       }}

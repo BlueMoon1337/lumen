@@ -148,7 +148,7 @@ npm run format       # Prettier
 - **Edit menu** like ProPresenter's, for text fields and for slides: select several slides (⌘-click, ⇧-click, Select All) and cut, copy, paste (or paste and match style), duplicate or delete them, or copy and paste their text style (see The Edit menu below).
 - **Deleting** that asks first for anything holding other things, goes straight away for a slide, and can always be undone (see Deleting below).
 - **Persistence**: everything saves automatically, and Settings backs the whole library up to a file and restores it. If the saved library can't be opened, Lumen says so and starts with the sample one, and keeps the one it couldn't open: **Settings ▸ Library** saves it to a file or deletes it.
-- **Keeps going**: a slide or panel that can't be shown says so in its own place, with **Try Again**; the rest of the window and the screens carry on.
+- **Keeps going**: a slide or panel that can't be shown says so in its own place, with **Try Again**; the rest of the window and the screens carry on. If the whole window has to start again (it crashed, or was reloaded), the screens keep showing what they had, and the window comes back with the same slide, media, music, messages and countdown live. If it has to start again twice within half a minute, nothing is put back, as what was live may be what's bringing it down.
 
 ## Slides, groups and labels
 
@@ -458,7 +458,7 @@ Open **Configure Screens…** from the Screens menu (desktop app), the More menu
 
 **Left alone.** While an output is on (or a capture is recording), Lumen keeps the computer's screens from dimming, going to sleep or starting the screen saver, so a slide can stay up through a whole sermon. Lumen also runs on at full speed while another app covers its controls. Putting the computer to sleep yourself, or closing its lid, still does.
 
-**Browser vs desktop app.** The desktop app opens, moves and closes output windows by itself whenever displays change. A browser closes and updates windows by itself, but can only open them when you click. After a reload, or after a screen is plugged in, click the Audience or Stage button again; it turns orange when outputs are waiting to open. Chrome and Edge can list your displays and open outputs fullscreen on them once you allow it with **Detect Screens**. Firefox and Safari can't, so drag the window to the projector there.
+**Browser vs desktop app.** The desktop app opens, moves and closes output windows by itself whenever displays change. A browser closes and updates windows by itself, but can only open them when you click. After a reload, its output windows stay as they are; after a screen is plugged in, click the Audience or Stage button again; it turns orange when outputs are waiting to open. Chrome and Edge can list your displays and open outputs fullscreen on them once you allow it with **Detect Screens**. Firefox and Safari can't, so drag the window to the projector there.
 
 ## Importing from ProPresenter
 
@@ -604,6 +604,7 @@ src/
   lyrics.ts        text ⇄ groups/slides/arrangement parser
   steadyTimer.ts   timers (fades, recording, timed slides) that keep their pace while Lumen's window is covered or minimized
   typing.ts        words being typed on a slide, kept until they're in the library: Lumen may quit first
+  resume.ts        what's live, kept for the window's page: if it has to start again, it goes on from there and the screens stay up
   history.ts       undo and redo: each store action is a step, typing joins into one, names for the Edit menu
   slideOps.ts      slide and group edits shared by menus, inspector and keys: assign a group, paste a text style, transitions
   transitions.ts   transition kinds, which one a slide uses, labels, mapping ProPresenter's effects

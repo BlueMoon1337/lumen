@@ -11,6 +11,9 @@ export const useLiveFrame = create<{ frame: OutputFrame }>(() => ({ frame: build
 
 const currentFrame = (): OutputFrame => ({ ...buildFrame(useStore.getState()), videoClock: useVideoClock.getState() });
 
+/** Makes the frame again, before anything has drawn or sent it: what was live has been put back (src/resume.ts). */
+export const refreshFrame = () => useLiveFrame.setState({ frame: currentFrame() });
+
 /** Keeps the local frame and every output window in step with the store. Returns a cleanup. */
 export function startFrameSync(): () => void {
   const broadcaster = startBroadcasting(() => useLiveFrame.getState().frame);

@@ -282,6 +282,12 @@ export function bibleGroups(slides: BibleSlide[], colors: string[] = SPLIT_COLOR
   return { groups, arrangement: groups.map((g) => g.id) };
 }
 
+/** Whether two passages' slides are the same but for their ids, which are new each time they're made. */
+export function sameBibleSlides(...passages: Pick<Presentation, 'title' | 'themeId' | 'groups'>[]): boolean {
+  const [a, b] = passages.map((p) => JSON.stringify([p.title, p.themeId, p.groups], (key, v: unknown) => (key === 'id' ? undefined : v)));
+  return a === b;
+}
+
 /** Labels of verses split over several slides, in turn: blue, orange, green, purple, red, teal. */
 export const SPLIT_COLORS = ['#2563eb', '#d97706', '#16a34a', '#9333ea', '#dc2626', '#0d9488'];
 
