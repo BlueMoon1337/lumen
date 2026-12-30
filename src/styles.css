@@ -3440,6 +3440,23 @@ body.resizing-y * {
   overflow-y: auto;
 }
 
+/* The verses found have no icon as the toolbar's results do: the reference, and up to two lines of the verse under it. */
+.bible-search-pop .pop-results button {
+  grid-template-columns: 1fr;
+}
+
+.bible-search-pop .pop-result-title {
+  font-weight: 600;
+}
+
+.bible-search-pop .pop-result-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  grid-column: 1;
+  white-space: normal;
+}
+
 .bible-rows {
   display: flex;
   flex-direction: column;
