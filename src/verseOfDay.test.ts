@@ -12,7 +12,7 @@ vi.mock('./idb', () => ({
     }).result,
 }));
 
-const { formatRange, parseReference, putBibleText, STANDARD_BOOKS } = await import('./bible');
+const { formatRange, parseReference, putBibleText, RV1909, STANDARD_BOOKS } = await import('./bible');
 const { useNotices } = await import('./notices');
 const { useStore } = await import('./store');
 const verses = await import('./verseOfDay');
@@ -126,6 +126,9 @@ describe('The Bibles it’s read from', () => {
     expect(verseBibles(chosen, [nlt])).toEqual([nlt.id, 'kjv']);
     expect(verseBibles({ ...chosen, verseSecondBible: nlt.id }, [nlt])).toEqual([nlt.id]);
     expect(verseBibles({ ...chosen, verseSecondBible: rvr.id }, [nlt, rvr])).toEqual([rvr.id]);
+    // The one that comes with Lumen is always there, and needs nothing imported.
+    expect(verseBibles({ ...before.settings, verseSecondBible: RV1909.id }, [])).toEqual(['web', RV1909.id]);
+    expect(verseBibles({ ...before.settings, verseBible: RV1909.id }, [])).toEqual([RV1909.id]);
     // A library from another computer, whose Bibles aren't here.
     const elsewhere = [{ ...bibleSettings(before.settings).translations[0], bibleId: 'elsewhere' }];
     expect(verseBibles({ ...chosen, verseBible: 'gone', verseSecondBible: 'none', bible: { translations: elsewhere } }, [nlt])).toEqual([
@@ -193,6 +196,19 @@ describe('Picking one', () => {
     // The end of 3 John is one verse in some and two in others.
     const longer = await renumbered('ESV', '3JN', ([n]) => [n + 1]);
     expect(await withOnly('3 John 1:2', nlt, longer)).toBe(true);
+  });
+
+  it('has every one in the Spanish Bible that comes with Lumen, beside an English one', async () => {
+    const nlt = await bible('NLT');
+    const spanish = new Map<string, string>();
+    for (let i = 0; i < PASSAGES.length; i++) {
+      const [english, beside] = await pickVerse([nlt.id, RV1909.id], [nlt]);
+      expect(beside.problem, english.reference).toBeUndefined();
+      spanish.set(english.reference!, `${beside.reference} (${beside.bible}): ${beside.text}`);
+    }
+    expect([...spanish.keys()].sort()).toEqual([...PASSAGES].sort());
+    expect(spanish.get('John 3:16')).toMatch(/^Juan 3:16 \(RV1909\): Porque de tal manera amó Dios al mundo, .* mas tenga vida eterna\.$/);
+    expect(spanish.get('Psalms 23:5')).toMatch(/^Salmos 23:5 \(RV1909\): Aderezarás mesa delante de mí/);
   });
 
   it('tries another when a Bible has no words there', async () => {

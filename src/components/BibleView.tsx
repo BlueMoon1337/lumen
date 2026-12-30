@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
+  anotherBible,
   bibleLanguage,
   biblesByLanguage,
   bookLabel,
@@ -8,10 +9,12 @@ import {
   loadBibleText,
   lookupOnline,
   lookupRange,
+  offlineBibles,
   ONLINE_BIBLES,
   ONLINE_LANGUAGE,
   parseReference,
   referenceIn,
+  RV1909,
   STANDARD_BOOKS,
   type BibleBookMeta,
   type BibleMeta,
@@ -48,7 +51,7 @@ import { LibraryOptions } from './Sidebar';
 import { VerseNumber } from './ShowView';
 import { Dialog, IconButton, pickFiles, Popover } from './ui';
 
-/** A translation Bible mode can read: imported (on this computer) or online. */
+/** A translation Bible mode can read: on this computer (imported, or Lumen's own) or online. */
 interface Source {
   id: string;
   name: string;
@@ -59,7 +62,7 @@ interface Source {
 }
 
 function sourceFor(id: string, bibles: BibleMeta[]): Source {
-  const local = bibles.find((b) => b.id === id);
+  const local = offlineBibles(bibles).find((b) => b.id === id);
   if (local)
     return {
       id,
@@ -206,7 +209,7 @@ export function BibleView() {
     if (text.trim() !== b.reference) update({ reference: text.trim() });
   };
 
-  // An imported Bible answers instantly, so passages follow the typing; online ones wait for Return.
+  // A Bible on this computer answers instantly, so passages follow the typing; online ones wait for Return.
   useEffect(() => {
     if (!primary.local || input.trim() === b.reference) return;
     const t = setTimeout(() => {
@@ -335,11 +338,11 @@ export function BibleView() {
 
   // The Bibles on this computer by language; the online ones under Other Bibles.
   const translationMenu: MenuEntry[] = [
-    ...biblesByLanguage(bibles).flatMap(([language, list]): MenuEntry[] => [
+    ...biblesByLanguage(offlineBibles(bibles)).flatMap(([language, list]): MenuEntry[] => [
       { type: 'header', label: language },
       ...list.map((m): MenuEntry => ({ type: 'item', value: m.id, label: m.name, detail: m.abbreviation })),
     ]),
-    ...(bibles.length ? [{ type: 'separator' } as MenuEntry] : []),
+    { type: 'separator' },
     {
       type: 'submenu',
       label: 'Other Bibles',
@@ -502,7 +505,10 @@ export function BibleView() {
                       translations: [
                         ...b.translations,
                         {
-                          bibleId: [...bibles, ...ONLINE_BIBLES].find((x) => !b.translations.some((t) => t.bibleId === x.id))?.id ?? 'kjv',
+                          bibleId: anotherBible(
+                            b.translations.map((row) => row.bibleId),
+                            bibles,
+                          ),
                           verse: 'text',
                           reference: 'none',
                         },
@@ -625,7 +631,7 @@ export function BibleView() {
   );
 }
 
-/** Finds verses containing every word typed, in an imported Bible. */
+/** Finds verses containing every word typed, in a Bible on this computer. */
 function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: string) => void }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ reference: string; text: string }[]>([]);
@@ -671,7 +677,7 @@ function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: s
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onFocus={() => results.length && setOpen(true)}
-          placeholder={meta ? 'Search' : 'Search needs an imported Bible'}
+          placeholder={meta ? 'Search' : 'Online Bibles can’t be searched'}
           disabled={!meta}
           aria-label="Search the Bible"
         />
@@ -807,7 +813,13 @@ function BibleOptions({
               </button>
             </div>
           ))}
-          {!bibles.length && <p className="muted small-print">No Bibles imported yet. ProPresenter .rvbible files work offline.</p>}
+          <div className="bible-row-item">
+            <span className="list-label">
+              <b>{RV1909.abbreviation}</b> {RV1909.name}
+            </span>
+            <span className="muted small-print">Comes with Lumen</span>
+          </div>
+          {!bibles.length && <p className="muted small-print">No others imported yet. ProPresenter .rvbible files work offline too.</p>}
           <div className="button-row">
             <button className="btn" onClick={onImport}>
               Import Bible (.rvbible)…

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { lookupOnline, lookupRange, ONLINE_BIBLES, parseReference, STANDARD_BOOKS } from './bible';
+import { lookupOnline, lookupRange, offlineBibles, ONLINE_BIBLES, parseReference, STANDARD_BOOKS } from './bible';
 import type { BibleBookMeta, BibleMeta, Passage, PassageRange } from './bible';
 import { bibleSettings } from './bibleSlides';
 import { notify } from './notices';
@@ -96,7 +96,7 @@ export const isVerseShown = () => useVerse.getState().shown !== null;
 
 /** The Bibles it's read from, one or two: those chosen in Settings, else the ones Bible mode is set to. */
 export function verseBibles(settings: Settings, bibles: BibleMeta[]): string[] {
-  const here = (id: string | undefined) => bibles.some((b) => b.id === id) || ONLINE_BIBLES.some((b) => b.id === id);
+  const here = (id: string | undefined) => [...offlineBibles(bibles), ...ONLINE_BIBLES].some((b) => b.id === id);
   const [main, parallel] = bibleSettings(settings, bibles[0]?.id).translations.map((t) => t.bibleId);
   // A Bible removed since it was chosen gives way to Bible mode's, or any there is.
   const first = [settings.verseBible, main, bibles[0]?.id, 'web'].find(here)!;
@@ -133,7 +133,7 @@ export function quoted(passage: Passage): string {
 const PATIENCE = 6000;
 
 async function readFrom(id: string, range: PassageRange, bibles: BibleMeta[]): Promise<VersePart> {
-  const own = bibles.find((b) => b.id === id);
+  const own = offlineBibles(bibles).find((b) => b.id === id);
   try {
     const passage = await (own
       ? lookupRange(own, range)
@@ -160,12 +160,12 @@ function seen(): string[] {
   }
 }
 
-/** Another passage may do when an imported Bible hasn't this one's words; not when it's the internet that's missing. */
+/** Another passage may do when a Bible on this computer hasn't this one's words; not when it's the internet that's missing. */
 const TRIES = 5;
 
 /** Picks a passage at random and reads it from each of the Bibles. */
 export async function pickVerse(ids: string[], bibles: BibleMeta[]): Promise<VersePart[]> {
-  const own = bibles.filter((b) => ids.includes(b.id));
+  const own = offlineBibles(bibles).filter((b) => ids.includes(b.id));
   const all = PASSAGES.filter((name) => own.every((b) => numberedAlike(b, rangeOf(name))));
   let before = seen();
   let left = all.filter((name) => !before.includes(name));

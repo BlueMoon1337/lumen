@@ -69,7 +69,7 @@ export const deleteBibleText = (id: string) => {
 export function loadBibleText(id: string): Promise<BibleText | undefined> {
   let p = cache.get(id);
   if (!p) {
-    p = idbRequest<BibleText | undefined>('bibles', 'readonly', (s) => s.get(id));
+    p = id === RV1909.id ? loadRV1909() : idbRequest<BibleText | undefined>('bibles', 'readonly', (s) => s.get(id));
     cache.set(id, p);
     p.catch(() => cache.delete(id));
   }
@@ -239,14 +239,14 @@ export function referenceIn(reference: string, from: BibleBookMeta[], to: BibleB
   return book ? formatRange({ ...range, book }) : reference;
 }
 
-/** Looks a reference up in an imported Bible. */
+/** Looks a reference up in a Bible that's on this computer. */
 export async function lookupLocal(meta: BibleMeta, input: string): Promise<Passage> {
   const range = parseReference(input, meta.books);
   if ('error' in range) throw new Error(range.error);
   return lookupRange(meta, range);
 }
 
-/** Looks a passage up in an imported Bible by book code, chapter and verse, so another translation's range works too. */
+/** Looks a passage up in one by book code, chapter and verse, so another translation's range works too. */
 export async function lookupRange(meta: BibleMeta, range: PassageRange): Promise<Passage> {
   const book = meta.books.find((b) => b.code === range.book.code);
   if (!book) throw new Error(`${meta.abbreviation} doesn't include ${bookLabel(range.book)}.`);
@@ -328,6 +328,70 @@ export const STANDARD_BOOKS: BibleBookMeta[] = VERSE_COUNTS.split('|').map((coun
   const [name, abbr = ''] = englishNames.get(code) ?? [code];
   return { code, name, short: name, abbr, verses: counts.split(',').map(Number) };
 });
+
+// ---- The Bible that comes with Lumen --------------------------------------------------
+
+/** The books in Spanish: each one's name, its usual abbreviation, and a shorter name if it has one. */
+const SPANISH =
+  `Génesis,Gn|Éxodo,Ex|Levítico,Lv|Números,Nm|Deuteronomio,Dt|Josué,Jos|Jueces,Jue|Rut,Rt|1 Samuel,1 S|2 Samuel,2 S|1 Reyes,1 R|2 Reyes,2 R|1 Crónicas,1 Cr|2 Crónicas,2 Cr|Esdras,Esd|Nehemías,Neh|Ester,Est|Job,Job|Salmos,Sal|Proverbios,Pr|Eclesiastés,Ec|Cantar de los Cantares,Cnt,Cantares|Isaías,Is|Jeremías,Jer|Lamentaciones,Lm|Ezequiel,Ez|Daniel,Dn|Oseas,Os|Joel,Jl|Amós,Am|Abdías,Abd|Jonás,Jon|Miqueas,Mi|Nahúm,Nah|Habacuc,Hab|Sofonías,Sof|Hageo,Hag|Zacarías,Zac|Malaquías,Mal|Mateo,Mt|Marcos,Mr|Lucas,Lc|Juan,Jn|Hechos,Hch|Romanos,Ro|1 Corintios,1 Co|2 Corintios,2 Co|Gálatas,Gá|Efesios,Ef|Filipenses,Fil|Colosenses,Col|1 Tesalonicenses,1 Ts|2 Tesalonicenses,2 Ts|1 Timoteo,1 Ti|2 Timoteo,2 Ti|Tito,Tit|Filemón,Flm|Hebreos,He|Santiago,Stg|1 Pedro,1 P|2 Pedro,2 P|1 Juan,1 Jn|2 Juan,2 Jn|3 Juan,3 Jn|Judas,Jud|Apocalipsis,Ap`.split(
+    '|',
+  );
+
+/**
+ * The Reina-Valera of 1909, in the public domain: a Spanish Bible with nothing to import, and no need
+ * of the internet. Its text (src/bibles/rv1909.txt) is the one eBible.org and CrossWire share, read
+ * against a copy typed separately. As in Bibles that are imported, the Psalms' titles aren't in it, nor
+ * are the notes the print has after Paul's letters; chapters open in ordinary letters ("EN el
+ * principio"); and its verses have the numbers today's Bibles give them, where the print has its own
+ * (its Job 39:1 is 38:39 now).
+ */
+export const RV1909: BibleMeta = {
+  id: 'rv1909',
+  name: 'Reina-Valera 1909',
+  abbreviation: 'RV1909',
+  language: 'es',
+  license: 'The Reina-Valera 1909 is in the public domain. It comes with Lumen, and works without the internet.',
+  books: SPANISH.map((entry, i) => {
+    const [name, abbr, short = name] = entry.split(',');
+    return { ...STANDARD_BOOKS[i], name, short, abbr };
+  }),
+};
+
+/** The Bibles that are on this computer: those imported, then the one that comes with Lumen. */
+export const offlineBibles = (imported: BibleMeta[]) => [...imported, RV1909];
+
+/**
+ * The one to put beside those shown (Bible mode's +): another that's imported, else one in another
+ * language, as that's mostly what it's for: the Spanish one, or beside Spanish one of the English ones.
+ */
+export function anotherBible(shown: string[], imported: BibleMeta[]): string {
+  const spanish = offlineBibles(imported).some((b) => shown.includes(b.id) && bibleLanguage(b) === 'Spanish');
+  const others = spanish ? [...ONLINE_BIBLES, RV1909] : [RV1909, ...ONLINE_BIBLES];
+  return [...imported, ...others].find((b) => !shown.includes(b.id))!.id;
+}
+
+/** Reads a Bible kept as plain text: two blank lines before each book's code, one before a chapter, and a verse on every line. */
+export function readPlainText(text: string): BibleText {
+  // Git on Windows may end the lines its own way.
+  const books = text.replace(/\r/g, '').trimEnd().split('\n\n\n');
+  return {
+    books: Object.fromEntries(
+      books.map((book) => {
+        const [code, ...chapters] = book.split('\n\n');
+        return [code, chapters.map((c) => c.split('\n'))];
+      }),
+    ),
+  };
+}
+
+/** Its text is a file of its own, read the first time it's needed. */
+async function loadRV1909(): Promise<BibleText> {
+  try {
+    return readPlainText((await import('./bibles/rv1909.txt?raw')).default);
+  } catch {
+    throw new Error('The Reina-Valera 1909 couldn’t be opened. Restart Lumen to try again.');
+  }
+}
 
 /** Looks a passage up online (bible-api.com), by its English reference. */
 export async function lookupOnline(id: string, range: PassageRange): Promise<Passage> {

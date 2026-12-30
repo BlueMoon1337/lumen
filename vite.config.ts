@@ -13,7 +13,8 @@ export default defineConfig({
     // The oldest web view Lumen runs in is macOS 12.3's (Safari 15.4). Vite's own choice is newer, and wrote the
     // small-window rules in styles.css in a way only macOS 13.3 and later read.
     target: ['safari15.4', 'chrome111', 'edge111', 'firefox114'],
-    // The HEIC decoder (libheif) is about 3 MB on its own, in a file of its own.
-    chunkSizeWarningLimit: 3300,
+    // Each in a file of its own, loaded when it's needed: the HEIC decoder (libheif), about 3 MB, and
+    // the Spanish Bible that comes with Lumen, about 4.
+    chunkSizeWarningLimit: 4000,
   },
 });

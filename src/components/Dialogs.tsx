@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import { useShallow } from 'zustand/react/shallow';
 import { CROSSFADE_MAX, songCrossfade } from '../countdowns';
 import { inkFor } from '../theme';
+import { RV1909 } from '../bible';
 import { SPLIT_COLORS, splitVerseColors } from '../bibleSlides';
 import { checkForUpdates, useUpdates } from '../updates';
 import {
@@ -700,7 +701,15 @@ export function SettingsDialog({ onClose, onScreens }: { onClose: () => void; on
             </button>
           </div>
         ))}
-        {bibles.length === 0 && <p className="muted small-print">Import ProPresenter .rvbible files to look up scripture offline.</p>}
+        <div className="bible-row">
+          <span className="list-label">
+            <b>{RV1909.abbreviation}</b> {RV1909.name}
+          </span>
+          <span className="muted">Comes with Lumen</span>
+        </div>
+        {bibles.length === 0 && (
+          <p className="muted small-print">Import ProPresenter .rvbible files to look up scripture offline in other translations.</p>
+        )}
         <div className="button-row">
           <button className="btn" onClick={() => pickFiles('.rvbible').then((files) => importFiles(files))}>
             Import Bible (.rvbible)…

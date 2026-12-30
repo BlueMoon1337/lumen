@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { biblesByLanguage, ONLINE_BIBLES, ONLINE_LANGUAGE } from '../bible';
+import { biblesByLanguage, offlineBibles, ONLINE_BIBLES, ONLINE_LANGUAGE } from '../bible';
 import { useStore } from '../store';
 import { closeVerse, showVerse, useVerse, verseBibles, type VersePart } from '../verseOfDay';
 import { isAsking } from './Ask';
@@ -94,7 +94,7 @@ export function VerseOfDaySection() {
   const { updateSettings } = useStore.getState();
   const [first, second = 'none'] = verseBibles(settings, bibles);
   const groups = [
-    ...biblesByLanguage(bibles).map(([language, list]) => ({ label: language, list })),
+    ...biblesByLanguage(offlineBibles(bibles)).map(([language, list]) => ({ label: language, list })),
     { label: `Online, public domain (${ONLINE_LANGUAGE})`, list: ONLINE_BIBLES },
   ];
   const choices = (taken?: string) =>
