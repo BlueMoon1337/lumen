@@ -17,9 +17,10 @@
 //! key as Lumen's updates (tauri.conf.json's updater `pubkey`), so only Lumen's own packages install.
 
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fs;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -55,7 +56,7 @@ fn parts(v: &str) -> Vec<u64> {
 }
 
 /// Compares two versions numerically ("1.0.10" is after "1.0.9").
-pub fn compare(a: &str, b: &str) -> std::cmp::Ordering {
+pub fn compare(a: &str, b: &str) -> Ordering {
     let (a, b) = (parts(a), parts(b));
     for i in 0..a.len().max(b.len()) {
         let o = a.get(i).unwrap_or(&0).cmp(b.get(i).unwrap_or(&0));
@@ -63,7 +64,7 @@ pub fn compare(a: &str, b: &str) -> std::cmp::Ordering {
             return o;
         }
     }
-    std::cmp::Ordering::Equal
+    Ordering::Equal
 }
 
 /// Lumen's data folder, as Tauri names it (the same as `app_data_dir`), known before the app starts.
@@ -216,6 +217,9 @@ fn public_key(config_key: &str) -> Result<minisign_verify::PublicKey, String> {
     minisign_verify::PublicKey::from_base64(line.trim()).map_err(|_| "Lumen’s update key is unreadable.".into())
 }
 
+/// What a package holds: the interface, and its signature in a file of the same name with `.sig` after it.
+const INTERFACE: &str = "interface.zip";
+
 fn zip_file(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
     let mut f = archive.by_name(name).ok()?;
     let mut out = Vec::new();
@@ -223,12 +227,58 @@ fn zip_file(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<
     Some(out)
 }
 
+/// Of a zip Export Lumen made, or one of a whole Lumen some other way.
+const WHOLE_APP: &str = if cfg!(target_os = "macos") {
+    "This zip has the whole Lumen app in it, not just an update. To use it, quit Lumen, open the zip in Finder, and drag the Lumen in it onto Applications, in place of the one there."
+} else {
+    "This zip has the whole Lumen app in it, not just an update. To use it, quit Lumen, unzip it, and open the Lumen in it."
+};
+
+/// Reads the package the operator chose. Safari unzips what it downloads: the interface.zip that was
+/// in the package is what's there to choose then, and it's put back together with its signature, beside it.
+fn read_package(path: &Path) -> Result<Vec<u8>, String> {
+    let bytes = fs::read(path).map_err(|e| format!("Couldn’t open {}: {e}", path.display()))?;
+    let unpacked = zip::ZipArchive::new(Cursor::new(&bytes[..])).is_ok_and(|zip| zip.file_names().any(|name| name == MANIFEST));
+    if !unpacked {
+        return Ok(bytes);
+    }
+    let mut beside = path.as_os_str().to_owned();
+    beside.push(".sig");
+    let sig = fs::read(&beside).map_err(|e| {
+        let why = match e.kind() {
+            ErrorKind::NotFound => "isn’t beside it: put them in one folder".to_string(),
+            // macOS asks the operator before Lumen may read a file they didn't choose in the panel.
+            _ => format!("couldn’t be read ({e}): let Lumen use the folder they’re in"),
+        };
+        format!("This is part of a Lumen update package, which was unzipped. The interface.zip.sig that came with it {why}, or choose the package as it was downloaded.")
+    })?;
+    let pack = || {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        for (name, contents) in [(INTERFACE.to_string(), &bytes), (format!("{INTERFACE}.sig"), &sig)] {
+            zip.start_file(name, stored)?;
+            zip.write_all(contents)?;
+        }
+        zip.finish().map(Cursor::into_inner)
+    };
+    pack().map_err(|e| e.to_string())
+}
+
 /// Checks a package: Lumen's signature on it, and that it's an interface for Lumen.
 pub fn open_package(bytes: &[u8], config_key: &str) -> Result<Package, String> {
     let invalid = |why: &str| format!("This isn’t a Lumen update package: {why}");
     let mut outer = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| invalid("it isn’t a zip file."))?;
-    let inner = zip_file(&mut outer, "interface.zip").ok_or_else(|| invalid("it has no interface.zip."))?;
-    let sig = zip_file(&mut outer, "interface.zip.sig").ok_or_else(|| invalid("it isn’t signed."))?;
+    let named = |test: &dyn Fn(&str) -> bool| outer.file_names().find(|name| test(name)).map(str::to_string);
+    // In a folder, when a package that was unzipped has been zipped again.
+    let Some(name) = named(&|name| name.rsplit('/').next() == Some(INTERFACE)) else {
+        let app = |name: &str| name.ends_with(".app/Contents/Info.plist") || name.to_lowercase().ends_with("/lumen.exe");
+        return Err(match named(&app) {
+            Some(_) => WHOLE_APP.into(),
+            None => invalid("it has no interface.zip."),
+        });
+    };
+    let inner = zip_file(&mut outer, &name).ok_or_else(|| invalid("it’s damaged."))?;
+    let sig = zip_file(&mut outer, &format!("{name}.sig")).ok_or_else(|| invalid("it isn’t signed."))?;
     // Tauri's signer writes the minisign signature file base64-encoded.
     let sig_text = base64::engine::general_purpose::STANDARD
         .decode(String::from_utf8_lossy(&sig).trim())
@@ -435,27 +485,37 @@ pub struct Checked {
     notes: Option<String>,
 }
 
+/// Why an interface can't be used on this app (`native`).
+pub fn needs_app(manifest: &Manifest, native: &str) -> String {
+    let from = if cfg!(target_os = "macos") { "disk image" } else { "installer" };
+    format!(
+        "Lumen {} needs a newer Lumen app ({} or later; this is {native}). Install that first, from its {from}.",
+        manifest.version, manifest.requires
+    )
+}
+
 /// Checks a package chosen in an Open panel, saying what it would install.
 pub fn check(app: &AppHandle, bytes: &[u8]) -> Result<(Package, Checked), String> {
     let package = open_package(bytes, &update_key(app)?)?;
     let native = app.package_info().version.to_string();
     if compare(&package.manifest.requires, &native).is_gt() {
-        return Err(format!(
-            "Lumen {} needs a newer Lumen app ({} or later; this is {native}). Install that from its disk image first.",
-            package.manifest.version, package.manifest.requires
-        ));
+        return Err(needs_app(&package.manifest, &native));
     }
-    if compare(&package.manifest.version, &native).is_le() {
-        return Err(format!(
-            "Lumen {} is the interface of an app older than this one ({native}), so there’s nothing to update.",
-            package.manifest.version
-        ));
+    match compare(&package.manifest.version, &native) {
+        Ordering::Greater => {}
+        Ordering::Equal => return Err(format!("This Lumen app is {native} already, so there’s nothing to update.")),
+        Ordering::Less => {
+            return Err(format!(
+                "Lumen {} is older than this Lumen app ({native}), so there’s nothing to update.",
+                package.manifest.version
+            ));
+        }
     }
     let current = effective_version(app);
     let compared = match compare(&package.manifest.version, &current) {
-        std::cmp::Ordering::Greater => "newer",
-        std::cmp::Ordering::Equal => "same",
-        std::cmp::Ordering::Less => "older",
+        Ordering::Greater => "newer",
+        Ordering::Equal => "same",
+        Ordering::Less => "older",
     };
     let checked = Checked {
         version: package.manifest.version.clone(),
@@ -467,20 +527,20 @@ pub fn check(app: &AppHandle, bytes: &[u8]) -> Result<(Package, Checked), String
 }
 
 /// Reads a package chosen in an Open panel (only those can be read) and says what it would install.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn check_interface_package(
     app: AppHandle,
     opened: tauri::State<'_, crate::files::OpenedFiles>,
     path: String,
 ) -> Result<Checked, String> {
-    let bytes = crate::files::read_opened(&opened, &path)?;
+    let bytes = read_package(&crate::files::opened_path(&opened, &path)?)?;
     check(&app, &bytes).map(|(_, c)| c)
 }
 
 /// Installs a package chosen in an Open panel and restarts Lumen with it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn install_interface_package(app: AppHandle, opened: tauri::State<'_, crate::files::OpenedFiles>, path: String) -> Result<(), String> {
-    let bytes = crate::files::read_opened(&opened, &path)?;
+    let bytes = read_package(&crate::files::opened_path(&opened, &path)?)?;
     let (package, _) = check(&app, &bytes)?;
     install(&identifier(&app), &package, &bytes)?;
     crate::updates::restart(&app);
@@ -488,7 +548,7 @@ pub fn install_interface_package(app: AppHandle, opened: tauri::State<'_, crate:
 }
 
 /// Goes back to the interface the last update replaced, and restarts Lumen with it.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn interface_go_back(app: AppHandle) -> Result<(), String> {
     go_back(&identifier(&app))?;
     crate::updates::restart(&app);
@@ -591,6 +651,77 @@ mod tests {
 #[cfg(test)]
 mod package_tests {
     use super::*;
+
+    /// A tiny interface (Lumen 9.9.9, for 1.0.0 or later), its signature, and the public half of a key
+    /// made only for this test.
+    const ZIPPED: &str = "UEsDBBQAAAAAAAAAIVyFQTVWCAAAAAgAAAAKAAAAaW5kZXguaHRtbDxwPkx1bWVuUEsDBBQAAAAAAAAAIVzAtyleOQAAADkAAAAUAAAAbHVtZW4taW50ZXJmYWNlLmpzb257ImFwcCI6ICJMdW1lbiIsICJ2ZXJzaW9uIjogIjkuOS45IiwgInJlcXVpcmVzIjogIjEuMC4wIn1QSwECFAMUAAAAAAAAACFchUE1VggAAAAIAAAACgAAAAAAAAAAAAAAgAEAAAAAaW5kZXguaHRtbFBLAQIUAxQAAAAAAAAAIVzAtyleOQAAADkAAAAUAAAAAAAAAAAAAACAATAAAABsdW1lbi1pbnRlcmZhY2UuanNvblBLBQYAAAAAAgACAHoAAACbAAAAAAA=";
+    const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTaGlBK29rcFNKNnlTeDF1dmJadHZ2aXIxVVFVQTJtc2JURDMvSHBESlM1bktxbkJ0aDY4QzB3TUZnQXVQNzlQVExGUlorZkFLc3l1ZU1KejFwSVBrQ2Q0WkRWRUJVcFFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzQxNDk0CWZpbGU6aW50ZXJmYWNlLnppcAoybDd2cW5RdWNCeFB5Rm9XWmwxTm44QzRWZEZZYXlwMS9qbXYzVzBYelVKbVZ1M3F4M0ZrT3pLM3ZPSUFxaXF5dzlpTUJXYW9QK0tGSktGQmlETXBCdz09Cg==";
+    const KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVCODk5NDkyQTgwRjg4QTEKUldTaGlBK29rcFNKNjBBLzRLeVF5Nm5PYmsveGlQSVphKzYrQVhaWUR4YUN0SlhLMGZUU0E5ZkgK";
+
+    fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, contents) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(contents).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn opens_a_package_as_it_came_and_one_that_was_unzipped() {
+        let interface = base64::engine::general_purpose::STANDARD.decode(ZIPPED).unwrap();
+        let sig = SIGNATURE.as_bytes();
+        let version = |bytes: &[u8]| open_package(bytes, KEY).map(|p| p.manifest.version);
+        let package = zip_of(&[
+            ("interface.zip", &interface),
+            ("interface.zip.sig", sig),
+            ("README.txt", b"Read me"),
+        ]);
+        assert_eq!(version(&package).as_deref(), Ok("9.9.9"));
+        // Zipped again in Finder, with the folder it was unzipped into.
+        let again = zip_of(&[
+            ("Lumen-9.9.9-interface/README.txt", b"Read me"),
+            ("__MACOSX/Lumen-9.9.9-interface/._interface.zip", b""),
+            ("Lumen-9.9.9-interface/interface.zip", &interface),
+            ("Lumen-9.9.9-interface/interface.zip.sig", sig),
+        ]);
+        assert_eq!(version(&again).as_deref(), Ok("9.9.9"));
+
+        // Unzipped by Safari, its interface.zip is what's chosen.
+        let dir = std::env::temp_dir().join(format!("lumen-package-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let [chosen, beside, whole] = ["interface.zip", "interface.zip.sig", "Lumen-9.9.9-interface.zip"].map(|name| dir.join(name));
+        fs::write(&chosen, &interface).unwrap();
+        assert!(read_package(&chosen).unwrap_err().contains("interface.zip.sig"));
+        fs::write(&beside, sig).unwrap();
+        assert_eq!(version(&read_package(&chosen).unwrap()).as_deref(), Ok("9.9.9"));
+        fs::write(&whole, &package).unwrap();
+        assert!(read_package(&whole).unwrap() == package);
+        // Its signature is still checked.
+        fs::write(
+            &chosen,
+            zip_of(&[
+                (MANIFEST, br#"{"app":"Lumen","version":"9.9.10","requires":"1.0.0"}"#),
+                ("index.html", b""),
+            ]),
+        )
+        .unwrap();
+        assert!(
+            version(&read_package(&chosen).unwrap())
+                .unwrap_err()
+                .contains("isn’t signed by Lumen’s release key")
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn says_what_a_zip_without_an_update_is() {
+        let why = |name| open_package(&zip_of(&[(name, b"")]), KEY).err().unwrap();
+        assert_eq!(why("Lumen.app/Contents/Info.plist"), WHOLE_APP);
+        assert_eq!(why("Lumen/lumen.exe"), WHOLE_APP);
+        assert!(why("photo.jpg").contains("it has no interface.zip"));
+        assert!(why("interface.zip").contains("it isn’t signed"));
+    }
 
     /// Checks a real package against the app's key, and installs it in a scratch data folder:
     /// `LUMEN_TEST_PACKAGE=release/Lumen-x-interface.zip cargo test -- --ignored package`.

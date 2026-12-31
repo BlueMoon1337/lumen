@@ -494,8 +494,8 @@ function ZipUpdates() {
       )}
       <p className="muted small-print">
         Export Lumen saves a copy of this Lumen (a disk image or zip, as in File ▸ Export ▸ Lumen App) to install on another computer, with
-        any update installed from a zip inside it. Install from Zip takes a Lumen update package (Lumen-…-interface.zip) when the Update
-        button can’t be used.
+        any update installed from a zip inside it. Install from Zip takes a Lumen update package (Lumen-…-interface.zip, or the
+        interface.zip in it if the browser unzipped it) when the Update button can’t be used.
         {diskImages
           ? ' Install from Disk Image takes a whole Lumen app from a disk image (Lumen_…_universal.dmg, or one Export Lumen saved).'
           : ''}

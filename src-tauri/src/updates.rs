@@ -244,10 +244,7 @@ async fn interface_release(app: &AppHandle, token: Option<&str>, release: &Relea
         return Ok(InterfaceUpdate::None);
     }
     if crate::interface::compare(&manifest.requires, &native).is_gt() {
-        return Ok(InterfaceUpdate::NeedsApp(format!(
-            "Lumen {} needs a newer Lumen app ({} or later; this is {native}): install that from its disk image first.",
-            manifest.version, manifest.requires
-        )));
+        return Ok(InterfaceUpdate::NeedsApp(crate::interface::needs_app(&manifest, &native)));
     }
     let found = Found {
         version: manifest.version,
