@@ -437,7 +437,7 @@ pub async fn install_update(app: AppHandle, updates: tauri::State<'_, Updates>) 
 /// Quits Lumen and opens it again (on a Mac, once this copy has quit: see below).
 pub fn restart(app: &AppHandle) {
     #[cfg(target_os = "macos")]
-    if reopen_after_quitting() {
+    if reopen_after_quitting(&app.config().identifier) {
         app.exit(0);
         return;
     }
@@ -451,9 +451,10 @@ pub fn restart(app: &AppHandle) {
 /// The helper that waits gets a process group of its own: when an app opened from the Dock or
 /// Finder quits, launchd ends every process left in the app's group, and the helper went with it,
 /// so Lumen didn't open again. It waits two minutes at most, then opens Lumen anyway (which only
-/// brings this copy forward if it's somehow still running).
+/// brings this copy forward if it's somehow still running). When Lumen isn't where it was any more
+/// (it was moved, or ran from macOS's temporary copy, which goes as it quits), macOS finds it.
 #[cfg(target_os = "macos")]
-fn reopen_after_quitting() -> bool {
+fn reopen_after_quitting(identifier: &str) -> bool {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     let Ok(exe) = std::env::current_exe() else { return false };
@@ -462,13 +463,14 @@ fn reopen_after_quitting() -> bool {
     };
     let script = "trap '' HUP; n=0; \
         while kill -0 \"$1\" 2>/dev/null && [ $n -lt 600 ]; do sleep 0.2; n=$((n+1)); done; \
-        exec /usr/bin/open \"$2\"";
+        /usr/bin/open \"$2\" || exec /usr/bin/open -b \"$3\"";
     Command::new("/bin/sh")
         .arg("-c")
         .arg(script)
         .arg("lumen-reopen")
         .arg(std::process::id().to_string())
         .arg(bundle)
+        .arg(identifier)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
