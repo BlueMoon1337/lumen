@@ -3254,7 +3254,11 @@ body.resizing-y * {
   white-space: pre-wrap;
   overflow-wrap: normal;
   word-break: normal;
-  paint-order: stroke fill;
+}
+
+/* As on the slide (RichText). */
+.text-editing u {
+  text-decoration-color: var(--words, currentcolor);
 }
 
 /* Each line reads the way its own words do: a Hebrew one's full stop is at its left. */

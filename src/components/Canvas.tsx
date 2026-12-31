@@ -163,6 +163,16 @@ export function slideBoxStyle(theme: Theme, scrolling = false): CSSProperties {
 }
 
 export function slideTextStyle(theme: Theme, size: number): CSSProperties {
+  // Half of the outline is under the words, whose lines (underlined, struck through) are in the words' color.
+  const outline = theme.outline
+    ? {
+        WebkitTextStroke: `${theme.outline}px ${theme.outlineColor}`,
+        // Only with an outline: on a Mac, words drawn after a stroke that isn't there have no shadow.
+        paintOrder: 'stroke fill',
+        textDecorationColor: theme.color,
+        '--words': theme.color,
+      }
+    : {};
   return {
     fontSize: size,
     fontFamily: theme.fontFamily,
@@ -176,7 +186,7 @@ export function slideTextStyle(theme: Theme, size: number): CSSProperties {
     textDecorationLine: [theme.underline && 'underline', theme.strike && 'line-through'].filter(Boolean).join(' ') || undefined,
     lineHeight: theme.lineHeight,
     textShadow: textShadowCss(theme),
-    WebkitTextStroke: theme.outline ? `${theme.outline}px ${theme.outlineColor}` : undefined,
+    ...outline,
   };
 }
 
@@ -219,6 +229,7 @@ export function RichText({ text }: { text: string }) {
               fontWeight: r.b ? 'bolder' : undefined,
               fontStyle: r.i ? 'italic' : undefined,
               textDecorationLine: r.u ? 'underline' : undefined,
+              textDecorationColor: r.u ? 'var(--words, currentcolor)' : undefined,
             }}
           >
             {r.text}
