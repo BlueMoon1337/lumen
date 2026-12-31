@@ -10,6 +10,7 @@ import { UNNAMED_GROUP } from '../lyrics';
 import { useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { useStore } from '../store';
+import { backgroundMedia } from '../theme';
 import type { MediaItem, Presentation, SpecialTab } from '../types';
 import { confirmThen } from './Ask';
 import { shortcut } from './ui';
@@ -23,7 +24,8 @@ export const undoHint = () => `You can undo this with ${shortcut('Z')}.`;
 
 const slidesOf = (p: Presentation) => p.groups.flatMap((g) => g.slides);
 
-const usesMedia = (p: Presentation, id: string) => slidesOf(p).filter((sl) => sl.media === id || sl.background?.mediaId === id).length;
+const usesMedia = (p: Presentation, id: string) =>
+  slidesOf(p).filter((sl) => sl.media === id || backgroundMedia(sl.background) === id).length;
 
 export function deletePresentation(id: string) {
   const s = st();
@@ -192,7 +194,7 @@ export function deleteMedia(id: string) {
   const m = s.media.find((x) => x.id === id);
   if (!m) return;
   const slides = Object.values(s.presentations).reduce((n, p) => n + usesMedia(p, id), 0);
-  const themes = s.themes.filter((t) => t.background.mediaId === id).length;
+  const themes = s.themes.filter((t) => backgroundMedia(t.background) === id).length;
   const live = s.live.mediaId === id || s.live.audioId === id;
   const uses = [
     slides > 0 && count(slides, 'slide'),
@@ -225,7 +227,7 @@ export function deleteMediaItems(ids: string[]) {
   const items = s.media.filter((m) => ids.includes(m.id));
   if (!items.length) return;
   const slides = Object.values(s.presentations).reduce((n, p) => n + ids.reduce((k, id) => k + usesMedia(p, id), 0), 0);
-  const themes = s.themes.filter((t) => t.background.mediaId && ids.includes(t.background.mediaId)).length;
+  const themes = s.themes.filter((t) => ids.includes(backgroundMedia(t.background) ?? '')).length;
   const live = items.some((m) => s.live.mediaId === m.id || s.live.audioId === m.id);
   // As deleting one says: what uses them, the logo and the outro too.
   const uses = [

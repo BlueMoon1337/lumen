@@ -14,6 +14,7 @@ import { presentationToText, withNewlines } from './lyrics';
 import { plainText } from './richText';
 import type { AppState } from './store';
 import { ownFiles, withoutMissingFiles } from './slideshows';
+import { backgroundMedia, withoutMedia } from './theme';
 import type { Category, MediaItem, Playlist, PlaylistItem, Presentation, Slide, Theme } from './types';
 import { cloneGroups } from './slideOps';
 import { fitBytes, NAME_BYTES, uid, windowsSafeName } from './util';
@@ -49,13 +50,14 @@ type Library = Pick<AppState, 'presentations' | 'themes' | 'media' | 'playlists'
 /** Media a presentation or theme shows: slide media cues and backgrounds, theme backgrounds. */
 export function mediaUsedBy(presentations: Presentation[], themes: Theme[]): string[] {
   const ids = new Set<string>();
+  const add = (id: string | undefined) => id && ids.add(id);
   for (const p of presentations)
     for (const g of p.groups)
       for (const sl of g.slides) {
-        if (sl.media) ids.add(sl.media);
-        if (sl.background?.mediaId) ids.add(sl.background.mediaId);
+        add(sl.media);
+        add(backgroundMedia(sl.background));
       }
-  for (const t of themes) if (t.background.mediaId) ids.add(t.background.mediaId);
+  for (const t of themes) add(backgroundMedia(t.background));
   return [...ids];
 }
 
@@ -194,8 +196,9 @@ const isNamed = (name: string, base: string) =>
   name.toLowerCase() === base.toLowerCase() ||
   (name.toLowerCase().startsWith(`${base.toLowerCase()} `) && /^\d+$/.test(name.slice(base.length + 1)));
 
-/** What a theme looks like, whatever its name and id. */
-const lookOf = (t: Theme) => JSON.stringify({ ...t, id: '', name: '' });
+/** What a theme looks like, whatever its name and id (and a picture it had before its color). */
+const lookOf = (t: Theme) =>
+  JSON.stringify({ ...t, id: '', name: '', background: { ...t.background, mediaId: backgroundMedia(t.background) } });
 
 /**
  * Works out what importing a Lumen file adds to a library. Presentations always come in as
@@ -250,11 +253,7 @@ export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8
       ...cloneGroups({
         groups: p.groups.map((g) => ({
           ...g,
-          slides: g.slides.map((sl) => ({
-            ...sl,
-            media: keep(sl.media),
-            background: sl.background?.mediaId && !keep(sl.background.mediaId) ? undefined : sl.background,
-          })),
+          slides: g.slides.map((sl) => withoutMedia(sl, (m) => !known.has(m))),
         })),
         arrangement: p.arrangement ?? [],
       }),

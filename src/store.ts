@@ -21,7 +21,7 @@ import * as ops from './slideOps';
 import { after } from './steadyTimer';
 import type { SlideScope } from './slideOps';
 import { effectsOf } from './textEffects';
-import { applyStyles, resolveTheme } from './theme';
+import { applyStyles, resolveTheme, withoutMedia } from './theme';
 import { DEFAULT_TRANSITION, fromMs } from './transitions';
 import { ALL_LAYERS, clearLive } from './layers';
 import { DEFAULT_LOOK, lookScreen } from './looks';
@@ -1382,7 +1382,10 @@ export const useStore = create<AppState>()(
           const copied = get().slideClipboard;
           const p = get().presentations[pid];
           if (!copied?.length || !p) return null;
-          const slides = options?.matchStyle ? ops.matchStyle(copied) : copied;
+          // Media deleted since they were copied isn't there to show.
+          const here = new Set(get().media.map((m) => m.id));
+          const there = copied.map((sl) => withoutMedia(sl, (m) => !here.has(m)));
+          const slides = options?.matchStyle ? ops.matchStyle(there) : there;
           const before = new Set(p.groups.flatMap((g) => g.slides.map((sl) => sl.id)));
           get().updatePresentation(pid, ops.insertSlides(p, afterSlideId, slides, colorForGroup('Verse 1', groupPresets(get().settings))));
           const pasted = (get().presentations[pid]?.groups.flatMap((g) => g.slides) ?? []).filter((sl) => !before.has(sl.id));
@@ -1714,12 +1717,7 @@ export const useStore = create<AppState>()(
                       ...p,
                       groups: p.groups.map((g) => ({
                         ...g,
-                        slides: g.slides.map((sl) => ({
-                          ...sl,
-                          media: sl.media === id ? undefined : sl.media,
-                          // A slide whose background was this goes back to its theme's.
-                          background: sl.background?.mediaId === id ? undefined : sl.background,
-                        })),
+                        slides: g.slides.map((sl) => withoutMedia(sl, (m) => m === id)),
                       })),
                     }
                   : p,
@@ -1740,7 +1738,12 @@ export const useStore = create<AppState>()(
                   }
                 : s.settings,
             themes: s.themes.map((t) =>
-              t.background.mediaId === id ? { ...t, background: { ...t.background, type: 'color', mediaId: undefined } } : t,
+              t.background.mediaId === id
+                ? {
+                    ...t,
+                    background: { ...t.background, type: t.background.type === 'media' ? 'color' : t.background.type, mediaId: undefined },
+                  }
+                : t,
             ),
           }));
         },

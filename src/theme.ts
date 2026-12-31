@@ -39,6 +39,25 @@ export function slideTheme(theme: Theme, p: Presentation | undefined, slide: Sli
   return kept(out, p?.background, (background) => ({ ...out, background }));
 }
 
+/**
+ * The image or video a background shows. One that's a color now still names the picture it was
+ * before, in case it's chosen again: that isn't shown, so nothing else goes by it.
+ */
+export const backgroundMedia = (bg: ThemeBackground | undefined) => (bg?.type === 'media' ? bg.mediaId : undefined);
+
+/** A slide without media that's gone. One whose background it was goes back to its theme's; a color stays. */
+export function withoutMedia(sl: Slide, gone: (mediaId: string) => boolean): Slide {
+  const cue = !!sl.media && gone(sl.media);
+  const bg = sl.background;
+  const behind = !!bg?.mediaId && gone(bg.mediaId);
+  if (!cue && !behind) return sl;
+  return {
+    ...sl,
+    media: cue ? undefined : sl.media,
+    background: !behind ? bg : bg.type === 'media' ? undefined : { ...bg, mediaId: undefined },
+  };
+}
+
 export function toFrameBackground(bg: ThemeBackground): FrameBackground | null {
   switch (bg.type) {
     case 'color':

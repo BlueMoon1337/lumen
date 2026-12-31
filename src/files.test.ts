@@ -110,6 +110,40 @@ describe('deleting', () => {
     expect(slides[1].media).toBeUndefined();
   });
 
+  it('media leaves a slide’s color and a theme’s gradient, which only name it from before', () => {
+    const gradient = { type: 'gradient' as const, color: '#111111', color2: '#222222', mediaId: 'm1' };
+    useStore.setState({
+      media: [{ id: 'm1', name: 'Clouds', kind: 'image', mime: 'image/jpeg' }],
+      themes: [...s().themes, theme('was', { background: gradient }), theme('is', { background: { ...gradient, type: 'media' } })],
+    });
+    const id = s().createPresentation({ title: 'Song' }, 'a\n\nb');
+    const [a, b] = s().presentations[id].groups[0].slides;
+    s().updateSlide(id, a.id, { background: { ...gradient, type: 'color' } });
+    s().updateSlide(id, b.id, { background: { ...gradient, type: 'none' } });
+    s().deleteMedia('m1');
+    const slides = s().presentations[id].groups[0].slides;
+    expect(slides[0].background).toEqual({ ...gradient, type: 'color', mediaId: undefined });
+    expect(slides[1].background).toEqual({ ...gradient, type: 'none', mediaId: undefined });
+    const behind = (themeId: string) => s().themes.find((t) => t.id === themeId)!.background;
+    expect(behind('was')).toEqual({ ...gradient, mediaId: undefined });
+    expect(behind('is')).toEqual({ ...gradient, type: 'color', mediaId: undefined });
+  });
+
+  it('media before copied slides are pasted leaves it off them', () => {
+    useStore.setState({ media: [{ id: 'm1', name: 'Clouds', kind: 'image', mime: 'image/jpeg' }] });
+    const id = s().createPresentation({ title: 'Song' }, 'a');
+    const [a] = s().presentations[id].groups[0].slides;
+    s().updateSlide(id, a.id, { media: 'm1' });
+    s().copySlides(id, [a.id]);
+    s().deleteMedia('m1');
+    const pasted = s().pasteSlides(id, a.id);
+    const copy = s()
+      .presentations[id].groups.flatMap((g) => g.slides)
+      .find((sl) => sl.id === pasted);
+    expect(copy).toMatchObject({ text: 'a' });
+    expect(copy!.media).toBeUndefined();
+  });
+
   it('the logo while it shows turns the logo off, so a new one doesn’t go straight on air', () => {
     useStore.setState({
       media: [
@@ -188,6 +222,18 @@ describe('Lumen files', () => {
     expect(plan.presentations[0].themeId).toBe(plan.themes[0].id);
     expect(plan.media.map((m) => m.id)).toEqual(['cue']);
     expect(plan.presentations[0].groups[0].slides[0].media).toBe('cue');
+  });
+
+  it('keep a color chosen after a picture, without the picture', () => {
+    const id = song();
+    const color = { type: 'color' as const, color: '#123456', color2: '#654321', mediaId: 'other' };
+    s().updateSlide(id, s().presentations[id].groups[0].slides[1].id, { background: color });
+    const file = presentationFile(s(), id);
+    // The picture from before isn't packed for it.
+    expect(file.media.map((m) => m.id).sort()).toEqual(['bg', 'cue']);
+    useStore.setState({ media: [] });
+    const [p] = planImport(s(), file, new Map(), 'song').presentations;
+    expect(p.groups[0].slides[1].background).toEqual({ ...color, mediaId: undefined });
   });
 
   it('zip with their media, and read back', () => {
