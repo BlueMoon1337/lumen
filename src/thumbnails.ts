@@ -123,7 +123,10 @@ async function fromImage(url: string, size: ThumbnailSize): Promise<Saved> {
   img.src = url;
   // Off to the side: drawn without it, a large photo would hold up the page as it's decoded.
   await img.decode();
-  return { blob: await shrink(img, img.naturalWidth, img.naturalHeight, size) };
+  const blob = await shrink(img, img.naturalWidth, img.naturalHeight, size);
+  // A large photo's 48 MB can go now, not when the browser gets round to it.
+  img.removeAttribute('src');
+  return { blob };
 }
 
 /** A frame half a second in (past a fade from black), and the video's length. */
@@ -248,8 +251,8 @@ const FILE_FIRST_MS = 1000;
 
 /**
  * The small copy of a picture on a slide (or none, for no picture): undefined while it's looked for,
- * null if there's none (then show the file itself). It's made then, for the next time, and shown once
- * it's there.
+ * null if there's none (then show the file itself). It's made then, for the next time (also when the
+ * slide has gone by then: its file has only just been read), and shown once it's there.
  */
 export function useSmallCopy(id: string | null, version: unknown): Thumbnail | null | undefined {
   const [t, setT] = useState<Thumbnail | null | undefined>(() => (id ? ready.get(keyOf(id, 'slide')) : undefined));
@@ -259,15 +262,13 @@ export function useSmallCopy(id: string | null, version: unknown): Thumbnail | n
     setT(have);
     if (have) return;
     let alive = true;
-    let later: ReturnType<typeof setTimeout> | undefined;
     const show = (x: Thumbnail | null) => alive && setT(x);
     void kept(id, 'slide').then((x) => {
       show(x);
-      if (alive && !x) later = setTimeout(() => void thumbnail(id, 'slide').then(show), FILE_FIRST_MS);
+      if (alive && !x) setTimeout(() => void thumbnail(id, 'slide').then(show), FILE_FIRST_MS);
     });
     return () => {
       alive = false;
-      clearTimeout(later);
     };
   }, [id, version]);
   return t;
