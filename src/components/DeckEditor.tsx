@@ -48,7 +48,7 @@ import { oneStep, recordStep, trackEditor, undoKeyDown } from '../richText';
 import { deckFileOf } from '../slideshows';
 import { useStore } from '../store';
 import { slideTheme } from '../theme';
-import { endTyping, keepTyping } from '../typing';
+import { endTyping, keepTyping, savesTyping } from '../typing';
 import type { Group, MediaItem, Presentation, Slide } from '../types';
 import { caretRangeAt, followPointer, newlines } from '../util';
 import { CANVAS_H, CANVAS_W, wholePlace } from './Canvas';
@@ -792,6 +792,7 @@ function DeckTextEditor({
   const touched = useRef(false);
   const latest = useRef(onDone);
   latest.current = onDone;
+  useEffect(() => savesTyping(ref.current, () => touched.current && finish()));
   useLayoutEffect(() => {
     const el = ref.current;
     return () => {

@@ -22,7 +22,7 @@ vi.mock('./deckSlides', async (original) => ({
 const { newShapeText } = await import('./deckEdit');
 const { presentationToText } = await import('./lyrics');
 const { useStore } = await import('./store');
-const { endTyping, keepTyping, resumeTyping } = await import('./typing');
+const { endTyping, keepTyping, resumeTyping, saveTyping, savesTyping } = await import('./typing');
 
 const song = () => {
   const id = useStore.getState().createPresentation({ title: 'Song' });
@@ -122,5 +122,42 @@ describe('words being typed when Lumen closes', () => {
     keepTyping({ field: 'slide', presentation: p.id, slide, before: 'One', text: 'One more' });
     useStore.persist.clearStorage();
     expect(saved.has('lumen-typing')).toBe(false);
+  });
+});
+
+describe('words being typed when something is exported', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A field with the focus. */
+  const focused = (kind: string) => {
+    const field = { blur: vi.fn(), matches: (kinds: string) => kinds.split(', ').includes(kind) };
+    vi.stubGlobal('document', { activeElement: field });
+    return field;
+  };
+
+  it('are saved by the open editor, which keeps the focus', async () => {
+    const field = focused('textarea');
+    const save = vi.fn();
+    const close = savesTyping(field as unknown as Element, save);
+    await saveTyping();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(field.blur).not.toHaveBeenCalled();
+    // One opened in its place (another slide's) stays when the first closes.
+    const other = vi.fn();
+    const closeOther = savesTyping(field as unknown as Element, other);
+    close();
+    await saveTyping();
+    closeOther();
+    await saveTyping();
+    expect([save, other].map((f) => f.mock.calls.length)).toEqual([1, 1]);
+  });
+
+  it('are saved by leaving any other field, as a click on a menu does', async () => {
+    const name = focused('input');
+    await saveTyping();
+    expect(name.blur).toHaveBeenCalledTimes(1);
+    const button = focused('button');
+    await saveTyping();
+    expect(button.blur).not.toHaveBeenCalled();
   });
 });

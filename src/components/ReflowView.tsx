@@ -13,7 +13,7 @@ import {
 } from '../lyrics';
 import { notify } from '../notices';
 import { useStore } from '../store';
-import { endTyping, keepTyping } from '../typing';
+import { endTyping, keepTyping, savesTyping } from '../typing';
 import { count, newlines } from '../util';
 import type { Presentation } from '../types';
 import { EditOutline, Inspector, NoPresentation } from './EditView';
@@ -155,6 +155,14 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
     return !line.includes(']') || /^\[\s*\]/.test(line) || count('(') > count(')') || count('[') > count(']');
   };
 
+  const flush = () => {
+    clearTimeout(pending.current);
+    commit(latest.current);
+    dirty.current = false;
+    endTyping();
+  };
+  useEffect(() => savesTyping(input.current, () => dirty.current && !typingHeader() && flush()));
+
   const onChange = (value: string) => {
     setText(value);
     if (rewriting.current) return;
@@ -162,10 +170,8 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
     keepTyping({ field: 'reflow', presentation: p.id, before: known.current, text: withOldNames(value) });
     clearTimeout(pending.current);
     const later = () => {
-      if (typingHeader()) return void (pending.current = setTimeout(later, 300));
-      commit(latest.current);
-      dirty.current = false;
-      endTyping();
+      if (typingHeader()) pending.current = setTimeout(later, 300);
+      else flush();
     };
     pending.current = setTimeout(later, 300);
   };

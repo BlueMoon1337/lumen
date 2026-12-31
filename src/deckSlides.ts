@@ -137,6 +137,9 @@ function inTurn(slideId: string, run: () => Promise<void>): Promise<void> {
   return next;
 }
 
+/** Waits until the changes asked for so far are on their slides (or have failed, which was said). */
+export const slidesDone = () => Promise.allSettled(queues.values());
+
 const slideIn = (presentationId: string, slideId: string) => {
   const p = useStore.getState().presentations[presentationId];
   return { p, slide: p?.groups.flatMap((g) => g.slides).find((sl) => sl.id === slideId) };

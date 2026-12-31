@@ -6,7 +6,7 @@
  */
 import type { DeckShape, DeckText } from './deck';
 import { newShapeText, updateElement } from './deckEdit';
-import { loadEditable, reflowWords, saveEditable } from './deckSlides';
+import { loadEditable, reflowWords, saveEditable, slidesDone } from './deckSlides';
 import { presentationToText } from './lyrics';
 import { TYPING, useStore } from './store';
 
@@ -35,6 +35,28 @@ export function endTyping(dropped = false) {
   clearTimeout(ended);
   if (dropped) forget();
   else ended = setTimeout(forget, 1500);
+}
+
+/** The editor whose words go in the library when the typing ends, and what puts those typed so far there. */
+let open: { field: Element | null; save: () => void } | null = null;
+
+/** Says how an open editor's words are put in the library before the typing ends (see saveTyping). Returns what to call when it closes. */
+export function savesTyping(field: Element | null, save: () => void): () => void {
+  const editor = (open = { field, save });
+  return () => {
+    if (open === editor) open = null;
+  };
+}
+
+/**
+ * Puts what's being typed in the library, for an export to have it. The window's own menus take the
+ * focus from a field, which saves what's in it; the Mac's menu bar doesn't.
+ */
+export async function saveTyping(): Promise<void> {
+  const at = document.activeElement as HTMLElement | null;
+  open?.save();
+  if (at && at !== open?.field && at.matches('input, textarea')) at.blur();
+  await slidesDone();
 }
 
 /** Puts words that were being typed when Lumen closed where they were typed, if nothing else was put there since. */

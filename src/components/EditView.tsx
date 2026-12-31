@@ -32,7 +32,7 @@ import {
   type Mark,
 } from '../richText';
 import { backdropOf, inkFor, resolveTheme, slideTheme } from '../theme';
-import { endTyping, keepTyping } from '../typing';
+import { endTyping, keepTyping, savesTyping } from '../typing';
 import type { Category, ColorLabel, Group, MediaItem, Presentation, Slide, Theme, ThemeBackground } from '../types';
 import {
   BackgroundFill,
@@ -544,6 +544,13 @@ function TextEditor({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() =>
+    savesTyping(ref.current, () => {
+      if (!ref.current || cancelled.current || !touched.current) return;
+      saved.current = richFromDom(ref.current, baseOf(theme));
+      onSave(saved.current);
+    }),
+  );
   const spellcheck = useStore((s) => s.settings.spellcheck !== false);
   useEffect(() => {
     const el = ref.current;

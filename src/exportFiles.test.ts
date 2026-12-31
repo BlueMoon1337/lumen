@@ -1,11 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { confirmDialog } from './components/Ask';
-import { exportApp, exportBundle, exportPresentation, exportSlideImages, importLibraryCommand } from './components/fileCommands';
+import {
+  exportApp,
+  exportBundle,
+  exportPresentation,
+  exportSlideImages,
+  exportText,
+  importLibraryCommand,
+} from './components/fileCommands';
 import type { MediaFile } from './media';
 import { useNotices } from './notices';
 import type { DesktopBridge } from './outputs';
 import { drawSlideImages } from './slideImages';
 import { useStore } from './store';
+import { savesTyping } from './typing';
 
 // The stored files, in memory (there's no IndexedDB here).
 const stored = new Map<string, Blob | MediaFile>();
@@ -32,6 +40,7 @@ const said = () => useNotices.getState().notices.map((n) => `${n.kind}: ${n.text
 /** The desktop app, where the Save panel answers with a file in /Exports. */
 function desktop(more: Partial<DesktopBridge> = {}) {
   const saved: { path: string; entries: Entry[] }[] = [];
+  vi.stubGlobal('document', { activeElement: null });
   vi.stubGlobal('window', {
     lumenDesktop: {
       chooseSavePlace: async ({ name }: { name: string }) => `/Exports/${name}`,
@@ -102,6 +111,28 @@ describe('Export ▸ Presentation Bundle…', () => {
   });
 });
 
+describe('Export ▸ Text…', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('has the words that are still being typed', async () => {
+    const files: { name: string; text: string }[] = [];
+    desktop({
+      saveFile: async ({ name, data }) => {
+        files.push({ name, text: new TextDecoder().decode(data) });
+        return `/Exports/${name}`;
+      },
+    });
+    const id = song('Lanterns');
+    const { groups } = useStore.getState().presentations[id];
+    // Chosen in the Mac's menu bar, with the text editor open.
+    const close = savesTyping(null, () => useStore.getState().updateSlide(id, groups[0].slides[0].id, { text: 'Lanterns high' }));
+    await exportText(id);
+    close();
+    expect(files.map((f) => f.name)).toEqual(['Lanterns.txt']);
+    expect(files[0].text).toContain('[Verse 1]\nLanterns high\n');
+  });
+});
+
 describe('Export ▸ Slide Images…', () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -141,12 +172,13 @@ describe('Export ▸ Lumen App', () => {
   it('says it’s making it once the Save panel has closed, and why when it can’t', async () => {
     let choose = (_: string | null) => {};
     let fail = (_: string) => {};
+    const panel = vi.fn(() => new Promise<string | null>((resolve) => (choose = resolve)));
     desktop({
-      chooseAppPlace: () => new Promise((resolve) => (choose = resolve)),
+      chooseAppPlace: panel,
       exportApp: () => new Promise((_, reject) => (fail = reject)),
     });
     const done = exportApp('dmg');
-    await Promise.resolve();
+    await vi.waitFor(() => expect(panel).toHaveBeenCalled());
     expect(said()).toEqual([]);
     choose('/Exports/Lumen 1.0.99.dmg');
     await vi.waitFor(() => expect(said()).toEqual(['info: Making a disk image of Lumen…']));

@@ -26,7 +26,8 @@ import { dismiss, notify, renotify } from '../notices';
 import { drawSlideImages, slideImageNames, type SlideImageOptions } from '../slideImages';
 import { mimeFromName } from '../mime';
 import { useStore } from '../store';
-import type { Category } from '../types';
+import { saveTyping } from '../typing';
+import type { Category, Presentation } from '../types';
 import { confirmDialog, promptDialog } from './Ask';
 import type { ContextEntries } from './ContextMenu';
 import { importMediaFiles } from './MediaBin';
@@ -65,8 +66,14 @@ async function working<T>(text: string, run: (say: (text: string) => void) => Pr
 
 export const failed = (what: string) => (e: unknown) => notify(`${what}: ${e instanceof Error ? e.message : String(e)}`, 'error');
 
-/** Runs an export, and says why when it fails: menus and windows start exports, and don't wait for them. */
-const exporting = (what: string, run: () => Promise<unknown>) => run().catch(failed(`Couldn’t export ${what}`));
+/**
+ * Runs an export, with what's being typed in the library first, and says why when it fails: menus and
+ * windows start exports, and don't wait for them.
+ */
+const exporting = (what: string, run: () => Promise<unknown>) =>
+  saveTyping()
+    .then(run)
+    .catch(failed(`Couldn’t export ${what}`));
 
 /** What a file was saved without: the media whose files are missing. Slide pictures have no names of their own. */
 function leftOut(file: LumenFile, stored: ReadonlyMap<string, unknown>): string {
@@ -305,6 +312,9 @@ export function exportTarget() {
   return p && !p.hidden ? p : undefined;
 }
 
+/** A presentation as it is once what was being typed in it is saved. */
+const now = (p: Presentation) => st().presentations[p.id] ?? p;
+
 function presentationOrSay(id?: string) {
   const p = id ? st().presentations[id] : exportTarget();
   if (!p) notify('Select a presentation to export first.', 'info');
@@ -342,7 +352,7 @@ export async function exportText(id?: string) {
   const p = presentationOrSay(id);
   if (!p) return;
   await exporting(`“${p.title}”`, () =>
-    saveBytes(`${safeFileName(p.title)}.txt`, new TextEncoder().encode(presentationText(p)), 'Text', ['txt'], 'text/plain'),
+    saveBytes(`${safeFileName(p.title)}.txt`, new TextEncoder().encode(presentationText(now(p))), 'Text', ['txt'], 'text/plain'),
   );
 }
 
@@ -356,9 +366,10 @@ export function exportSlideImagesCommand(id?: string) {
 
 /** Draws the slides and saves them: into a folder in the desktop app, as a .zip in a browser. */
 export async function exportSlideImages(id: string, options: SlideImageOptions) {
-  const p = st().presentations[id];
-  if (!p) return;
-  await exporting(`the slide images of “${p.title}”`, async () => {
+  const chosen = st().presentations[id];
+  if (!chosen) return;
+  await exporting(`the slide images of “${chosen.title}”`, async () => {
+    const p = now(chosen);
     const names = slideImageNames(p, options.format);
     if (!names.length) return void notify('That presentation has no slides.', 'info');
     const bridge = window.lumenDesktop;
@@ -394,9 +405,12 @@ export async function exportSlideImages(id: string, options: SlideImageOptions) 
 
 /** Export ▸ Playlist…: the open playlist with its presentations, themes and media, zipped. */
 export async function exportPlaylist(id = st().activePlaylistId) {
-  const pl = st().playlists.find((x) => x.id === id);
-  if (!pl) return;
-  await exporting(`“${pl.name}”`, () => saveZipped(pl.name, playlistFile(st(), pl), 'Lumen Playlist', EXTENSIONS.playlist));
+  const open = () => st().playlists.find((x) => x.id === id);
+  if (!open()) return;
+  await exporting(`“${open()!.name}”`, () => {
+    const pl = open()!;
+    return saveZipped(pl.name, playlistFile(st(), pl), 'Lumen Playlist', EXTENSIONS.playlist);
+  });
 }
 
 /** Export ▸ Themes…: asks which themes first. */
