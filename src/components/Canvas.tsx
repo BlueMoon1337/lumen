@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import { formatClock, formatDuration } from '../util';
 import { capitalizationOf, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shapeText, textShadowCss, ticks } from '../textEffects';
+import { Video } from './Video';
 
 export const CANVAS_W = 1920;
 export const CANVAS_H = 1080;
@@ -535,7 +536,7 @@ function MediaFill({
   }, [fadeOut, media, muted]);
   if (!media) return null;
   return media.isVideo ? (
-    <video
+    <Video
       ref={video}
       className="media-fill"
       src={media.url}
@@ -583,7 +584,7 @@ export function CameraFill({ deviceId }: { deviceId: string }) {
       stream?.getTracks().forEach((t) => t.stop());
     };
   }, [deviceId]);
-  return <video ref={ref} className="media-fill" autoPlay muted playsInline />;
+  return <Video ref={ref} className="media-fill" autoPlay muted playsInline />;
 }
 
 export function BackgroundFill({ bg, muted = true }: { bg: FrameBackground; muted?: boolean }) {
@@ -956,7 +957,7 @@ export function MediaStill({ mediaId }: { mediaId: string }) {
   const media = useMedia(mediaId);
   if (!media) return null;
   return media.isVideo ? (
-    <video className="media-fill" src={`${media.url}#t=0.5`} muted preload="metadata" playsInline />
+    <Video className="media-fill" src={`${media.url}#t=0.5`} muted preload="metadata" playsInline />
   ) : (
     <ImageFill media={media} />
   );
@@ -980,6 +981,6 @@ export function MediaThumb({ mediaId, size, className }: { mediaId: string; size
   const media = useMedia(mediaId);
   const thumb = useThumbnail(mediaId, media, size);
   if (!media || thumb === undefined) return null;
-  if (!thumb && media.isVideo) return <video className={className} src={`${media.url}#t=0.5`} muted preload="metadata" playsInline />;
+  if (!thumb && media.isVideo) return <Video className={className} src={`${media.url}#t=0.5`} muted preload="metadata" playsInline />;
   return <img className={className} style={wholeStyle(media)} src={thumb?.url ?? media.url} alt="" decoding="async" draggable={false} />;
 }

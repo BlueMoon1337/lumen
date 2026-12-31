@@ -32,6 +32,7 @@ import {
   useDropMark,
   useGapDrop,
 } from './ui';
+import { Video } from './Video';
 
 const FILTERS = [
   { value: 'all', label: 'All Media', icon: 'image' },
@@ -617,7 +618,7 @@ const MediaTile = memo(function MediaTile({
         ) : thumb ? (
           <img className="media-thumb-img" style={wholeStyle(media)} src={thumb.url} alt="" decoding="async" draggable={false} />
         ) : media.isVideo ? (
-          <video
+          <Video
             className="media-thumb-img"
             src={`${media.url}#t=0.5`}
             muted
