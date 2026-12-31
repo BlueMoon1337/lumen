@@ -3,7 +3,7 @@ import { screenPlace, shownTimer, shownVideoClock, useNow } from '../clock';
 import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
 import { liveVideoElement } from '../liveVideo';
-import { parseRich } from '../richText';
+import { parseRich, plainText } from '../richText';
 import { anew, useMedia, type LoadedMedia } from '../media';
 import { every } from '../steadyTimer';
 import { toFrameBackground } from '../theme';
@@ -275,6 +275,26 @@ function TickingText({ text, theme, ...rest }: TextProps) {
   return <SlideText text={resolveTokens(text, timers?.timer, now, timers?.videoClock)} theme={{ ...theme, linked: false }} {...rest} />;
 }
 
+let endsCount: boolean | undefined;
+
+/**
+ * Whether the room Lines Only's fill takes after a wrapped line's last word counts when the web view breaks
+ * lines. Not in Chromium (so not on Windows): the fill stuck out of the box, and the words shrank to fit it.
+ */
+function lineEndsCount(): boolean {
+  if (endsCount === undefined) {
+    const box = document.createElement('div');
+    box.style.cssText = 'position: absolute; width: 55px; font-size: 1px';
+    // With the padding at both ends, two of these take 60 pixels.
+    const piece = '<i style="display: inline-block; width: 20px"></i><wbr>';
+    box.innerHTML = `<span class="slide-lines" style="padding: 0 10px">${piece.repeat(3)}</span>`;
+    document.body.append(box);
+    endsCount = box.firstElementChild!.getClientRects().length === 3;
+    box.remove();
+  }
+  return endsCount;
+}
+
 /** Text in a theme's box, at the theme's font size, or scaled to fit the box (Scaling), or scrolling by (Scrolling). */
 function FittedText({ text: words, caption, theme, onSize }: TextProps) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -352,6 +372,11 @@ function FittedText({ text: words, caption, theme, onSize }: TextProps) {
   }, [scroll, key, size, direction, across, theme]);
 
   const lines = linesFill(theme);
+  // The space a wrapped line ends in would be filled too, wider on that side than the other. So it goes, unless
+  // there are spaces that count: an indent, or two together.
+  const spaced = !!lines && /\s[\t ]|\t|^ | $/m.test(plainText(text));
+  // Where the web view leaves out the room at a line's end, the box keeps it free instead.
+  const room = lines && !lineEndsCount() ? LINES_PADDING_EM : 0;
   const rich = <RichText text={text} />;
   const boxStyle = slideBoxStyle(theme, scroll);
   const contentStyle = slideTextStyle(theme, size);
@@ -372,9 +397,17 @@ function FittedText({ text: words, caption, theme, onSize }: TextProps) {
   return (
     <div ref={boxRef} className="slide-box" style={boxStyle}>
       <div ref={contentRef} className="slide-content" style={contentStyle}>
-        <div className="slide-text">
+        <div className="slide-text" style={room ? { padding: `0 ${room}em` } : undefined}>
           {lines ? (
-            <span className="slide-lines" style={{ background: lines, padding: `0 ${LINES_PADDING_EM}em` }}>
+            <span
+              className="slide-lines"
+              style={{
+                background: lines,
+                padding: `0 ${LINES_PADDING_EM}em`,
+                margin: room ? `0 -${room}em` : undefined,
+                whiteSpace: spaced ? undefined : 'pre-line',
+              }}
+            >
               {rich}
             </span>
           ) : (
