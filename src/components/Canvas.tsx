@@ -6,7 +6,7 @@ import { liveVideoElement } from '../liveVideo';
 import { parseRich, plainText } from '../richText';
 import { anew, useMedia, type LoadedMedia } from '../media';
 import { every } from '../steadyTimer';
-import { toFrameBackground } from '../theme';
+import { backdropOf, toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
 import { maskClip } from '../looks';
 import { useThumbnail, type ThumbnailSize } from '../thumbnails';
@@ -934,12 +934,12 @@ export function SlidePreview({
   picture?: string;
   sharp?: boolean;
 }) {
-  const fill = toFrameBackground(background ?? theme.background);
+  const fill = backdropOf(theme, { background, media });
   const Still = sharp ? MediaStill : SlideStill;
   return (
     <ScaledCanvas>
-      <div className={fill || media ? 'fill' : 'fill checker'} />
-      {media ? <Still mediaId={media} /> : fill?.kind === 'media' ? <Still mediaId={fill.mediaId} /> : fill && <BackgroundFill bg={fill} />}
+      <div className={fill ? 'fill' : 'fill checker'} />
+      {fill?.kind === 'media' ? <Still mediaId={fill.mediaId} /> : fill && <BackgroundFill bg={fill} />}
       <SlideText text={text} caption={caption} theme={theme} picture={picture} />
     </ScaledCanvas>
   );

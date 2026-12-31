@@ -42,7 +42,9 @@ export function linePieces(text: string): string[] {
  * several formats, a piece of it in each ("Grace" with a red G).
  */
 export const startsWord = (pieces: { text: string }[], i: number): boolean =>
-  !isSpace(pieces[i].text) && (i === 0 || isSpace(pieces[i - 1].text) || mayBreak(pieces[i - 1].text, pieces[i].text));
+  !isSpace(pieces[i].text) &&
+  // After a soft hyphen too.
+  (i === 0 || isSpace(pieces[i - 1].text) || pieces[i - 1].text.endsWith('\u00ad') || mayBreak(pieces[i - 1].text, pieces[i].text));
 
 /** Where what begins at piece `i` ends: the piece after it. */
 export function wordEnd(pieces: { text: string }[], i: number): number {

@@ -17,16 +17,17 @@ import {
   safeFileName,
   themesFile,
   zipFile,
+  zipParts,
   type LumenFile,
 } from '../fileFormats';
 import { undoBatch } from '../history';
-import { getMediaBlob } from '../media';
-import { dismiss, notify } from '../notices';
-import { slideImages, type SlideImageOptions } from '../slideImages';
+import { getMediaBlob, mediaSource, type MediaFile } from '../media';
+import { dismiss, notify, renotify } from '../notices';
+import { drawSlideImages, slideImageNames, type SlideImageOptions } from '../slideImages';
 import { mimeFromName } from '../mime';
 import { useStore } from '../store';
 import type { Category } from '../types';
-import { promptDialog } from './Ask';
+import { confirmDialog, promptDialog } from './Ask';
 import type { ContextEntries } from './ContextMenu';
 import { importMediaFiles } from './MediaBin';
 import { downloadFile, pickFiles, pickFolder, shortcut } from './ui';
@@ -52,27 +53,58 @@ export async function saveBytes(name: string, data: Uint8Array, kind: string, ex
   }
 }
 
-/** The stored files of the media a Lumen file uses, for zipping with it. */
-async function mediaBlobs(file: LumenFile): Promise<Map<string, Uint8Array>> {
-  const blobs = new Map<string, Uint8Array>();
-  for (const m of [...file.media, ...(file.files ?? [])]) {
-    const blob = await getMediaBlob(m.id);
-    if (blob) blobs.set(m.id, new Uint8Array(await blob.arrayBuffer()));
-  }
-  return blobs;
-}
-
-/** While something slow runs, a notice says so. */
-async function working<T>(text: string, run: () => Promise<T>): Promise<T> {
+/** While something slow runs, a notice says so (`say` changes its words, to count how far along it is). */
+async function working<T>(text: string, run: (say: (text: string) => void) => Promise<T>): Promise<T> {
   const id = notify(text, 'info', 0);
   try {
-    return await run();
+    return await run((words) => renotify(id, words));
   } finally {
     dismiss(id);
   }
 }
 
 export const failed = (what: string) => (e: unknown) => notify(`${what}: ${e instanceof Error ? e.message : String(e)}`, 'error');
+
+/** Runs an export, and says why when it fails: menus and windows start exports, and don't wait for them. */
+const exporting = (what: string, run: () => Promise<unknown>) => run().catch(failed(`Couldn’t export ${what}`));
+
+/** What a file was saved without: the media whose files are missing. Slide pictures have no names of their own. */
+function leftOut(file: LumenFile, stored: ReadonlyMap<string, unknown>): string {
+  const names = file.media.filter((m) => !stored.has(m.id)).map((m) => `“${m.name}”`);
+  const pictures = (file.files ?? []).filter((f) => !stored.has(f.id) && f.mime.startsWith('image/')).length;
+  if (names.length > 3) names.splice(3, names.length, `${names.length - 3} more`);
+  if (pictures) names.push(pictures === 1 ? 'a slide’s picture' : `${pictures} slides’ pictures`);
+  if (!names.length) return '';
+  const one = names.length === 1 && pictures < 2;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return `${list}: ${one ? 'its file is' : 'their files are'} missing`;
+}
+
+/**
+ * Saves a Lumen file zipped with its media. In the desktop app the app makes the zip, from Lumen's
+ * folders straight to where the operator chose: a video can be more than the page can hold.
+ */
+async function saveZipped(title: string, file: LumenFile, kind: string, ext: string) {
+  const bridge = window.lumenDesktop;
+  const name = `${safeFileName(title)}.${ext}`;
+  // Where first, so nothing is packed for nothing.
+  const path = bridge ? await bridge.chooseSavePlace({ name, kind, extensions: [ext] }) : null;
+  if (bridge && !path) return;
+  const stored = new Map<string, Blob | MediaFile>();
+  await working(`Packing “${title}”…`, async (say) => {
+    for (const m of [...file.media, ...(file.files ?? [])]) {
+      const from = await mediaSource(m.id);
+      if (from) stored.set(m.id, from);
+    }
+    if (bridge && path) return bridge.saveZip(path, zipParts(file, stored), (percent) => say(`Packing “${title}”: ${percent}%…`));
+    const bytes = new Map<string, Uint8Array>();
+    for (const id of stored.keys()) bytes.set(id, new Uint8Array(await (await getMediaBlob(id))!.arrayBuffer()));
+    downloadFile(name, zipFile(file, bytes).slice(), 'application/zip');
+  });
+  const without = leftOut(file, stored);
+  if (without) notify(`Saved ${path ?? name}, but without ${without}.`, 'error', 12_000);
+  else if (path) notify(`Saved ${path}`, 'success');
+}
 
 // ---- New --------------------------------------------------------------------------------------
 
@@ -287,13 +319,14 @@ export async function exportPresentation(id?: string) {
   const p = presentationOrSay(id);
   if (!p) return;
   if (ownFiles(p).length) return exportBundle(p.id);
-  const file = presentationFile(st(), p.id);
-  await saveBytes(
-    `${safeFileName(p.title)}.${EXTENSIONS.presentation}`,
-    encodeJson(file),
-    'Lumen Presentation',
-    [EXTENSIONS.presentation],
-    'application/json',
+  await exporting(`“${p.title}”`, () =>
+    saveBytes(
+      `${safeFileName(p.title)}.${EXTENSIONS.presentation}`,
+      encodeJson(presentationFile(st(), p.id)),
+      'Lumen Presentation',
+      [EXTENSIONS.presentation],
+      'application/json',
+    ),
   );
 }
 
@@ -301,22 +334,16 @@ export async function exportPresentation(id?: string) {
 export async function exportBundle(id?: string) {
   const p = presentationOrSay(id);
   if (!p) return;
-  const file = presentationFile(st(), p.id);
-  const data = await working('Packing the bundle…', async () => zipFile(file, await mediaBlobs(file)));
-  await saveBytes(
-    `${safeFileName(p.title)}.${EXTENSIONS.bundle}`,
-    data,
-    'Lumen Presentation Bundle',
-    [EXTENSIONS.bundle],
-    'application/zip',
-  );
+  await exporting(`“${p.title}”`, () => saveZipped(p.title, presentationFile(st(), p.id), 'Lumen Presentation Bundle', EXTENSIONS.bundle));
 }
 
 /** Export ▸ Text…: the words, with [Group] headers, as a .txt file that imports back. */
 export async function exportText(id?: string) {
   const p = presentationOrSay(id);
   if (!p) return;
-  await saveBytes(`${safeFileName(p.title)}.txt`, new TextEncoder().encode(presentationText(p)), 'Text', ['txt'], 'text/plain');
+  await exporting(`“${p.title}”`, () =>
+    saveBytes(`${safeFileName(p.title)}.txt`, new TextEncoder().encode(presentationText(p)), 'Text', ['txt'], 'text/plain'),
+  );
 }
 
 /** Export ▸ Slide Images…: asks for the format and size first. */
@@ -331,35 +358,45 @@ export function exportSlideImagesCommand(id?: string) {
 export async function exportSlideImages(id: string, options: SlideImageOptions) {
   const p = st().presentations[id];
   if (!p) return;
-  const bridge = window.lumenDesktop;
-  // Ask where first, so nothing is drawn for nothing.
-  const folder = bridge ? await bridge.chooseExportFolder().catch(failed('Couldn’t choose a folder')) : null;
-  if (bridge && !folder) return;
-  const progress = notify('Drawing the slides…', 'info', 0);
-  try {
-    const images = await slideImages(st(), id, options);
-    if (!images.length) return void notify('That presentation has no slides.', 'info');
-    if (bridge) {
-      for (const image of images) await bridge.writeExportFile(image.name, image.data);
-      notify(`Saved ${images.length} slide image${images.length === 1 ? '' : 's'} to ${folder}`, 'success');
-    } else {
-      const zip = zipSync(Object.fromEntries(images.map((i) => [i.name, [i.data, { level: 0 }] as [Uint8Array, { level: 0 }]])));
-      downloadFile(`${safeFileName(p.title)} Slides.zip`, zip.slice(), 'application/zip');
+  await exporting(`the slide images of “${p.title}”`, async () => {
+    const names = slideImageNames(p, options.format);
+    if (!names.length) return void notify('That presentation has no slides.', 'info');
+    const bridge = window.lumenDesktop;
+    const drawing = (save: (name: string, data: Uint8Array) => unknown) =>
+      working(`Drawing the slides of “${p.title}”…`, (say) =>
+        drawSlideImages(st(), p, options, async (i, data) => {
+          await save(names[i], data);
+          say(`Drawing the slides of “${p.title}”: ${i + 1} of ${names.length}…`);
+        }),
+      );
+    if (!bridge) {
+      const zipped: Record<string, [Uint8Array, { level: 0 }]> = {};
+      await drawing((name, data) => (zipped[name] = [data, { level: 0 }]));
+      return downloadFile(`${safeFileName(p.title)} Slides.zip`, zipSync(zipped).slice(), 'application/zip');
     }
-  } catch (e) {
-    failed('Couldn’t export the slide images')(e);
-  } finally {
-    dismiss(progress);
-  }
+    // Where first, so nothing is drawn for nothing.
+    const folder = await bridge.chooseExportFolder();
+    if (!folder) return;
+    const there = await bridge.exportFilesThere(folder, names);
+    const replace =
+      !there.length ||
+      (await confirmDialog({
+        title: there.length === 1 ? `Replace “${there[0]}”?` : `Replace ${there.length} pictures?`,
+        message: `That folder already has ${there.length === 1 ? 'a file by that name' : `files by these names, “${there[0]}” among them`}. The slides’ pictures take ${there.length === 1 ? 'its' : 'their'} place.`,
+        confirmLabel: 'Replace',
+        danger: true,
+      }));
+    if (!replace) return;
+    await drawing((name, data) => bridge.writeExportFile(folder, name, data));
+    notify(`Saved ${names.length} slide image${names.length === 1 ? '' : 's'} to ${folder}`, 'success');
+  });
 }
 
 /** Export ▸ Playlist…: the open playlist with its presentations, themes and media, zipped. */
 export async function exportPlaylist(id = st().activePlaylistId) {
   const pl = st().playlists.find((x) => x.id === id);
   if (!pl) return;
-  const file = playlistFile(st(), pl);
-  const data = await working('Packing the playlist…', async () => zipFile(file, await mediaBlobs(file)));
-  await saveBytes(`${safeFileName(pl.name)}.${EXTENSIONS.playlist}`, data, 'Lumen Playlist', [EXTENSIONS.playlist], 'application/zip');
+  await exporting(`“${pl.name}”`, () => saveZipped(pl.name, playlistFile(st(), pl), 'Lumen Playlist', EXTENSIONS.playlist));
 }
 
 /** Export ▸ Themes…: asks which themes first. */
@@ -368,18 +405,22 @@ export const exportThemesCommand = () => st().setUI({ dialog: 'exportThemes' });
 export async function exportThemes(ids: string[]) {
   const themes = st().themes.filter((t) => ids.includes(t.id));
   if (!themes.length) return;
-  const file = themesFile(st(), themes);
-  const data = zipFile(file, await mediaBlobs(file));
-  const name = themes.length === 1 ? safeFileName(themes[0].name) : 'Lumen Themes';
-  await saveBytes(`${name}.${EXTENSIONS.themes}`, data, 'Lumen Themes', [EXTENSIONS.themes], 'application/zip');
+  const name = themes.length === 1 ? themes[0].name : 'Lumen Themes';
+  await exporting(themes.length === 1 ? `“${name}”` : 'the themes', () =>
+    saveZipped(name, themesFile(st(), themes), 'Lumen Themes', EXTENSIONS.themes),
+  );
 }
 
 /** Export ▸ Lumen App: a copy of the app (not the presentations or media), to put on another computer. */
 export async function exportApp(format: 'dmg' | 'zip') {
   const bridge = window.lumenDesktop;
   if (!bridge?.exportApp) return;
-  const where = await working(format === 'dmg' ? 'Making a disk image of Lumen…' : 'Zipping Lumen…', () => bridge.exportApp!(format));
-  if (where) notify(`Exported Lumen to ${where}.`, 'success', 5000);
+  await exporting('Lumen', async () => {
+    const path = await bridge.chooseAppPlace(format);
+    if (!path) return;
+    await working(format === 'dmg' ? 'Making a disk image of Lumen…' : 'Zipping Lumen…', () => bridge.exportApp!(path));
+    notify(`Exported Lumen to ${path}.`, 'success', 5000);
+  });
 }
 
 const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
@@ -402,12 +443,12 @@ function appExportEntries(): ContextEntries {
         {
           label: 'Lumen App',
           submenu: () => [
-            { label: 'Disk Image…', action: () => void exportApp('dmg').catch(failed('Couldn’t export Lumen')) },
-            { label: 'Zip…', action: () => void exportApp('zip').catch(failed('Couldn’t export Lumen')) },
+            { label: 'Disk Image…', action: () => void exportApp('dmg') },
+            { label: 'Zip…', action: () => void exportApp('zip') },
           ],
         },
       ]
-    : ['-', { label: 'Lumen App…', action: () => void exportApp('zip').catch(failed('Couldn’t export Lumen')) }];
+    : ['-', { label: 'Lumen App…', action: () => void exportApp('zip') }];
 }
 
 // ---- The menu ---------------------------------------------------------------------------------

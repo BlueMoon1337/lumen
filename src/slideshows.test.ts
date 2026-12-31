@@ -88,7 +88,7 @@ describe('imported PowerPoint and Keynote presentations', () => {
     expect([...on]).toEqual(expect.arrayContaining(['cut', 'copy', 'duplicate', 'delete']));
   });
 
-  it('keep their pictures and files, which Lumen bundles carry with them', () => {
+  it('keep their pictures and files, which Lumen bundles carry with them', async () => {
     const id = slideshow();
     const p = s().presentations[id];
     expect(isSlideshow(p)).toBe(true);
@@ -97,7 +97,7 @@ describe('imported PowerPoint and Keynote presentations', () => {
     const file = presentationFile(s(), id);
     expect(file.files?.map((f) => f.id)).toEqual(['pic1', 'pic2', 'file1', 'model1']);
     const blobs = new Map(['pic1', 'pic2', 'file1', 'model1'].map((k) => [k, new Uint8Array([1, 2, 3])]));
-    const read = readLumenFile(zipFile(file, blobs));
+    const read = await readLumenFile(new Blob([zipFile(file, blobs).slice()]));
     expect([...read.blobs.keys()].sort()).toEqual(['file1', 'model1', 'pic1', 'pic2']);
     // Into another library: the files come too, and it stays read-only.
     s().clearAll();

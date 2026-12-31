@@ -9,7 +9,7 @@
  * Each is (or, zipped, holds as lumen.json) a `LumenFile`; media files sit beside it as
  * media/<id>. Export ▸ Text… writes plain text in the lyrics format Reflow uses.
  */
-import { unzipSync, zipSync, type Zippable } from 'fflate';
+import { zipSync, type Zippable } from 'fflate';
 import { CCLI_LINE, presentationToText, withNewlines } from './lyrics';
 import { plainText } from './richText';
 import type { AppState } from './store';
@@ -18,6 +18,7 @@ import { backgroundMedia, withoutMedia } from './theme';
 import type { Category, MediaItem, Playlist, PlaylistItem, Presentation, Slide, Theme } from './types';
 import { cloneGroups } from './slideOps';
 import { fitBytes, NAME_BYTES, uid, windowsSafeName } from './util';
+import { bytesOf, filePart, readZip } from './zip';
 
 export interface LumenFile {
   format: 'lumen';
@@ -107,13 +108,21 @@ export function themesFile(s: Library, themes: Theme[]): LumenFile {
 
 export const encodeJson = (file: LumenFile) => new TextEncoder().encode(JSON.stringify(file, null, 2));
 
-/** A zipped file: lumen.json and the media files (stored as they are: photos and videos don't compress). */
+/** What a zipped file has in it, by name: lumen.json, and the media files there are (`stored`, by item). */
+export function zipParts<T>(file: LumenFile, stored: ReadonlyMap<string, T>): { name: string; contents: T | Uint8Array }[] {
+  return [
+    { name: JSON_NAME, contents: encodeJson(file) },
+    ...[...file.media, ...(file.files ?? [])].flatMap((m) => {
+      const contents = stored.get(m.id);
+      return contents === undefined ? [] : [{ name: mediaPath(m.id), contents }];
+    }),
+  ];
+}
+
+/** The zipped file, as a browser saves it (the media stored as it is: photos and videos don't compress). In the desktop app, the app makes it. */
 export function zipFile(file: LumenFile, blobs: Map<string, Uint8Array>): Uint8Array {
-  const entries: Zippable = { [JSON_NAME]: encodeJson(file) };
-  for (const m of [...file.media, ...(file.files ?? [])]) {
-    const data = blobs.get(m.id);
-    if (data) entries[mediaPath(m.id)] = [data, { level: 0 }];
-  }
+  const entries: Zippable = {};
+  for (const { name, contents } of zipParts(file, blobs)) entries[name] = name === JSON_NAME ? contents : [contents, { level: 0 }];
   return zipSync(entries);
 }
 
@@ -150,20 +159,27 @@ const isSound = (file: LumenFile) =>
   isList(file.media, (m) => isText(m.id, m.name, m.kind)) &&
   (!file.playlist || (isText(file.playlist.name) && isList(file.playlist.items, (it) => isText(it.type))));
 
+/** The media in a zipped Lumen file, by its items' ids: each is read when it's asked for. */
+export type MediaInFile = Map<string, () => Promise<Blob>>;
+
 /** Reads a Lumen file, zipped or not. Throws a message for the operator if it isn't one. */
-export function readLumenFile(bytes: Uint8Array): { file: LumenFile; blobs: Map<string, Uint8Array> } {
-  let json: Uint8Array = bytes;
-  const blobs = new Map<string, Uint8Array>();
+export async function readLumenFile(from: Blob): Promise<{ file: LumenFile; blobs: MediaInFile }> {
+  let json = from;
+  const blobs: MediaInFile = new Map();
   // A zip starts "PK".
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
-    const entries = unzipSync(bytes);
-    if (!entries[JSON_NAME]) throw new Error('This isn’t a Lumen file.');
-    json = entries[JSON_NAME];
-    for (const [name, data] of Object.entries(entries)) if (name.startsWith('media/')) blobs.set(name.slice(6), data);
+  const start = await bytesOf(filePart(from, 0, Math.min(2, from.size)));
+  if (start[0] === 0x50 && start[1] === 0x4b) {
+    const damaged = () => {
+      throw new Error('This Lumen file is damaged: part of it is missing.');
+    };
+    const entries = await readZip(from).catch(damaged);
+    if (!entries.has(JSON_NAME)) throw new Error('This isn’t a Lumen file.');
+    json = await entries.get(JSON_NAME)!().catch(damaged);
+    for (const [name, read] of entries) if (name.startsWith('media/')) blobs.set(name.slice(6), read);
   }
   let file: LumenFile;
   try {
-    file = JSON.parse(new TextDecoder().decode(json)) as LumenFile;
+    file = JSON.parse(new TextDecoder().decode(await bytesOf(json))) as LumenFile;
   } catch {
     throw new Error('This isn’t a Lumen file.');
   }
@@ -214,7 +230,7 @@ const lookOf = (t: Theme) =>
  * library already has is shared too; media the file has no file for, and the library doesn't have,
  * is left off the slides.
  */
-export function planImport(s: Library, file: LumenFile, blobs: Map<string, Uint8Array>, category: Category): ImportPlan {
+export function planImport(s: Library, file: LumenFile, blobs: ReadonlyMap<string, unknown>, category: Category): ImportPlan {
   const media = file.media.filter((m) => !s.media.some((x) => x.id === m.id) && blobs.has(m.id));
   const known = new Set([...s.media.map((m) => m.id), ...media.map((m) => m.id)]);
   const keep = (id: string | undefined) => (id && known.has(id) ? id : undefined);

@@ -483,7 +483,7 @@ function ZipUpdates() {
                 e,
                 appExportFormats().map(({ format, label }) => ({
                   label,
-                  action: () => void exportApp(format).catch(failed('Couldn’t export Lumen')),
+                  action: () => void exportApp(format),
                 })),
               )
             }

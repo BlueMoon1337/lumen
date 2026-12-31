@@ -17,6 +17,7 @@ import { renderDeckSlide } from './deckRender';
 import { OLD_POWERPOINT_FILES, POWERPOINT_FILES, slideWords } from './slideshows';
 import type { Category, FontMeta, Group, PlaylistItem, Slide, SlideSource } from './types';
 import { fileTitle, newlines, readTextFile, uid } from './util';
+import { bytesOf } from './zip';
 
 /** File types File ▸ Import ▸ File… and drag-and-drop accept. */
 const IMPORTED = [
@@ -48,9 +49,16 @@ export interface LumenImportResult {
   failed: string[];
 }
 
-/** Imports a Lumen file (File ▸ Export's): its presentations into `category`, and its playlist, themes and media. */
-export async function importLumenFile(file: File, category: Category): Promise<LumenImportResult> {
-  const { file: data, blobs } = readLumenFile(new Uint8Array(await file.arrayBuffer()));
+/**
+ * Imports a Lumen file (File ▸ Export's): its presentations into `category`, and its playlist, themes
+ * and media. `progress` hears how much of a big video is copied, in percent.
+ */
+export async function importLumenFile(
+  file: File,
+  category: Category,
+  progress?: (name: string, percent: number) => void,
+): Promise<LumenImportResult> {
+  const { file: data, blobs } = await readLumenFile(file);
   const s = useStore.getState();
   let plan = planImport(s, data, blobs, category);
   // A file that can't be stored (the disk is full, say) is left out; the rest still come in.
@@ -58,7 +66,9 @@ export async function importLumenFile(file: File, category: Category): Promise<L
   const unstored = new Set<string>();
   for (const m of plan.media) {
     try {
-      await storeMediaFile(m.id, new Blob([blobs.get(m.id)!.slice()], { type: m.mime }), finderName(m), m.kind, m.mime);
+      await storeMediaFile(m.id, await blobs.get(m.id)!(), finderName(m), m.kind, m.mime, {
+        progress: (percent) => progress?.(m.name, percent),
+      });
     } catch (e) {
       unstored.add(m.id);
       failed.push(`${m.name}: ${e instanceof Error ? e.message : String(e)}`);
@@ -66,7 +76,7 @@ export async function importLumenFile(file: File, category: Category): Promise<L
   }
   for (const m of plan.files) {
     try {
-      await putMediaBlob(m.id, new Blob([blobs.get(m.id)!.slice()], { type: m.mime }));
+      await putMediaBlob(m.id, new Blob([await bytesOf(await blobs.get(m.id)!())], { type: m.mime }));
     } catch (e) {
       unstored.add(m.id);
       failed.push(`A slide picture: ${e instanceof Error ? e.message : String(e)}`);
@@ -321,7 +331,9 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
   if (!files.length) return;
   const working =
     files.length > 3 ||
-    files.some((f) => ['rvbible', 'proplaylist', 'lumenbundle', 'lumenplaylist', ...POWERPOINT_FILES, 'key'].includes(extension(f)))
+    files.some((f) =>
+      ['rvbible', 'proplaylist', 'lumenbundle', 'lumenplaylist', 'lumenthemes', ...POWERPOINT_FILES, 'key'].includes(extension(f)),
+    )
       ? notify(`Importing ${files.length} file${files.length === 1 ? '' : 's'}…`, 'info', 0)
       : null;
   const s = useStore.getState();
@@ -387,7 +399,9 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
         case 'lumenbundle':
         case 'lumenplaylist':
         case 'lumenthemes': {
-          const r = await importLumenFile(file, category);
+          const r = await importLumenFile(file, category, (name, percent) => {
+            if (working) renotify(working, `Importing ${file.name}: “${name}”, ${percent}%…`);
+          });
           presentations += r.presentationIds.length;
           lastId = r.presentationIds.at(-1) ?? lastId;
           if (!r.playlistId) brought.push(...r.presentationIds);

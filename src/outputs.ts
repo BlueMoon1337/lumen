@@ -59,12 +59,28 @@ export interface DesktopBridge {
   setFileState(state: { presentation: boolean }): void;
   /** Shows the Save panel and writes the file; the path it went to, or null when cancelled. */
   saveFile(file: { name: string; data: Uint8Array; kind: string; extensions: string[] }): Promise<string | null>;
-  /** Saves a copy of the Lumen app as a disk image (Mac) or zip; where it went, or null when cancelled. */
-  exportApp?(format: 'dmg' | 'zip'): Promise<string | null>;
+  /** Shows the Save panel for a file that's made after it closes; where it goes, or null when cancelled. */
+  chooseSavePlace(options: { name: string; kind: string; extensions: string[] }): Promise<string | null>;
+  /**
+   * Makes a zip there, of media files in Lumen's folders and what the page has itself: the app copies
+   * the files into it, as a video can be more than the page can hold. A file already there stays as it
+   * is until the zip is whole. `progress` hears how much of it is done, in percent.
+   */
+  saveZip(
+    path: string,
+    entries: { name: string; contents: Uint8Array | Blob | { folder: LumenFolder; name: string } }[],
+    progress?: (percent: number) => void,
+  ): Promise<void>;
+  /** Asks where to save a copy of the Lumen app, as a disk image (Mac) or zip; where, or null when cancelled… */
+  chooseAppPlace(format: 'dmg' | 'zip'): Promise<string | null>;
+  /** …and makes it there. */
+  exportApp?(path: string): Promise<void>;
   /** Asks for a folder to export several files into; its path, or null when cancelled. */
   chooseExportFolder(): Promise<string | null>;
-  /** Writes a file into the folder chosen last. */
-  writeExportFile(name: string, data: Uint8Array): Promise<void>;
+  /** Which of these names the folder chosen has files of already. */
+  exportFilesThere(folder: string, names: string[]): Promise<string[]>;
+  /** Writes a file into a folder chosen for an export. */
+  writeExportFile(folder: string, name: string, data: Uint8Array): Promise<void>;
   /**
    * Media files in Documents ▸ Lumen ▸ Media ▸ Assets (or Audio): the name a file would get there
    * (its own, or numbered if a different file has it), and whether that file is there already.
@@ -90,6 +106,13 @@ export interface DesktopBridge {
     name: string,
     progress?: (percent: number) => void,
   ): Promise<{ name: string; saved: boolean }> | null;
+  /**
+   * Part of a file that was left on the disk (a bundle chosen in an Open panel, a part of one): it stays
+   * there too, for copyMediaFile. Null for any other file.
+   */
+  filePart?(file: Blob, at: number, size: number): Blob | null;
+  /** The bytes of a file, or part of one, that was left on the disk. Null for any other file. */
+  readFile?(file: Blob): Promise<ArrayBuffer> | null;
   /**
    * Saves a new media file, a piece at a time: `at` says where the piece goes, and `part` tells the
    * file from others being saved. The last piece gives the name it got: the one asked for, or a

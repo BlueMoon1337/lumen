@@ -105,14 +105,20 @@ export const leftAlone = new Set<string>();
 /** Items whose files are on their way back into their folder (mediaFiles.ts: Undo): they load once they're there. */
 export const returning = new Map<string, Promise<unknown>>();
 
-/** A stored item's bytes: kept by Lumen, or read from its file. Undefined when there are none (or the file is missing). */
-export async function getMediaBlob(id: string): Promise<Blob | undefined> {
+/** What a stored item is kept as: its bytes, or its file. Undefined when it isn't stored, or its file is missing. */
+export async function mediaSource(id: string): Promise<Blob | MediaFile | undefined> {
   await returning.get(id);
   const value = await request<unknown>('readonly', (s) => s.get(id));
   if (value instanceof Blob) return value;
   if (!isMediaFile(value) || !window.lumenDesktop?.lumenFileExists) return undefined;
-  if (!(await window.lumenDesktop.lumenFileExists(value.folder, value.name))) return undefined;
-  return new Blob([await window.lumenDesktop.readLumenFile(value.folder, value.name)], { type: value.type });
+  return (await window.lumenDesktop.lumenFileExists(value.folder, value.name)) ? value : undefined;
+}
+
+/** A stored item's bytes: kept by Lumen, or read from its file. Undefined when there are none (or the file is missing). */
+export async function getMediaBlob(id: string): Promise<Blob | undefined> {
+  const from = await mediaSource(id);
+  if (!from || from instanceof Blob) return from;
+  return new Blob([await window.lumenDesktop!.readLumenFile(from.folder, from.name)], { type: from.type });
 }
 
 /** The file an item is kept as, or null (kept by Lumen, as in a browser, or not stored). */

@@ -1,8 +1,9 @@
 /**
  * Export ▸ Slide Images…: each slide drawn as the screens show it (its background or media,
- * the text box shrunk to fit, the caption) onto a canvas, then saved as a JPEG or PNG.
+ * the text box shrunk to fit, the caption, the copyright line) onto a canvas, then saved as a
+ * JPEG or PNG.
  */
-import { captionBoxTheme, CANVAS_H, CANVAS_W, wholePlace } from './components/Canvas';
+import { captionBoxTheme, CANVAS_H, CANVAS_W, resolveTokens, wholePlace } from './components/Canvas';
 import { safeFileName } from './fileFormats';
 import { loadFamilies } from './fonts';
 import { isRtl, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
@@ -10,10 +11,10 @@ import { getSequence } from './lyrics';
 import { getMediaBlob, isWhole, loadMedia } from './media';
 import { canvasBlob, decodeImage, picturesInTurn } from './pictures';
 import type { AppState } from './store';
-import { resolveTheme, slideTheme } from './theme';
+import { backdropOf, footerOf, resolveTheme, shownText, slideTheme } from './theme';
 import { bolder, joinRuns, parseRich, type Run } from './richText';
-import type { Slide, Theme, ThemeBackground } from './types';
-import { capitalizationOf, caseRuns, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shadowOf, shapeText } from './textEffects';
+import type { FrameBackground, Presentation, Slide, Theme } from './types';
+import { capitalizationOf, caseRuns, linesFill, LINES_PADDING_EM, scrollPxPerSecond, shadowOf, shapeText, ticks } from './textEffects';
 
 export type ImageFormat = 'jpeg' | 'png';
 
@@ -61,6 +62,8 @@ interface LineIn {
 interface Block {
   lines: Run[][];
   about: LineIn[];
+  /** Lines Only's room on each side of a line's words. */
+  beside: number;
   /** Character Spacing for the words; the caption keeps its own, as on the screens (.slide-caption). */
   spacing: string;
   size: number;
@@ -73,12 +76,46 @@ interface Block {
 const runFont = (t: Theme, size: number, weight: number, r: Pick<Run, 'b' | 'i'>) =>
   `${t.italic || r.i ? 'italic ' : ''}${smallCaps(t)}${r.b ? bolder(weight) : weight} ${size}px ${t.fontFamily}`;
 
+/** Where a word may be split between two lines, with a hyphen that only shows then. */
+const SOFT_HYPHEN = '\u00ad';
+
+/** A paragraph in the pieces a line may break between, each tab on its own. */
+const piecesOf = (text: string) => linePieces(text).flatMap((piece) => piece.match(/\t|[^\t\u00ad]+\u00ad?|\u00ad/g) ?? []);
+
+const total = (widths: number[]) => widths.reduce((sum, w) => sum + w, 0);
+
+/** The width of each piece of a line: a tab reaches the next of the browser's stops, eight spaces apart. */
+function widthsOf(line: Run[], measure: (r: Run) => number): number[] {
+  let at = 0;
+  return line.map((r) => {
+    let width = measure(r);
+    if (r.text === '\t' && width > 0) {
+      const stop = width * 8;
+      const space = width;
+      width = stop - (at % stop);
+      if (width < space / 2) width += stop;
+    }
+    at += width;
+    return width;
+  });
+}
+
+/** A line's runs as they're drawn: what's between two changes of formatting together, so the browser puts Hebrew and Arabic in order, and each tab on its own. */
+function drawnTogether(line: Run[]): Run[] {
+  const parts: Run[][] = [[]];
+  for (const r of line) {
+    if (r.text === '\t') parts.push([r], []);
+    else parts[parts.length - 1].push(r);
+  }
+  return parts.flatMap(joinRuns);
+}
+
 /**
  * Splits formatted text into the lines CSS would show, as wrapLines does, keeping each word's
  * formatting: a line is a list of runs.
  */
 export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => number, about: LineIn[] = []): Run[][] {
-  const width = (line: Run[]) => line.reduce((sum, r) => sum + measure(r), 0);
+  const width = (line: Run[]) => total(widthsOf(line, measure));
   const trimEnd = (line: Run[]) => {
     const out = [...line];
     while (out.length) {
@@ -92,23 +129,33 @@ export function wrapRuns(runs: Run[], maxWidth: number, measure: (r: Run) => num
     }
     return out;
   };
+  /** A line that goes on in the next one: without the space between, and with the hyphen it breaks at. */
+  const broken = (line: Run[]) => {
+    const out = trimEnd(line);
+    const last = out[out.length - 1];
+    if (last?.text.endsWith(SOFT_HYPHEN)) out[out.length - 1] = { ...last, text: `${last.text.slice(0, -1)}-` };
+    return out;
+  };
   const paragraphs: Run[][] = [[]];
   for (const r of runs)
     r.text.split('\n').forEach((part, k) => {
       if (k > 0) paragraphs.push([]);
-      for (const text of linePieces(part)) paragraphs[paragraphs.length - 1].push({ ...r, text });
+      for (const text of piecesOf(part)) paragraphs[paragraphs.length - 1].push({ ...r, text });
     });
+  // Nothing after the last line break (or no words at all): no line.
+  if (!paragraphs[paragraphs.length - 1].length) paragraphs.pop();
   const lines: Run[][] = [];
   for (const words of paragraphs) {
     let line: Run[] = [];
     words.forEach((part, i) => {
       const filled = line.some((r) => r.text.trim());
-      if (filled && startsWord(words, i) && width([...line, ...words.slice(i, wordEnd(words, i))]) > maxWidth) {
-        lines.push(trimEnd(line));
+      if (filled && startsWord(words, i) && width(broken([...line, ...words.slice(i, wordEnd(words, i))])) > maxWidth) {
+        lines.push(broken(line));
         line = [part];
       } else line.push(part);
     });
-    lines.push(trimEnd(line));
+    // Spaces typed after a paragraph's last word count, where there's room for them.
+    lines.push(width(line) > maxWidth ? trimEnd(line) : line);
     const rtl = isRtl(words.map((r) => r.text).join(''));
     while (about.length < lines.length) about.push({ end: about.length === lines.length - 1, rtl });
   }
@@ -123,25 +170,29 @@ function layout(ctx: Ctx, t: Theme, text: string, caption: string | undefined, s
     ctx.letterSpacing = spacing;
     return ctx.measureText(r.text).width;
   };
-  const add = (runs: Run[], px: number, weight: number, spacing: string, alpha: number, gapBefore: number) => {
+  const add = (runs: Run[], b: Omit<Block, 'lines' | 'about'>) => {
     const about: LineIn[] = [];
-    blocks.push({ lines: wrapRuns(runs, w, measure(px, weight, spacing), about), about, spacing, size: px, weight, alpha, gapBefore });
+    blocks.push({ ...b, lines: wrapRuns(runs, w - b.beside * 2, measure(b.size, b.weight, b.spacing), about), about });
   };
-  add(caseRuns(parseRich(text), capitalizationOf(t)), size, t.fontWeight, `${t.letterSpacing ?? 0}px`, 1, 0);
+  add(caseRuns(parseRich(text), capitalizationOf(t)), {
+    beside: linesFill(t) ? size * LINES_PADDING_EM : 0,
+    spacing: `${t.letterSpacing ?? 0}px`,
+    size,
+    weight: t.fontWeight,
+    alpha: 1,
+    gapBefore: 0,
+  });
   if (caption) {
     const px = size * t.captionScale;
-    add([{ text: caption, b: false, i: false, u: false }], px, 400, `${px * 0.02}px`, 0.85, px * 0.5);
+    const runs = [{ text: caption, b: false, i: false, u: false }];
+    add(runs, { beside: 0, spacing: `${px * 0.02}px`, size: px, weight: 400, alpha: 0.85, gapBefore: px * 0.5 });
   }
   let height = 0;
   let widest = 0;
   for (const b of blocks) {
     height += b.gapBefore + b.lines.length * b.size * t.lineHeight;
     const m = measure(b.size, b.weight, b.spacing);
-    for (const line of b.lines)
-      widest = Math.max(
-        widest,
-        line.reduce((sum, r) => sum + m(r), 0),
-      );
+    for (const line of b.lines) widest = Math.max(widest, total(widthsOf(line, m)) + b.beside * 2);
   }
   return { blocks, height, widest, fits: height <= h + 1 && widest <= w + 1 };
 }
@@ -249,27 +300,26 @@ function drawText(ctx: Ctx, t: Theme, words: string, caption?: string, scrolledM
       const { end, rtl } = b.about[li];
       // Justified: the room left over goes between the words, except on a paragraph's last line.
       const gaps = t.textAlign === 'justify' && !end && !scroll ? line.filter((r) => !r.text.trim()).length : 0;
-      // The words between two changes of formatting are drawn together, so the browser puts Hebrew and Arabic in order.
-      const parts = leftToRight(gaps ? line : joinRuns(line), rtl);
+      const parts = leftToRight(gaps ? line : drawnTogether(line), rtl);
       ctx.direction = rtl ? 'rtl' : 'ltr';
-      const widths = parts.map((r) => {
+      const widths = widthsOf(parts, (r) => {
         ctx.font = runFont(t, b.size, b.weight, r);
         return ctx.measureText(r.text).width;
       });
-      const total = widths.reduce((sum, w) => sum + w, 0);
-      const spread = gaps && (width - total) / gaps;
-      const left = inner.x + dx;
+      const long = total(widths);
+      const left = inner.x + dx + b.beside;
+      const over = width - b.beside * 2 - long;
+      const spread = gaps && over / gaps;
       let x = {
         left,
         // A paragraph's last line begins at its own side.
-        justify: rtl && !gaps ? left + width - total : left,
-        center: left + (width - total) / 2,
-        right: left + width - total,
+        justify: rtl && !gaps ? left + over : left,
+        center: left + over / 2,
+        right: left + over,
       }[t.textAlign];
-      if (lines && b.alpha === 1 && total > 0) {
-        const padX = b.size * LINES_PADDING_EM;
+      if (lines && b.beside && long > 0) {
         ctx.fillStyle = lines;
-        ctx.fillRect(x - padX, baseline - ascent, total + spread * gaps + padX * 2, ascent + descent);
+        ctx.fillRect(x - b.beside, baseline - ascent, long + spread * gaps + b.beside * 2, ascent + descent);
       }
       parts.forEach((r, k) => {
         ctx.font = runFont(t, b.size, b.weight, r);
@@ -342,16 +392,20 @@ async function mediaImage(id: string): Promise<CanvasImageSource | null> {
   }
 }
 
-/** Fills the canvas with an image, cropped to cover it (object-fit: cover). */
-export function drawCover(ctx: Ctx, image: CanvasImageSource) {
-  const iw = (image as { width: number }).width;
-  const ih = (image as { height: number }).height;
+/** Draws a picture in the middle, at the scale `fit` makes of how much it would grow to be as wide and as high as the canvas. */
+function drawScaled(ctx: Ctx, image: CanvasImageSource, fit: (across: number, down: number) => number) {
+  const { videoWidth, videoHeight, width, height } = image as { videoWidth?: number; videoHeight?: number; width: number; height: number };
+  const [iw, ih] = [videoWidth ?? width, videoHeight ?? height];
   if (!iw || !ih) return;
-  const scale = Math.max(CANVAS_W / iw, CANVAS_H / ih);
-  const w = iw * scale;
-  const h = ih * scale;
-  ctx.drawImage(image, (CANVAS_W - w) / 2, (CANVAS_H - h) / 2, w, h);
+  const scale = fit(CANVAS_W / iw, CANVAS_H / ih);
+  ctx.drawImage(image, (CANVAS_W - iw * scale) / 2, (CANVAS_H - ih * scale) / 2, iw * scale, ih * scale);
 }
+
+/** Fills the canvas with a picture, cropped to cover it (object-fit: cover). */
+export const drawCover = (ctx: Ctx, image: CanvasImageSource) => drawScaled(ctx, image, Math.max);
+
+/** A picture as large as fits (object-fit: contain): the logo, or an imported slide, which can be 4:3. */
+export const drawContain = (ctx: Ctx, image: CanvasImageSource) => drawScaled(ctx, image, Math.min);
 
 /**
  * Draws a GIF whole, as the screens show it: the screen's color fills the sides of one that isn't
@@ -374,25 +428,17 @@ export function drawWhole(ctx: Ctx, image: CanvasImageSource, sides: string) {
 }
 
 type Images = Map<string, CanvasImageSource | null>;
-type Drawn = Pick<Slide, 'text' | 'caption' | 'background' | 'media' | 'source'>;
-
-/** What shows behind a slide's words: its media cue, as in its thumbnail, else the media its background is. */
-const backgroundMedia = (bg: ThemeBackground, media?: string) => media ?? (bg.type === 'media' ? bg.mediaId : undefined);
 
 /** The pictures a slide is drawn with: what's behind it, and its own if it was imported. */
-const picturesOf = (theme: Theme, slide: Drawn) =>
-  [backgroundMedia(slide.background ?? theme.background, slide.media), slide.source?.picture].filter((id): id is string => !!id);
+function picturesOf(theme: Theme, slide: Slide) {
+  const behind = backdropOf(theme, slide);
+  return [behind?.kind === 'media' ? behind.mediaId : undefined, slide.source?.picture].filter((id): id is string => !!id);
+}
 
-function drawBackground(ctx: Ctx, bg: ThemeBackground, media: string | undefined, images: Images) {
-  const mediaId = backgroundMedia(bg, media);
-  if (mediaId) {
-    const img = images.get(mediaId);
-    if (img && isWhole(mediaId)) drawWhole(ctx, img, '#000');
-    else if (img) drawCover(ctx, img);
-  } else if (bg.type === 'color') {
-    ctx.fillStyle = bg.color;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-  } else if (bg.type === 'gradient') {
+/** Fills the canvas with a color or a gradient. */
+export function drawFill(ctx: Ctx, bg: Exclude<FrameBackground, { kind: 'media' }>) {
+  ctx.fillStyle = bg.color;
+  if (bg.kind === 'gradient') {
     // CSS linear-gradient(135deg, …) on a 16:9 box.
     const half = ((CANVAS_W + CANVAS_H) * Math.SQRT1_2) / 2;
     const [cx, cy, d] = [CANVAS_W / 2, CANVAS_H / 2, Math.SQRT1_2 * half];
@@ -400,22 +446,49 @@ function drawBackground(ctx: Ctx, bg: ThemeBackground, media: string | undefined
     g.addColorStop(0, bg.color);
     g.addColorStop(1, bg.color2);
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
   }
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+}
+
+/** The copyright line under the first and the last slide (.slide-footer): a long one takes more lines, upwards. */
+export function drawFooter(ctx: Ctx, text: string) {
+  ctx.save();
+  ctx.font = '24px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  // Canvas shadows are measured in the canvas's own pixels.
+  const scale = ctx.getTransform().a || 1;
+  ctx.shadowColor = 'rgba(0,0,0,0.8)';
+  ctx.shadowBlur = 4 * scale;
+  ctx.shadowOffsetY = scale;
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.direction = isRtl(text) ? 'rtl' : 'ltr';
+  const { fontBoundingBoxAscent = 23, fontBoundingBoxDescent = 6 } = ctx.measureText(text);
+  const lines = wrapLines(text, CANVAS_W, (s) => ctx.measureText(s).width);
+  lines.forEach((line, i) => {
+    const below = (lines.length - 1 - i) * (fontBoundingBoxAscent + fontBoundingBoxDescent);
+    ctx.fillText(line, CANVAS_W / 2, CANVAS_H - 24 - below - fontBoundingBoxDescent);
+  });
+  ctx.restore();
 }
 
 /** Waits for the fonts the slides use, so they're drawn in them rather than a fallback. */
 export const loadFonts = (themes: Theme[]): Promise<void> =>
   loadFamilies(themes.flatMap((t) => [t.fontFamily, t.captionBox?.fontFamily ?? '']));
 
-/** Draws a slide, with its pictures (picturesOf) in `images`. */
-function drawSlide(ctx: Ctx, theme: Theme, slide: Drawn, images: Images) {
+/** Draws a slide with these words in its box, and its pictures (picturesOf) in `images`. */
+function drawSlide(ctx: Ctx, theme: Theme, slide: Slide, words: string, images: Images) {
   ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-  drawBackground(ctx, slide.background ?? theme.background, slide.media, images);
+  const behind = backdropOf(theme, slide);
+  if (behind?.kind === 'media') {
+    const image = images.get(behind.mediaId);
+    if (image && isWhole(behind.mediaId)) drawWhole(ctx, image, '#000');
+    else if (image) drawCover(ctx, image);
+  } else if (behind) drawFill(ctx, behind);
   // An imported slide is its picture.
   const picture = slide.source && images.get(slide.source.picture);
-  if (picture) drawCover(ctx, picture);
-  else drawWords(ctx, theme, slide.text, slide.caption);
+  if (picture) drawContain(ctx, picture);
+  else drawWords(ctx, theme, words, slide.caption);
 }
 
 /** A slide's words and caption, in their boxes, on a 1920 × 1080 canvas. */
@@ -426,15 +499,21 @@ export function drawWords(ctx: Ctx, theme: Theme, text: string, caption?: string
   } else drawText(ctx, theme, text, caption, scrolledMs);
 }
 
-/** Images of a presentation's slides, in the order they're shown, named "Title 01.jpg" and so on. */
-export async function slideImages(
-  s: Pick<AppState, 'presentations' | 'themes' | 'settings'>,
-  presentationId: string,
+/** What the pictures of a presentation's slides are called, in the order they're shown: "Title 01.jpg" and so on. */
+export function slideImageNames(p: Presentation, format: ImageFormat): string[] {
+  const count = getSequence(p).length;
+  const digits = Math.max(2, String(count).length);
+  const title = safeFileName(p.title);
+  return Array.from({ length: count }, (_, i) => `${title} ${String(i + 1).padStart(digits, '0')}.${format === 'jpeg' ? 'jpg' : 'png'}`);
+}
+
+/** Draws a presentation's slides, in the order they're shown, and hands over each picture as it's made: a long one's are too much to keep. */
+export async function drawSlideImages(
+  s: Pick<AppState, 'themes' | 'settings'>,
+  p: Presentation,
   { format, width }: SlideImageOptions,
-  onProgress?: (done: number, total: number) => void,
-): Promise<{ name: string; data: Uint8Array }[]> {
-  const p = s.presentations[presentationId];
-  if (!p) return [];
+  made: (index: number, data: Uint8Array) => Promise<void>,
+) {
   const base = resolveTheme(s, p);
   const sequence = getSequence(p);
   const themes = sequence.map((e) => slideTheme(base, p, e.slide));
@@ -449,29 +528,23 @@ export async function slideImages(
     sequence.map((e, i) => picturesOf(themes[i], e.slide)),
     mediaImage,
   );
-  const digits = Math.max(2, String(sequence.length).length);
-  const title = safeFileName(p.title);
-  const out: { name: string; data: Uint8Array }[] = [];
   for (const [i, entry] of sequence.entries()) {
-    if (format === 'jpeg') {
-      // JPEG has no transparency: a slide without a background is on black.
-      ctx.fillStyle = '#000';
-    }
     await pictures.ready(i);
-    drawSlide(ctx, themes[i], entry.slide, pictures.images);
+    const words = shownText(p, entry, themes[i], sequence[i + 1]);
+    // A linked clock as it reads now.
+    drawSlide(ctx, themes[i], entry.slide, ticks(themes[i], words) ? resolveTokens(words, undefined, Date.now()) : words, pictures.images);
+    const footer = footerOf(p, i, sequence.length, s.settings);
+    if (footer) drawFooter(ctx, footer);
     pictures.done(i);
     if (format === 'jpeg') {
+      // JPEG has no transparency: a slide without a background is on black.
       ctx.globalCompositeOperation = 'destination-over';
+      ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       ctx.globalCompositeOperation = 'source-over';
     }
     const blob = await canvasBlob(canvas, `image/${format}`, 0.92);
     if (!blob) throw new Error('A slide image could not be made.');
-    out.push({
-      name: `${title} ${String(i + 1).padStart(digits, '0')}.${format === 'jpeg' ? 'jpg' : 'png'}`,
-      data: new Uint8Array(await blob.arrayBuffer()),
-    });
-    onProgress?.(i + 1, sequence.length);
+    await made(i, new Uint8Array(await blob.arrayBuffer()));
   }
-  return out;
 }

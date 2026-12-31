@@ -1,3 +1,4 @@
+import { zipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   encodeJson,
@@ -30,6 +31,7 @@ import { answerLibraries, dropFiles, useLibraryChoice } from './components/fileC
 import { wrapLines } from './slideImages';
 import { DEFAULT_LIBRARIES, librariesFor, useStore } from './store';
 import type { Presentation, Theme } from './types';
+import { bytesOf } from './zip';
 
 installHistory();
 
@@ -195,10 +197,10 @@ describe('Lumen files', () => {
     expect(mediaUsedBy(file.presentations, file.themes).sort()).toEqual(['bg', 'cue']);
   });
 
-  it('come back in as new presentations, sharing what the library already has', () => {
+  it('come back in as new presentations, sharing what the library already has', async () => {
     const id = song();
     const file = presentationFile(s(), id);
-    const { file: read, blobs } = readLumenFile(encodeJson(file));
+    const { file: read, blobs } = await readLumenFile(new Blob([encodeJson(file)]));
     const plan = planImport(s(), read, blobs, 'other');
     expect(plan.themes).toEqual([]);
     expect(plan.themeIds.get('mine')).toBe('mine');
@@ -237,14 +239,14 @@ describe('Lumen files', () => {
     expect(p.groups[0].slides[1].background).toEqual({ ...color, mediaId: undefined });
   });
 
-  it('zip with their media, and read back', () => {
+  it('zip with their media, and read back', async () => {
     const id = song();
     const file = presentationFile(s(), id);
     const zipped = zipFile(file, new Map([['cue', new Uint8Array([1, 2, 3])]]));
-    const { file: read, blobs } = readLumenFile(zipped);
+    const { file: read, blobs } = await readLumenFile(new Blob([zipped.slice()]));
     expect(read.presentations[0].title).toBe('Amazing Grace');
     expect([...blobs.keys()]).toEqual(['cue']);
-    expect([...blobs.get('cue')!]).toEqual([1, 2, 3]);
+    expect(await bytesOf(await blobs.get('cue')!())).toEqual(new Uint8Array([1, 2, 3]));
   });
 
   it('carry a playlist in order, with headers', () => {
@@ -280,12 +282,18 @@ describe('Lumen files', () => {
     expect(plan.presentations).toEqual([]);
   });
 
-  it('turn away other files', () => {
-    expect(() => readLumenFile(new TextEncoder().encode('{"hello":1}'))).toThrow('This isn’t a Lumen file.');
-    expect(() => readLumenFile(new TextEncoder().encode('not json'))).toThrow('This isn’t a Lumen file.');
+  it('turn away other files', async () => {
+    const read = (...parts: BlobPart[]) => readLumenFile(new Blob(parts));
+    await expect(read('{"hello":1}')).rejects.toThrow('This isn’t a Lumen file.');
+    await expect(read('not json')).rejects.toThrow('This isn’t a Lumen file.');
+    await expect(read()).rejects.toThrow('This isn’t a Lumen file.');
+    await expect(read(zipSync({ 'words.txt': new Uint8Array([1]) }).slice())).rejects.toThrow('This isn’t a Lumen file.');
     const id = song();
     const newer = { ...presentationFile(s(), id), version: 2 };
-    expect(() => readLumenFile(new TextEncoder().encode(JSON.stringify(newer)))).toThrow('newer Lumen');
+    await expect(read(JSON.stringify(newer))).rejects.toThrow('newer Lumen');
+    // A bundle that didn't copy whole.
+    const zipped = zipFile(presentationFile(s(), id), new Map([['cue', new Uint8Array(500)]]));
+    await expect(read(zipped.slice(0, 700))).rejects.toThrow('This Lumen file is damaged: part of it is missing.');
   });
 
   it('that’s damaged isn’t imported, and says so; one from before soft returns were lines has them made lines', async () => {
@@ -295,9 +303,9 @@ describe('Lumen files', () => {
     const read = (change: (f: typeof file) => void) => {
       const copy = structuredClone(file);
       change(copy);
-      return () => readLumenFile(encodeJson(copy));
+      return readLumenFile(new Blob([encodeJson(copy)]));
     };
-    expect(read(() => {})().file.presentations[0].title).toBe('Lanterns');
+    expect((await read(() => {})).file.presentations[0].title).toBe('Lanterns');
     const none = undefined as never;
     for (const damage of [
       (f) => (f.presentations[0].title = none),
@@ -310,9 +318,9 @@ describe('Lumen files', () => {
       (f) => f.themes.push({ id: 't', name: 'T' } as never),
       (f) => (f.playlist = { name: 'P' } as never),
     ] as ((f: typeof file) => void)[])
-      expect(read(damage)).toThrow('This Lumen file is damaged.');
+      await expect(read(damage)).rejects.toThrow('This Lumen file is damaged.');
     // An older file may have no arrangement.
-    expect(read((f) => (f.presentations[0].arrangement = none))).not.toThrow();
+    await read((f) => (f.presentations[0].arrangement = none));
 
     file.presentations[0].groups[0].slides[0].text = 'Lanterns\u2028low';
     file.presentations[0].groups[0].slides[0].caption = 'Psalm\u000b27';

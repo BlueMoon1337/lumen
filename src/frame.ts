@@ -1,20 +1,15 @@
 import { BIBLE_LIVE_ID } from './bibleSlides';
 import { getSequence } from './lyrics';
 import { adjacentPlaylistItem, type AppState } from './store';
-import { copyrightLine, resolveTheme, slideTheme, toFrameBackground } from './theme';
+import { footerOf, resolveTheme, shownText, slideTheme, toFrameBackground } from './theme';
 import { effectiveTransition, mediaTransitionOf, transitionDuration } from './transitions';
 import { screenLook } from './looks';
 import { countdownFade, findMessage } from './countdowns';
 import { slideWords } from './slideshows';
 import { layoutFor } from './stageLayouts';
-import { linkedText } from './textEffects';
-import type { FrameBackground, LiveState, OutputFrame, Presentation, SequenceEntry, SlidePicture, Theme } from './types';
+import type { FrameBackground, LiveState, OutputFrame, Presentation, SequenceEntry, SlidePicture } from './types';
 
 const label = (p: Presentation, groupName: string) => `${p.title} · ${groupName}`;
-
-/** The words a slide's box shows: its own, or with Linked Text the clock, a countdown, the title… instead. */
-const shownText = (p: Presentation, e: SequenceEntry, theme: Theme, after: SequenceEntry | undefined) =>
-  theme.linked ? linkedText(theme.linkedTo, { title: p.title, group: e.group.name, next: after?.slide.text ?? '' }) : e.slide.text;
 
 /**
  * What tells a slide on screen apart, for its transition: the slide, and which time round when the
@@ -73,7 +68,6 @@ export function buildFrame(s: AppState): OutputFrame {
   }
 
   const message = findMessage(s.messages, s.live.messageId);
-  const showCredit = p?.showCopyright && ref && (ref.index === 0 || ref.index === seq.length - 1);
   const slide =
     p && entry && ref
       ? {
@@ -82,7 +76,7 @@ export function buildFrame(s: AppState): OutputFrame {
           key: p.id === BIBLE_LIVE_ID ? `${p.id}:${p.updatedAt}:${ref.index}` : slideKey(p.id, seq, ref.index),
           text: shownText(p, entry, theme, next?.entry),
           caption: entry.slide.caption,
-          footer: showCredit ? copyrightLine(p, s.settings) : undefined,
+          footer: footerOf(p, ref.index, seq.length, s.settings),
           theme,
           background: entry.slide.background,
           picture: entry.slide.source?.picture,

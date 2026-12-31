@@ -31,7 +31,7 @@ import {
   type BaseStyle,
   type Mark,
 } from '../richText';
-import { inkFor, resolveTheme, slideTheme, toFrameBackground } from '../theme';
+import { backdropOf, inkFor, resolveTheme, slideTheme } from '../theme';
 import { endTyping, keepTyping } from '../typing';
 import type { Category, ColorLabel, Group, MediaItem, Presentation, Slide, Theme, ThemeBackground } from '../types';
 import {
@@ -77,8 +77,8 @@ export function useBaseTheme(p: Presentation) {
 
 /** What's behind a slide in the editors: its media cue, or else its background (its own, the presentation's or the theme's). */
 export function SlideBackdrop({ slide, theme }: { slide: Slide; theme: Theme }) {
-  const fill = toFrameBackground(slide.background ?? theme.background);
-  return slide.media ? <MediaStill mediaId={slide.media} /> : fill && <BackgroundFill bg={fill} />;
+  const fill = backdropOf(theme, slide);
+  return fill?.kind === 'media' ? <MediaStill mediaId={fill.mediaId} /> : fill && <BackgroundFill bg={fill} />;
 }
 
 export function NoPresentation() {

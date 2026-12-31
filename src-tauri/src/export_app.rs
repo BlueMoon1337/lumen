@@ -8,9 +8,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use tauri::AppHandle;
+use tauri::{AppHandle, State};
 
-use crate::files::dialog;
+use crate::files::{SavePlaces, dialog, make_at, with_folder};
 
 /// What Lumen runs from: Lumen.app on a Mac, the folder holding the program on Windows, the
 /// AppImage (or the program itself) on Linux.
@@ -51,8 +51,9 @@ fn run(command: &mut Command) -> Result<(), String> {
         return Ok(());
     }
     let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let tool = Path::new(command.get_program()).file_name().unwrap_or_default();
     Err(if said.is_empty() {
-        format!("{command:?} failed ({})", out.status)
+        format!("{} failed ({})", tool.display(), out.status)
     } else {
         said
     })
@@ -111,42 +112,40 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A folder to put things together in, removed afterwards.
-fn with_stage<T>(run: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
-    // Its own folder, so two exports at once can't use (and remove) the same one.
-    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let stage = std::env::temp_dir().join(format!("lumen-export-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&stage);
-    std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
-    let result = run(&stage);
-    let _ = std::fs::remove_dir_all(&stage);
-    result
-}
-
 /// A disk image: the app, a link to Applications, and the Read Me, as in the downloaded one.
 #[cfg(target_os = "macos")]
 fn disk_image(app: &Path, package: Option<&Path>, out: &Path, version: &str) -> Result<(), String> {
-    with_stage(|stage| {
+    with_folder(|stage| {
         let copy = stage_copy(app, package, stage)?;
         if copy.file_name() != Some(std::ffi::OsStr::new("Lumen.app")) {
             std::fs::rename(&copy, stage.join("Lumen.app")).map_err(|e| e.to_string())?;
         }
         std::os::unix::fs::symlink("/Applications", stage.join("Applications")).map_err(|e| e.to_string())?;
         std::fs::write(stage.join("Read Me First.txt"), include_str!("../dmg/Read Me First.txt")).map_err(|e| e.to_string())?;
-        let _ = std::fs::remove_file(out);
-        run(Command::new("/usr/bin/hdiutil")
-            .args(["create", "-quiet", "-ov", "-format", "UDZO", "-fs", "HFS+", "-volname"])
-            .arg(format!("Lumen {version}"))
-            .arg("-srcfolder")
-            .arg(stage)
-            .arg(out))
+        // macOS can be busy with the disk image it's making (it looks through what's on it), for a moment.
+        let busy = |said: &str| said.contains("busy") || said.contains("unavailable");
+        let mut made = Ok(());
+        for wait in [0, 1, 3, 6] {
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            made = run(Command::new("/usr/bin/hdiutil")
+                .args(["create", "-ov", "-format", "UDZO", "-fs", "HFS+", "-volname"])
+                .arg(format!("Lumen {version}"))
+                .arg("-srcfolder")
+                .arg(stage)
+                .arg(out));
+            if !made.as_ref().is_err_and(|said| busy(said)) {
+                break;
+            }
+        }
+        made.map_err(|said| match busy(&said) {
+            true => "macOS is too busy to make a disk image. Try again in a minute, or export a zip.".into(),
+            false => said,
+        })
     })
 }
 
 fn zip(app: &Path, package: Option<&Path>, out: &Path) -> Result<(), String> {
-    let _ = std::fs::remove_file(out);
-    with_stage(|stage| {
+    with_folder(|stage| {
         let app = stage_copy(app, package, stage)?;
         #[cfg(target_os = "macos")]
         {
@@ -218,12 +217,8 @@ fn zip_folder(dir: &Path, out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Asks where to save Lumen as a disk image ("dmg", Mac only) or a zip, and makes it there.
-/// Returns where it went, or nothing when the operator cancelled.
-#[tauri::command]
-pub async fn export_app(app: AppHandle, format: String) -> Result<Option<String>, String> {
-    let installed = installed()?;
-    // The interface update in use (if any) goes along, and names the export's version.
+/// The interface update in use (if any), which goes along, and the version the copy opens at.
+fn going_along(app: &AppHandle) -> Result<(Option<PathBuf>, String), String> {
     let native = app.package_info().version.to_string();
     let package = crate::interface::active_package(&app.config().identifier, &native);
     if let (None, Some(serving)) = (&package, crate::interface::serving()) {
@@ -231,8 +226,18 @@ pub async fn export_app(app: AppHandle, format: String) -> Result<Option<String>
             "Lumen {serving}’s update package can’t be found, so it can’t go along with the export. Install it again (Settings ▸ Updates ▸ Install from Zip…), then export."
         ));
     }
-    let version = package.as_ref().map(|(_, v)| v.clone()).unwrap_or(native);
-    let package = package.map(|(p, _)| p);
+    Ok(match package {
+        Some((package, version)) => (Some(package), version),
+        None => (None, native),
+    })
+}
+
+/// Asks where to save Lumen as a disk image ("dmg", Mac only) or a zip. Returns where, for
+/// `export_app`, or nothing when the operator cancelled.
+#[tauri::command]
+pub async fn choose_app_place(app: AppHandle, places: State<'_, SavePlaces>, format: String) -> Result<Option<String>, String> {
+    installed()?;
+    let (_, version) = going_along(&app)?;
     let dmg = format == "dmg";
     if dmg && !cfg!(target_os = "macos") {
         return Err("Disk images are for Macs: export Lumen as a zip.".into());
@@ -245,30 +250,55 @@ pub async fn export_app(app: AppHandle, format: String) -> Result<Option<String>
     else {
         return Ok(None);
     };
-    let mut out = path.into_path().map_err(|e| e.to_string())?;
-    if out.extension().is_none_or(|e| !e.eq_ignore_ascii_case(extension)) {
-        out.set_extension(extension);
+    places
+        .add(&with_extension(path.into_path().map_err(|e| e.to_string())?, extension))
+        .map(Some)
+}
+
+/// A path with this extension after it, unless it has it. (Not in place of what's after its last
+/// dot: "Lumen 1.0.57" ends in its version.)
+fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension)) {
+        return path;
     }
-    let target = out.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "macos")]
-        if dmg {
-            return disk_image(&installed, package.as_deref(), &target, &version);
-        }
-        let _ = &version;
-        zip(&installed, package.as_deref(), &target)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("Couldn’t export Lumen: {e}"))?;
-    Ok(Some(out.display().to_string()))
+    let mut name = path.into_os_string();
+    name.push(".");
+    name.push(extension);
+    name.into()
+}
+
+/// Makes the copy where the operator chose. One that's there is only written over once the new one is whole.
+#[tauri::command]
+pub async fn export_app(app: AppHandle, places: State<'_, SavePlaces>, path: String) -> Result<(), String> {
+    let path = places.take(&path)?;
+    let installed = installed()?;
+    let (package, version) = going_along(&app)?;
+    let making = tauri::async_runtime::spawn_blocking(move || {
+        make_at(&path, |to| {
+            #[cfg(target_os = "macos")]
+            if to.extension().is_some_and(|e| e.eq_ignore_ascii_case("dmg")) {
+                return disk_image(&installed, package.as_deref(), to, &version);
+            }
+            let _ = &version;
+            zip(&installed, package.as_deref(), to)
+        })
+    });
+    making.await.map_err(|e| e.to_string())?
 }
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::zip_folder;
+    use super::{with_extension, zip_folder};
     use std::io::Read;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn adds_the_extension_after_the_version() {
+        let named = |name: &str| with_extension(name.into(), "dmg").display().to_string();
+        assert_eq!(named("/a/Lumen 1.0.57"), "/a/Lumen 1.0.57.dmg");
+        assert_eq!(named("/a/Lumen 1.0.57.dmg"), "/a/Lumen 1.0.57.dmg");
+        assert_eq!(named("/a/Lumen.DMG"), "/a/Lumen.DMG");
+    }
 
     #[test]
     fn zips_a_runnable_program() {
@@ -293,5 +323,40 @@ mod tests {
         assert_eq!(text, "#!/bin/sh\n");
         drop(program);
         let _ = std::fs::remove_dir_all(base);
+    }
+}
+
+/// Run on a Mac: the disk image is macOS's own to make.
+#[cfg(all(test, target_os = "macos"))]
+mod on_a_mac {
+    use super::{disk_image, run};
+    use std::process::Command;
+
+    #[test]
+    fn makes_a_disk_image() {
+        let dir = std::env::temp_dir().join(format!("lumen-export-dmg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let app = dir.join("My Lumen.app");
+        std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+        std::fs::write(app.join("Contents/Resources/words.txt"), "Lumen").unwrap();
+        let (out, volume) = (dir.join("Lumen 1.0.99.dmg"), dir.join("volume"));
+        disk_image(&app, None, &out, "1.0.99").unwrap();
+        std::fs::create_dir(&volume).unwrap();
+        let hdiutil = |args: &[&str]| run(Command::new("/usr/bin/hdiutil").args(args));
+        hdiutil(&[
+            "attach",
+            "-nobrowse",
+            "-mountpoint",
+            volume.to_str().unwrap(),
+            out.to_str().unwrap(),
+        ])
+        .unwrap();
+        // Called Lumen on it, whatever it's called here, beside what the downloaded one has.
+        let words = std::fs::read_to_string(volume.join("Lumen.app/Contents/Resources/words.txt"));
+        let beside = [volume.join("Applications").is_symlink(), volume.join("Read Me First.txt").is_file()];
+        hdiutil(&["detach", "-force", volume.to_str().unwrap()]).unwrap();
+        assert_eq!(words.unwrap(), "Lumen");
+        assert_eq!(beside, [true, true]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

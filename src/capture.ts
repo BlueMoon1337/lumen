@@ -18,7 +18,7 @@ import { getMediaBlob, loadMedia, type LoadedMedia } from './media';
 import { notify } from './notices';
 import { asPixels, decodeImage } from './pictures';
 import { isRtl } from './lineBreaks';
-import { drawWhole, drawWords, loadFonts, wrapLines } from './slideImages';
+import { drawContain, drawCover, drawFill, drawFooter, drawWhole, drawWords, loadFonts, wrapLines } from './slideImages';
 import { every } from './steadyTimer';
 import { ticks } from './textEffects';
 import { useStore } from './store';
@@ -315,18 +315,8 @@ export class ScreenRenderer {
     return {
       key: bg.key,
       draw: (ctx) => {
-        if (bg.kind === 'color') {
-          ctx.fillStyle = bg.color;
-          ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-        } else if (bg.kind === 'gradient') {
-          const half = ((CANVAS_W + CANVAS_H) * Math.SQRT1_2) / 2;
-          const [cx, cy, d] = [CANVAS_W / 2, CANVAS_H / 2, Math.SQRT1_2 * half];
-          const g = ctx.createLinearGradient(cx - d, cy - d, cx + d, cy + d);
-          g.addColorStop(0, bg.color);
-          g.addColorStop(1, bg.color2);
-          ctx.fillStyle = g;
-          ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
-        } else this.drawMedia(ctx, bg.mediaId, !!bg.live, screenColor);
+        if (bg.kind === 'media') this.drawMedia(ctx, bg.mediaId, !!bg.live, screenColor);
+        else drawFill(ctx, bg);
       },
     };
   }
@@ -542,27 +532,6 @@ function keepTime(copy: HTMLVideoElement, clock: HTMLMediaElement | null) {
   else if (!clock.paused && copy.paused) void copy.play().catch(() => {});
 }
 
-function sourceSize(src: Drawable): [number, number] {
-  if (src instanceof HTMLVideoElement) return [src.videoWidth, src.videoHeight];
-  return [src.width ?? 0, src.height ?? 0];
-}
-
-/** Fills the screen with a picture, cropped to cover it (object-fit: cover). */
-function drawCover(ctx: Ctx, src: Drawable) {
-  const [iw, ih] = sourceSize(src);
-  if (!iw || !ih) return;
-  const scale = Math.max(CANVAS_W / iw, CANVAS_H / ih);
-  ctx.drawImage(src, (CANVAS_W - iw * scale) / 2, (CANVAS_H - ih * scale) / 2, iw * scale, ih * scale);
-}
-
-/** A picture as large as fits (object-fit: contain), for the logo. */
-function drawContain(ctx: Ctx, src: Drawable) {
-  const [iw, ih] = sourceSize(src);
-  if (!iw || !ih) return;
-  const scale = Math.min(CANVAS_W / iw, CANVAS_H / ih);
-  ctx.drawImage(src, (CANVAS_W - iw * scale) / 2, (CANVAS_H - ih * scale) / 2, iw * scale, ih * scale);
-}
-
 /** The message banner along the bottom, as the screens show it. */
 function drawBanner(ctx: Ctx, text: string) {
   ctx.font = '600 46px system-ui, sans-serif';
@@ -576,19 +545,6 @@ function drawBanner(ctx: Ctx, text: string) {
   ctx.textBaseline = 'middle';
   ctx.direction = isRtl(text) ? 'rtl' : 'ltr';
   lines.forEach((line, i) => ctx.fillText(line, CANVAS_W / 2, CANVAS_H - h + 22 + lineH * (i + 0.5)));
-}
-
-function drawFooter(ctx: Ctx, text: string) {
-  ctx.save();
-  ctx.font = '24px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.shadowColor = 'rgba(0,0,0,0.8)';
-  ctx.shadowBlur = 4;
-  ctx.shadowOffsetY = 1;
-  ctx.fillStyle = 'rgba(255,255,255,0.8)';
-  ctx.fillText(text, CANVAS_W / 2, CANVAS_H - 24 - 6);
-  ctx.restore();
 }
 
 // ---- Sound ------------------------------------------------------------------------------------

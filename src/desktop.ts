@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { DetectedDisplay } from './screens';
 import { mimeFromName } from './mime';
 import type { DesktopOutputRequest } from './outputs';
+import { uid } from './util';
 
 /** Subscribes to an event from the desktop app; the returned function unsubscribes, even before listening has started. */
 function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
@@ -19,21 +20,26 @@ function subscribe<T>(event: string, cb: (payload: T) => void): () => void {
   };
 }
 
-/** Where files chosen in an Open panel, or copied in Finder, are, for those whose bytes weren't read. */
-const onDisk = new WeakMap<Blob, string>();
+/** Where files chosen in an Open panel, or copied in Finder, are, for those whose bytes weren't read; and which part (where it starts, its size), for a part of one. */
+const onDisk = new WeakMap<Blob, { path: string; part?: [number, number] }>();
+
+/** Stands for a file that's left on the disk: it has a name, a type and a size, and no bytes to read here. */
+function leftOnDisk(name: string, type: string, size: number, where: { path: string; part?: [number, number] }): File {
+  const file = new File([], name, { type });
+  Object.defineProperty(file, 'size', { value: size });
+  onDisk.set(file, where);
+  return file;
+}
 
 /**
  * A file chosen in an Open panel or copied in Finder. A video or a track is left on the disk, for
- * copyMediaFile to copy from there: it can be more than the page can hold. (So it has a name, a type
- * and a size, and no bytes to read here.)
+ * copyMediaFile to copy from there: it can be more than the page can hold. So is a Lumen file with
+ * media in it (a bundle), which is read a part at a time (zip.ts).
  */
 async function openedFile({ name, path, size }: { name: string; path: string; size: number }): Promise<File> {
   const type = mimeFromName(name);
-  if (!/^(video|audio)\//.test(type)) return new File([await invoke<ArrayBuffer>('read_opened_file', { path })], name, { type });
-  const file = new File([], name, { type });
-  Object.defineProperty(file, 'size', { value: size });
-  onDisk.set(file, path);
-  return file;
+  if (/^(video|audio)\//.test(type) || /\.lumen(bundle|playlist|themes)$/i.test(name)) return leftOnDisk(name, type, size, { path });
+  return new File([await invoke<ArrayBuffer>('read_opened_file', { path })], name, { type });
 }
 
 /**
@@ -71,16 +77,50 @@ export function installDesktopBridge() {
           'x-file-extensions': encodeURIComponent(extensions.join(',')),
         },
       }),
-    exportApp: (format) => invoke<string | null>('export_app', { format }),
+    chooseSavePlace: (options) => invoke<string | null>('choose_save_place', options),
+    saveZip: async (path, entries, progress) => {
+      // What the page keeps itself goes ahead, a piece at a time.
+      const held: string[] = [];
+      try {
+        const list = [];
+        for (const { name, contents } of entries) {
+          if (contents instanceof Uint8Array || contents instanceof Blob) {
+            const id = uid();
+            held.push(id);
+            const bytes = contents instanceof Blob ? new Uint8Array(await contents.arrayBuffer()) : contents;
+            await invoke('hold_for_zip', bytes, { headers: { 'x-held': id } });
+            list.push({ name, held: id });
+          } else list.push({ name, folder: contents.folder, file: contents.name });
+        }
+        await invoke('save_zip', { path, entries: list, progress: new Channel<number>(progress) });
+      } catch (e) {
+        void invoke('drop_for_zip', { ids: held });
+        throw e;
+      }
+    },
+    chooseAppPlace: (format) => invoke<string | null>('choose_app_place', { format }),
+    exportApp: (path) => invoke('export_app', { path }),
     chooseExportFolder: () => invoke<string | null>('choose_export_folder'),
-    writeExportFile: (name, data) => invoke('write_export_file', data, { headers: { 'x-file-name': encodeURIComponent(name) } }),
+    exportFilesThere: (folder, names) => invoke<string[]>('export_files_there', { folder, names }),
+    writeExportFile: (folder, name, data) =>
+      invoke('write_export_file', data, { headers: { 'x-folder': encodeURIComponent(folder), 'x-file-name': encodeURIComponent(name) } }),
     finderFile: (folder, name, size, head, tail) =>
       invoke('finder_file', { folder, name, size, head: head && Array.from(head), tail: tail && Array.from(tail) }),
     writeFinderFile: (folder, name, data) =>
       invoke('write_finder_file', data, { headers: { 'x-file-name': encodeURIComponent(name), 'x-folder': encodeURIComponent(folder) } }),
     copyMediaFile: (file, folder, name, progress) => {
-      const path = onDisk.get(file);
-      return path ? invoke('copy_media_file', { path, folder, name, progress: new Channel<number>(progress) }) : null;
+      const from = onDisk.get(file);
+      return from ? invoke('copy_media_file', { ...from, folder, name, progress: new Channel<number>(progress) }) : null;
+    },
+    filePart: (file, at, size) => {
+      const from = onDisk.get(file);
+      return from ? leftOnDisk('', '', size, { path: from.path, part: [(from.part?.[0] ?? 0) + at, size] }) : null;
+    },
+    readFile: (file) => {
+      const from = onDisk.get(file);
+      if (!from) return null;
+      const [at, size] = from.part ?? [0, file.size];
+      return invoke<ArrayBuffer>('read_opened_part', { path: from.path, at, size });
     },
     saveMediaPiece: (folder, name, part, at, data, last) =>
       invoke<string | null>('save_media_piece', data, {

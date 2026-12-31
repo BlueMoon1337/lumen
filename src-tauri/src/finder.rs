@@ -17,7 +17,7 @@ use serde::Serialize;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 
-use crate::files::{OpenedFiles, opened_path};
+use crate::files::{OpenedFiles, opened_path, percents, pump};
 use crate::media_server::{found, renamed};
 
 /// The folders media goes in, under Documents ▸ Lumen.
@@ -48,6 +48,16 @@ fn folder(app: &AppHandle, which: &str) -> Result<PathBuf, String> {
     }
     // With the system's own slashes: Windows' Explorer doesn't take the others.
     Ok(base(app)?.join(which).components().collect())
+}
+
+/// A file in one of Lumen's folders, or an error that names it when it isn't there.
+pub(crate) fn file_in(app: &AppHandle, which: &str, name: &str) -> Result<PathBuf, String> {
+    check_name(name)?;
+    let path = found(folder(app, which)?.join(name), None);
+    if !path.is_file() {
+        return Err(format!("{} isn’t there.", path.display()));
+    }
+    Ok(path)
 }
 
 /// Deletes a file Lumen keeps (a presentation's copy, when it's deleted, renamed or moved, or a
@@ -393,55 +403,66 @@ pub async fn drop_media_part(app: AppHandle, folder: String, part: String) -> Re
 /// How much of a file is compared to tell whether it's one that's there already (as in src/media.ts).
 const SAMPLE: u64 = 64 * 1024;
 
-/// A file's size, and its first and last bytes.
-fn ends(path: &Path) -> std::io::Result<(u64, Vec<u8>, Vec<u8>)> {
-    let mut file = File::open(path)?;
-    let size = file.metadata()?.len();
-    let (mut head, mut tail) = (Vec::new(), Vec::new());
-    (&mut file).take(SAMPLE).read_to_end(&mut head)?;
-    file.seek(SeekFrom::Start(size.saturating_sub(SAMPLE)))?;
-    file.take(SAMPLE).read_to_end(&mut tail)?;
-    Ok((size, head, tail))
+/// A file to copy, or a part of one: media in a bundle, stored in it as it is.
+struct Source<'a> {
+    path: &'a Path,
+    /// Where the part starts, and its size.
+    part: Option<(u64, u64)>,
 }
 
-/// Copies a file, telling `progress` how much of it is done, in percent.
-fn copy(from: &Path, to: &Path, size: u64, progress: impl Fn(u64)) -> std::io::Result<()> {
-    // On one disk, a Mac copies a file of any size at once, and it takes no more room. (Not a locked
-    // one, whose copy would be locked too; nor one that's still in iCloud.)
-    #[cfg(target_os = "macos")]
-    {
-        use std::os::macos::fs::MetadataExt;
-        let (file, folder) = (std::fs::metadata(from)?, std::fs::metadata(to.parent().unwrap_or(to))?);
-        if file.st_flags() == 0 && file.st_dev() == folder.st_dev() && std::fs::copy(from, to).is_ok() {
-            return Ok(());
+impl Source<'_> {
+    /// The file, where in it to start, and how much there is.
+    fn open(&self) -> std::io::Result<(File, u64, u64)> {
+        let file = File::open(self.path)?;
+        let all = file.metadata()?.len();
+        let (at, size) = self.part.unwrap_or((0, all));
+        if at.checked_add(size).is_none_or(|end| end > all) {
+            return Err(std::io::Error::other("part of it is missing"));
         }
+        Ok((file, at, size))
     }
-    let (mut from, mut to) = (File::open(from)?, File::create(to)?);
-    let mut bytes = Vec::new();
-    let mut done = 0;
-    loop {
-        bytes.clear();
-        let read = (&mut from).take(8 << 20).read_to_end(&mut bytes)? as u64;
-        if read == 0 {
-            return Ok(());
+
+    /// Its size, and its first and last bytes.
+    fn ends(&self) -> std::io::Result<(u64, Vec<u8>, Vec<u8>)> {
+        let (mut file, at, size) = self.open()?;
+        let sample = size.min(SAMPLE);
+        let (mut head, mut tail) = (Vec::new(), Vec::new());
+        file.seek(SeekFrom::Start(at))?;
+        (&mut file).take(sample).read_to_end(&mut head)?;
+        file.seek(SeekFrom::Start(at + size - sample))?;
+        file.take(sample).read_to_end(&mut tail)?;
+        Ok((size, head, tail))
+    }
+
+    /// Copies it, telling `progress` how much is done, in percent.
+    fn copy(&self, to: &Path, progress: impl Fn(u64)) -> std::io::Result<()> {
+        // On one disk, a Mac copies a file of any size at once, and it takes no more room. (Not a locked
+        // one, whose copy would be locked too; nor one that's still in iCloud.)
+        #[cfg(target_os = "macos")]
+        if self.part.is_none() {
+            use std::os::macos::fs::MetadataExt;
+            let (file, folder) = (std::fs::metadata(self.path)?, std::fs::metadata(to.parent().unwrap_or(to))?);
+            if file.st_flags() == 0 && file.st_dev() == folder.st_dev() && std::fs::copy(self.path, to).is_ok() {
+                return Ok(());
+            }
         }
-        to.write_all(&bytes)?;
-        done += read;
-        progress((done * 100 / size.max(1)).min(100));
+        let (mut from, at, size) = self.open()?;
+        from.seek(SeekFrom::Start(at))?;
+        pump(&mut from.take(size), &mut File::create(to)?, &mut percents(size, progress))
     }
 }
 
-/// Puts a copy of a file in a folder, unless it's there already.
-fn copy_in(dir: &Path, name: &str, from: &Path, progress: impl Fn(u64)) -> Result<FinderFile, String> {
+/// Puts a copy of a file, or of part of one, in a folder, unless it's there already.
+fn copy_in(dir: &Path, name: &str, from: &Source, progress: impl Fn(u64)) -> Result<FinderFile, String> {
     static COPIES: AtomicU32 = AtomicU32::new(0);
-    let (size, head, tail) = ends(from).map_err(|e| format!("Couldn’t read {}: {e}", from.display()))?;
+    let (size, head, tail) = from.ends().map_err(|e| format!("Couldn’t read {}: {e}", from.path.display()))?;
     let place = place_for(dir, name, size, &head, &tail)?;
     if place.saved {
         return Ok(place);
     }
     let part = part_of(dir, &format!("copy-{}", COPIES.fetch_add(1, Ordering::Relaxed)));
     let copied = std::fs::create_dir_all(dir)
-        .and_then(|_| copy(from, &part, size, progress))
+        .and_then(|_| from.copy(&part, progress))
         .and_then(|_| take_name(&part, dir, name));
     match copied {
         Ok(name) => Ok(FinderFile { name, saved: false }),
@@ -452,13 +473,15 @@ fn copy_in(dir: &Path, name: &str, from: &Path, progress: impl Fn(u64)) -> Resul
     }
 }
 
-/// Adds a file chosen in an Open panel, or copied in Finder, to a media folder. It goes from disk to
-/// disk, as a video can be more than a web view can hold.
+/// Adds a file chosen in an Open panel, or copied in Finder, to a media folder: or the part of it
+/// that starts at `part`'s first number and is as long as its second (media in a bundle). It goes
+/// from disk to disk, as a video can be more than a web view can hold.
 #[tauri::command]
 pub async fn copy_media_file(
     app: AppHandle,
     opened: State<'_, OpenedFiles>,
     path: String,
+    part: Option<(u64, u64)>,
     folder: String,
     name: String,
     progress: Channel<u64>,
@@ -466,7 +489,7 @@ pub async fn copy_media_file(
     let from = opened_path(&opened, &path)?;
     let dir = self::folder(&app, &folder)?;
     let copying = tauri::async_runtime::spawn_blocking(move || {
-        copy_in(&dir, &name, &from, |percent| {
+        copy_in(&dir, &name, &Source { path: &from, part }, |percent| {
             let _ = progress.send(percent);
         })
     });
@@ -499,7 +522,7 @@ pub fn reveal_finder_file(app: AppHandle, folder: String, name: String) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{SAMPLE, clear_parts, copy_in, ends, is_ours, numbered, part_of, rename, same_ends, save_piece, stamp, write_over};
+    use super::{SAMPLE, Source, clear_parts, copy_in, is_ours, numbered, part_of, rename, same_ends, save_piece, stamp, write_over};
     use crate::media_server::found;
     use std::cell::RefCell;
     use std::path::{Path, PathBuf};
@@ -666,10 +689,11 @@ mod tests {
     fn copies_a_file_that_is_not_there_yet() {
         let dir = folder_of("copies", &["Walk In.mp4"]);
         let elsewhere = folder_of("copied-from", &[]);
-        let from = elsewhere.join("Walk In.mp4");
+        let path = elsewhere.join("Walk In.mp4");
+        let from = Source { path: &path, part: None };
         // More than one piece of it.
         let video: Vec<u8> = (0..20u32 << 20).map(|i| (i % 251) as u8).collect();
-        std::fs::write(&from, &video).unwrap();
+        std::fs::write(&path, &video).unwrap();
         let heard = RefCell::new(Vec::new());
         let add = |name: &str| copy_in(&dir, name, &from, |percent| heard.borrow_mut().push(percent)).unwrap();
         // Another file has its name.
@@ -677,14 +701,26 @@ mod tests {
         assert_eq!((first.name.as_str(), first.saved), ("Walk In 2.mp4", false));
         assert!(std::fs::read(dir.join("Walk In 2.mp4")).unwrap() == video);
         #[cfg(not(target_os = "macos"))]
-        assert_eq!(*heard.borrow(), [40, 80, 100]);
+        assert_eq!(*heard.borrow(), (1..=20).map(|i| i * 5).collect::<Vec<u64>>());
         // Added again, it's there already.
         let again = add("Walk In.mp4");
         assert_eq!((again.name.as_str(), again.saved), ("Walk In 2.mp4", true));
         assert_eq!(names_in(&dir), ["Walk In 2.mp4", "Walk In.mp4"]);
-        assert!(copy_in(&dir, "Gone.mp4", &elsewhere.join("Gone.mp4"), |_| {}).is_err());
+        let gone = elsewhere.join("Gone.mp4");
+        assert!(copy_in(&dir, "Gone.mp4", &Source { path: &gone, part: None }, |_| {}).is_err());
         assert!(copy_in(&dir, "../Out.mp4", &from, |_| {}).is_err());
         assert_eq!(names_in(&dir), ["Walk In 2.mp4", "Walk In.mp4"]);
+        // Part of a file: media in a bundle.
+        let part = |at, size| Source {
+            path: &path,
+            part: Some((at, size)),
+        };
+        assert_eq!(copy_in(&dir, "Loop.mp4", &part(1000, 5_000_000), |_| {}).unwrap().name, "Loop.mp4");
+        assert!(std::fs::read(dir.join("Loop.mp4")).unwrap() == video[1000..5_001_000]);
+        assert!(copy_in(&dir, "Loop.mp4", &part(1000, 5_000_000), |_| {}).unwrap().saved);
+        // More than there is: the bundle was cut short.
+        assert!(copy_in(&dir, "Cut.mp4", &part(1000, video.len() as u64), |_| {}).is_err());
+        assert_eq!(names_in(&dir), ["Loop.mp4", "Walk In 2.mp4", "Walk In.mp4"]);
         std::fs::remove_dir_all(dir).unwrap();
         std::fs::remove_dir_all(elsewhere).unwrap();
     }
@@ -693,10 +729,15 @@ mod tests {
     fn reads_the_ends_of_a_file() {
         let dir = folder_of("ends", &["Small.mp3"]);
         let small = b"Small.mp3".to_vec();
-        assert_eq!(ends(&dir.join("Small.mp3")).unwrap(), (9, small.clone(), small));
+        let ends = |name: &str, part| {
+            let path = dir.join(name);
+            Source { path: &path, part }.ends().unwrap()
+        };
+        assert_eq!(ends("Small.mp3", None), (9, small.clone(), small));
+        assert_eq!(ends("Small.mp3", Some((5, 4))), (4, b".mp3".to_vec(), b".mp3".to_vec()));
         let long: Vec<u8> = (0..SAMPLE as u32 * 3).map(|i| (i % 251) as u8).collect();
         std::fs::write(dir.join("Long.mp3"), &long).unwrap();
-        let (size, head, tail) = ends(&dir.join("Long.mp3")).unwrap();
+        let (size, head, tail) = ends("Long.mp3", None);
         assert_eq!(size, SAMPLE * 3);
         assert!(head == long[..SAMPLE as usize] && tail == long[SAMPLE as usize * 2..]);
         assert_eq!(part_of(&dir, "a1"), dir.join(".a1.lumen-part"));

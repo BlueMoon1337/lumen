@@ -26,6 +26,7 @@ mod startup;
 mod updates;
 mod view;
 mod window;
+mod zips;
 
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::window::Color;
@@ -120,7 +121,9 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .manage(updates::Updates::default())
         .manage(outputs::Outputs::default())
-        .manage(files::ExportFolder::default())
+        .manage(files::ExportFolders::default())
+        .manage(files::SavePlaces::default())
+        .manage(zips::Held::default())
         .manage(files::OpenedFiles::default())
         .manage(capture::Capture::default())
         .manage(awake::Awake::default())
@@ -147,9 +150,16 @@ pub fn run() {
             menu::set_file_state,
             files::open_files,
             files::read_opened_file,
+            files::read_opened_part,
             files::save_file,
+            files::choose_save_place,
             files::choose_export_folder,
+            files::export_files_there,
             files::write_export_file,
+            zips::hold_for_zip,
+            zips::drop_for_zip,
+            zips::save_zip,
+            export_app::choose_app_place,
             export_app::export_app,
             interface::interface_state,
             interface::check_interface_package,

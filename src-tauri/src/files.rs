@@ -4,9 +4,10 @@
 //! panels run here; files opened come back as bytes, and exports come here as bytes.
 
 use std::collections::HashSet;
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -14,9 +15,40 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, FileDialogBuilder};
 
-/// The folder chosen for an export of several files (slide images). Files are only written there.
+/// The folders chosen for exports of several files (slide images). Files are only written there.
 #[derive(Default)]
-pub struct ExportFolder(Mutex<Option<PathBuf>>);
+pub struct ExportFolders(Mutex<HashSet<PathBuf>>);
+
+impl ExportFolders {
+    fn get(&self, path: &str) -> Result<PathBuf, String> {
+        let path = PathBuf::from(path);
+        if !self.0.lock().map_err(|e| e.to_string())?.contains(&path) {
+            return Err("That folder wasn’t chosen for an export.".into());
+        }
+        Ok(path)
+    }
+}
+
+/// Where the operator chose, in a Save panel, to save what's made after it closes (a zip of media, a
+/// copy of Lumen). Only there is anything written.
+#[derive(Default)]
+pub struct SavePlaces(Mutex<HashSet<PathBuf>>);
+
+impl SavePlaces {
+    pub(crate) fn add(&self, path: &Path) -> Result<String, String> {
+        self.0.lock().map_err(|e| e.to_string())?.insert(path.to_path_buf());
+        Ok(path.display().to_string())
+    }
+
+    /// The place, to save there once.
+    pub(crate) fn take(&self, path: &str) -> Result<PathBuf, String> {
+        let path = PathBuf::from(path);
+        if !self.0.lock().map_err(|e| e.to_string())?.remove(&path) {
+            return Err("That wasn’t chosen in a Save panel.".into());
+        }
+        Ok(path)
+    }
+}
 
 /// Files the operator chose in an Open panel. Only these can be read.
 #[derive(Default)]
@@ -194,17 +226,45 @@ pub async fn read_opened_file(opened: tauri::State<'_, OpenedFiles>, path: Strin
     Ok(Response::new(read_opened(&opened, &path)?))
 }
 
+/// Part of a file chosen in an Open panel: `size` bytes, `at` this many in. (A bundle holds videos, and
+/// can be more than a web view can hold.)
+#[tauri::command]
+pub async fn read_opened_part(opened: tauri::State<'_, OpenedFiles>, path: String, at: u64, size: u64) -> Result<Response, String> {
+    let path = opened_path(&opened, &path)?;
+    part(&path, at, size)
+        .map(Response::new)
+        .map_err(|e| format!("Couldn’t read {}: {e}", path.display()))
+}
+
+fn part(path: &Path, at: u64, size: u64) -> std::io::Result<Vec<u8>> {
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(at))?;
+    let mut bytes = Vec::new();
+    if file.take(size).read_to_end(&mut bytes)? as u64 != size {
+        return Err(std::io::Error::other("part of it is missing"));
+    }
+    Ok(bytes)
+}
+
 /// Writes a file. When it replaces one and the disk is too full for it, the old one is left as it
 /// was: the room it needs is taken first, and only then is the old one written over. (Writing it
 /// beside the old one and swapping them would do too, but macOS asks the operator before Lumen may
 /// touch any file in the folder besides the one chosen in the Save panel.)
 pub(crate) fn write_over(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    copy_over(path, &mut Cursor::new(bytes), bytes.len() as u64)
+}
+
+fn copy_over(path: &Path, from: &mut (impl Read + Seek), size: u64) -> std::io::Result<()> {
     let new = !path.exists();
     let mut file = std::fs::File::options().write(true).create(true).truncate(false).open(path)?;
     let old = file.metadata()?.len();
-    let shared = bytes.len().min(usize::try_from(old).unwrap_or(usize::MAX));
-    let (start, rest) = bytes.split_at(shared);
-    if let Err(e) = file.seek(SeekFrom::Start(shared as u64)).and_then(|_| file.write_all(rest)) {
+    let shared = old.min(size);
+    let mut rest = || {
+        from.seek(SeekFrom::Start(shared))?;
+        file.seek(SeekFrom::Start(shared))?;
+        pump(from, &mut file, &mut |_| {})
+    };
+    if let Err(e) = rest() {
         let _ = file.set_len(old);
         drop(file);
         if new {
@@ -212,9 +272,73 @@ pub(crate) fn write_over(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         }
         return Err(e);
     }
+    from.rewind()?;
     file.rewind()?;
-    file.write_all(start)?;
-    file.set_len(bytes.len() as u64)
+    pump(&mut from.take(shared), &mut file, &mut |_| {})?;
+    file.set_len(size)
+}
+
+/// Copies all there is, telling `moved` of each piece's size.
+pub(crate) fn pump(from: &mut impl Read, to: &mut impl Write, moved: &mut impl FnMut(u64)) -> std::io::Result<()> {
+    let mut bytes = vec![0; 1 << 20];
+    loop {
+        match from.read(&mut bytes) {
+            Ok(0) => return Ok(()),
+            Ok(n) => {
+                to.write_all(&bytes[..n])?;
+                moved(n as u64);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// For `pump`: tells `progress` how much of `size` is done, in percent, each time that changes.
+pub(crate) fn percents(size: u64, progress: impl Fn(u64)) -> impl FnMut(u64) {
+    let (mut done, mut told) = (0, 0);
+    move |bytes| {
+        done += bytes;
+        let percent = (done * 100 / size.max(1)).min(100);
+        if percent > told {
+            told = percent;
+            progress(percent);
+        }
+    }
+}
+
+/// Has `make` make a file at `path`. When that fails, nothing's left of it; and one that's there
+/// already stays as it is until the new one is whole: that's made in a temporary folder first, then
+/// written over it.
+pub(crate) fn make_at(path: &Path, make: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    if !path.exists() {
+        return make(path).inspect_err(|_| {
+            let _ = std::fs::remove_file(path);
+        });
+    }
+    with_folder(|dir| {
+        let made = dir.join(path.file_name().ok_or("It has no name.")?);
+        make(&made)?;
+        let put = || {
+            let mut from = std::fs::File::open(&made)?;
+            let size = from.metadata()?.len();
+            copy_over(path, &mut from, size)
+        };
+        put().map_err(|e| e.to_string())
+    })
+}
+
+/// A temporary folder to make something in, removed afterwards.
+pub(crate) fn with_folder<T>(run: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+    // Its own each time, so two exports at once can't use (and remove) the same one.
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("lumen-export-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let result = run(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+    result
 }
 
 /// Shows the Save panel for a file (named, and filtered to its type, as the front end says) and
@@ -238,9 +362,30 @@ pub async fn save_file(app: AppHandle, request: Request<'_>) -> Result<Option<St
     Ok(Some(path.display().to_string()))
 }
 
+/// Shows the Save panel for something that's made after it (a zip of media): where it goes, or
+/// nothing when the operator cancelled.
+#[tauri::command]
+pub async fn choose_save_place(
+    app: AppHandle,
+    places: tauri::State<'_, SavePlaces>,
+    name: String,
+    kind: String,
+    extensions: Vec<String>,
+) -> Result<Option<String>, String> {
+    let extensions: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let Some(path) = dialog(&app)
+        .set_file_name(&name)
+        .add_filter(&kind, &extensions)
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    places.add(&path.into_path().map_err(|e| e.to_string())?).map(Some)
+}
+
 /// Asks for a folder to export several files into. Returns its path, or nothing when cancelled.
 #[tauri::command]
-pub async fn choose_export_folder(app: AppHandle, folder: tauri::State<'_, ExportFolder>) -> Result<Option<String>, String> {
+pub async fn choose_export_folder(app: AppHandle, folders: tauri::State<'_, ExportFolders>) -> Result<Option<String>, String> {
     let Some(path) = dialog(&app)
         .set_title("Choose a Folder for the Slide Images")
         .blocking_pick_folder()
@@ -249,19 +394,29 @@ pub async fn choose_export_folder(app: AppHandle, folder: tauri::State<'_, Expor
     };
     let path = path.into_path().map_err(|e| e.to_string())?;
     let shown = path.display().to_string();
-    *folder.0.lock().map_err(|e| e.to_string())? = Some(path);
+    folders.0.lock().map_err(|e| e.to_string())?.insert(path);
     Ok(Some(shown))
 }
 
-/// Writes one file into the folder chosen last. Its name can't lead out of that folder.
+/// Which of these names a folder chosen for an export has files of already.
 #[tauri::command]
-pub async fn write_export_file(folder: tauri::State<'_, ExportFolder>, request: Request<'_>) -> Result<(), String> {
+pub async fn export_files_there(
+    folders: tauri::State<'_, ExportFolders>,
+    folder: String,
+    names: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let dir = folders.get(&folder)?;
+    Ok(names.into_iter().filter(|name| dir.join(name).exists()).collect())
+}
+
+/// Writes one file into a folder chosen for an export (`x-folder`). Its name can't lead out of it.
+#[tauri::command]
+pub async fn write_export_file(folders: tauri::State<'_, ExportFolders>, request: Request<'_>) -> Result<(), String> {
     let name = header(&request, "x-file-name");
     if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
         return Err(format!("“{name}” isn’t a file name Lumen can save."));
     }
-    let dir = folder.0.lock().map_err(|e| e.to_string())?.clone().ok_or("No folder was chosen.")?;
-    let path = dir.join(&name);
+    let path = folders.get(&header(&request, "x-folder"))?.join(&name);
     write_over(&path, &body(&request)?).map_err(|e| format!("Couldn’t save {}: {e}", path.display()))
 }
 
@@ -326,7 +481,7 @@ pub fn write_clipboard_text(app: AppHandle, text: String) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, png_of, write_over};
+    use super::{decode, make_at, part, png_of, write_over};
 
     #[test]
     fn writes_over_a_file() {
@@ -343,6 +498,42 @@ mod tests {
         assert!(write_over(&dir.join("Folder"), b"x").is_err());
         assert!(dir.join("Folder").is_dir());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn makes_a_file_where_one_is_without_losing_it() {
+        let dir = std::env::temp_dir().join(format!("lumen-make-at-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Sunday.lumenbundle");
+        let read = || std::fs::read_to_string(&path).ok();
+        let write = |text: &'static str| move |to: &std::path::Path| std::fs::write(to, text).map_err(|e| e.to_string());
+        let half = |to: &std::path::Path| {
+            std::fs::write(to, "half").unwrap();
+            Err("The disk is full.".to_string())
+        };
+        // One that couldn't be made isn't left half made.
+        assert!(make_at(&path, half).is_err());
+        assert_eq!(read(), None);
+        make_at(&path, write("the first one")).unwrap();
+        assert_eq!(read().as_deref(), Some("the first one"));
+        // Nor does it take the place of one that's there. A whole one does, shorter or longer.
+        assert!(make_at(&path, half).is_err());
+        assert_eq!(read().as_deref(), Some("the first one"));
+        for text in ["short", "a longer one than the first one"] {
+            make_at(&path, write(text)).unwrap();
+            assert_eq!(read().as_deref(), Some(text));
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn reads_part_of_a_file() {
+        let path = std::env::temp_dir().join(format!("lumen-part-{}", std::process::id()));
+        std::fs::write(&path, "Amazing Grace").unwrap();
+        assert_eq!(part(&path, 8, 5).unwrap(), b"Grace");
+        assert_eq!(part(&path, 13, 0).unwrap(), b"");
+        assert!(part(&path, 8, 6).is_err());
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// Set LUMEN_FULL_DISK to a folder on a small, nearly full disk.

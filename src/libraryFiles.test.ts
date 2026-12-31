@@ -135,7 +135,7 @@ describe('keeping the Libraries folder in step', () => {
     const { themes, media: noMedia } = s();
     beforeEach(async () => {
       useStore.setState({
-        themes: [...themes, theme('blue', { mediaId: 'waves' }), theme('plain')],
+        themes: [...themes, theme('blue', { type: 'media', mediaId: 'waves' }), theme('plain')],
         media: [media('waves', 'Waves'), media('rain', 'Rain')],
         presentations: {
           a: { ...pres('a', 'Oceans'), themeId: 'blue' },

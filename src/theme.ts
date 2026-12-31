@@ -1,5 +1,6 @@
 import { defaultThemes } from './seed';
-import type { FrameBackground, Presentation, Settings, Slide, TextStyle, Theme, ThemeBackground } from './types';
+import { linkedText } from './textEffects';
+import type { FrameBackground, Presentation, SequenceEntry, Settings, Slide, TextStyle, Theme, ThemeBackground } from './types';
 
 export function resolveTheme(s: { themes: Theme[]; settings: Settings }, p?: Presentation): Theme {
   return (
@@ -70,6 +71,21 @@ export function toFrameBackground(bg: ThemeBackground): FrameBackground | null {
       return null;
   }
 }
+
+/** What's behind a slide's words: its media cue, or its background (its own or its theme's), which a theme that keeps it puts over the media. */
+export function backdropOf(theme: Theme, slide: Pick<Slide, 'background' | 'media'>): FrameBackground | null {
+  const own = toFrameBackground(slide.background ?? theme.background);
+  if (!slide.media || (own && theme.keepBackground)) return own;
+  return { key: `m:${slide.media}`, kind: 'media', mediaId: slide.media };
+}
+
+/** The words a slide's box shows: its own, or with Linked Text the clock, a countdown, the title… instead. */
+export const shownText = (p: Presentation, e: SequenceEntry, theme: Theme, after: SequenceEntry | undefined): string =>
+  theme.linked ? linkedText(theme.linkedTo, { title: p.title, group: e.group.name, next: after?.slide.text ?? '' }) : e.slide.text;
+
+/** The credit line under a slide: with "Show on screen" turned on, the first and the last of a presentation's have it. */
+export const footerOf = (p: Presentation, index: number, count: number, settings: Settings): string | undefined =>
+  p.showCopyright && (index === 0 || index === count - 1) ? copyrightLine(p, settings) : undefined;
 
 /** The CCLI-style credit line shown when a presentation has "Show on screen" turned on. */
 export function copyrightLine(p: Presentation, settings: Settings): string {
