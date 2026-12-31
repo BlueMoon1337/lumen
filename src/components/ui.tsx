@@ -75,6 +75,7 @@ const paths = {
   valignBottom: 'M5 20h14M12 4v12M8 12l4 4 4-4',
   text: 'M5 5h14M12 5v14M9 19h6',
   megaphone: 'M4 10h3l9-5v14l-9-5H4zM7 14l1.5 5H11l-1.2-4.2M19 9.5a3 3 0 0 1 0 5',
+  muted: 'M4 9.5v5h4l5 4.5V5L8 9.5zM16.5 9.5l5 5M21.5 9.5l-5 5',
   repeat: 'M17 2l3 3-3 3M20 5H8a4 4 0 0 0-4 4v1M7 22l-3-3 3-3M4 19h12a4 4 0 0 0 4-4v-1',
   stop: 'M6 6h12v12H6z',
   back10: 'M11 7l-5 5 5 5M18 7l-5 5 5 5',

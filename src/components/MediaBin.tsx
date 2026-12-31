@@ -629,6 +629,11 @@ const MediaTile = memo(function MediaTile({
         )}
         {item.kind === 'video' && (
           <span className="media-kind">
+            {item.muted && (
+              <span className="media-muted" title="Muted: right-click ▸ Mute turns its sound back on">
+                <Icon name="muted" size={11} />
+              </span>
+            )}
             {item.playback && item.playback !== 'loop' ? '' : '⟳ '}
             {duration ? length(duration) : 'VIDEO'}
           </span>

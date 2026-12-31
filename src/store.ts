@@ -302,6 +302,8 @@ interface Actions {
   addMedia(items: MediaItem[]): void;
   deleteMedia(id: string): void;
   updateMedia(id: string, patch: Partial<Pick<MediaItem, 'name' | 'mime' | 'loop' | 'playback' | 'countdown' | 'background'>>): void;
+  /** Turns the videos' own sound off, or back on (at once, for the one that's live). Items without any are left alone. */
+  muteMedia(ids: string[], muted: boolean): void;
   /** Puts an item in the Outro or Logo tab, or takes it out. The first one in a tab becomes its active one. */
   markMedia(tab: MarkedTab, id: string, on: boolean): void;
   /** Adds items to (or takes them out of) the Backgrounds, Countdowns, Outro or Logo tab, by hand. They stay in the media bin. */
@@ -1744,6 +1746,10 @@ export const useStore = create<AppState>()(
         },
 
         updateMedia: (id, patch) => set((s) => ({ media: s.media.map((m) => (m.id === id ? { ...m, ...patch } : m)) })),
+        muteMedia: (ids, muted) =>
+          set((s) => ({
+            media: s.media.map((m) => (m.kind === 'video' && ids.includes(m.id) ? { ...m, muted: muted || undefined } : m)),
+          })),
         markMedia: (tab, id, on) =>
           set((s) => {
             const key = ACTIVE_SETTING[tab];
@@ -2196,12 +2202,14 @@ export const useStore = create<AppState>()(
           }
         },
         // Putting media up takes the logo down, as showing a slide does (goLive).
-        // An outro starting stops the music (the Audio layer fades out): the outro has its own sound.
         setLiveMedia: (id, from = null) =>
           set((s) => {
-            const outro = !!id && id !== s.live.mediaId && !!s.media.find((m) => m.id === id)?.outro;
-            // An outro takes the screen to itself: the slide, music, messages, announcements, logo and video input go.
-            const live = outro ? clearLive(s.live, ['slide', 'audio', 'messages', 'announcements', 'logo', 'videoInput']) : s.live;
+            const item = id && id !== s.live.mediaId ? s.media.find((m) => m.id === id) : undefined;
+            // An outro takes the screen to itself: the slide, messages, announcements, logo and video input go,
+            // and the music does too, as the outro has its own sound. A muted one doesn't: the music plays on.
+            const live = item?.outro
+              ? clearLive(s.live, ['slide', 'messages', 'announcements', 'logo', 'videoInput', ...(item.muted ? [] : (['audio'] as const))])
+              : s.live;
             return {
               live: {
                 ...live,
@@ -2238,7 +2246,9 @@ export const useStore = create<AppState>()(
           const s = get();
           if (s.settings.logoMediaId && s.media.some((m) => m.id === s.settings.logoMediaId))
             set((st) => ({ live: { ...clearLive(st.live, ['slide', 'media']), logo: true } }));
-          if (s.settings.outroPlaylistId) startAudioPlaylist(s, s.settings.outroPlaylistId);
+          // Playing already (it went on under a muted outro), it carries on.
+          const playlistId = s.settings.outroPlaylistId;
+          if (playlistId && !(s.live.audioId && s.live.audioFrom === playlistId)) startAudioPlaylist(s, playlistId);
         },
         toggleLogo: () => set((s) => ({ live: { ...s.live, logo: !s.live.logo } })),
         pressLogo: () =>

@@ -509,6 +509,7 @@ const LABELS: Record<string, string | ((args: unknown[]) => string)> = {
       ],
       'Rename Media',
     ),
+  muteMedia: ([, muted]) => (muted ? 'Mute' : 'Unmute'),
   createMediaPlaylist: 'New Media Playlist',
   renameMediaPlaylist: 'Rename Media Playlist',
   deleteMediaPlaylist: 'Delete Media Playlist',

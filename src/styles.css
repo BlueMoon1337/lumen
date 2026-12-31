@@ -1547,6 +1547,13 @@ body.resizing-y * {
   background: #000;
 }
 
+.media-muted {
+  display: inline-block;
+  height: 11px;
+  margin-right: 3px;
+  vertical-align: -2px;
+}
+
 .media-kind {
   position: absolute;
   right: 4px;
@@ -5337,6 +5344,11 @@ body.resizing-y * {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
+}
+
+.np-muted {
+  display: flex;
+  color: var(--text-3);
 }
 
 .np-time {

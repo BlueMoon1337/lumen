@@ -622,8 +622,15 @@ export function presentationsMenu(ids: string[]): ContextEntries {
 export function mediaSelectionMenu(items: MediaItem[], playlistId?: string | null, tab?: SpecialTab | null): ContextEntries {
   const s = st();
   const ids = items.map((m) => m.id);
+  const videos = items.filter((m) => m.kind === 'video');
+  const muted = videos.filter((m) => m.muted);
   return [
     { label: `${items.length} Items`, disabled: true, action: () => {} },
+    videos.length > 0 && {
+      label: muted.length && muted.length < videos.length ? 'Mute the Rest' : 'Mute',
+      checked: muted.length === videos.length,
+      action: () => s.muteMedia(ids, muted.length < videos.length),
+    },
     {
       label: 'Tabs',
       submenu: () =>
@@ -699,6 +706,7 @@ export function mediaMenu(m: MediaItem, playlistId?: string | null, tab?: Specia
     ...(useMissingMedia.getState().ids.includes(m.id) ? missingEntries(m) : []),
     { label: live ? 'Clear from Screen' : 'Show on Media Layer', action: () => s.setLiveMedia(live ? null : m.id, playlistId ?? null) },
     m.kind === 'video' && { label: 'When It Ends', submenu: () => playbackEntries(m.id).slice(1) },
+    m.kind === 'video' && { label: 'Mute', checked: !!m.muted, action: () => s.muteMedia([m.id], !m.muted) },
     // The media bin's own tabs, by hand: ticked ones it's in; choosing one adds it or takes it out.
     {
       label: 'Tabs',

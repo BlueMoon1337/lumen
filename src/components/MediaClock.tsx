@@ -38,6 +38,13 @@ export function videoPlace({ endsAt, remainingMs }: VideoClock, duration: number
 export { liveVideoElement } from '../liveVideo';
 
 /**
+ * A muted video's volume: far too low to hear, but not nothing, nor the player's own muting. A web
+ * view may stop a player without any sound while its window is minimized or covered, and this one
+ * keeps the video's time.
+ */
+const SILENT = 1e-9;
+
+/**
  * Whether a video's picture plays here: the clock plays only its sound, so one it can't play may
  * still show (its sound in a format this computer can't play). Undecided after a while: it plays.
  */
@@ -177,19 +184,17 @@ export function MediaClock() {
     useVideoClock.setState({ ...next, endedAt: null });
   };
 
-  // A countdown's sound goes down with it over its last seconds (Countdown Fade's videos switch).
+  // Muted in the media bin, it has no sound. Otherwise a countdown's goes down with it over its last
+  // seconds (Countdown Fade's videos switch).
   const fadeOut = useStore((s) => (item?.countdown && countdownFade(s.settings).videos ? countdownFade(s.settings).seconds : 0));
+  const muted = !!item?.muted;
   useEffect(() => {
     const v = ref.current;
-    if (!v || !fadeOut || !media) return;
-    const stop = every(50, () => {
-      if (Number.isFinite(v.duration) && v.duration > 0) setVolume(v, countdownVolume(v.duration - v.currentTime, fadeOut));
-    });
-    return () => {
-      stop();
-      setVolume(v, 1);
-    };
-  }, [fadeOut, media]);
+    if (!v || !media) return;
+    const set = () => setVolume(v, muted ? SILENT : countdownVolume(v.duration - v.currentTime, fadeOut));
+    set();
+    return fadeOut && !muted ? every(50, set) : undefined;
+  }, [fadeOut, media, muted]);
 
   useEffect(() => {
     setLiveVideoElement(ref.current);

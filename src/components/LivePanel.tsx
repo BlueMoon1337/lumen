@@ -170,6 +170,11 @@ function VideoTransport() {
     <div className="np-row np-video">
       <Icon name="video" size={14} />
       <span className="np-name">{video.name}</span>
+      {video.muted && (
+        <span className="np-muted" title="Muted: right-click it in the media bin ▸ Mute turns its sound back on">
+          <Icon name="muted" size={14} />
+        </span>
+      )}
       <span className="np-time" title="Played / left">
         {time(status.time)} / −{time(Math.max(0, status.duration - status.time))}
       </span>

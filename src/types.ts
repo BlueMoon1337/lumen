@@ -299,6 +299,8 @@ export interface MediaItem {
   loop?: boolean;
   /** Video: what happens when it ends. Loop when unset. */
   playback?: VideoPlayback;
+  /** Video: its own sound stays off, so it doesn't play over the music. Its picture shows as ever. */
+  muted?: boolean;
   /** Video: a countdown, in the media bin's Countdowns tab; music fades out as it ends (src/countdowns.ts). */
   countdown?: boolean;
   /** Video: an outro (for the end of the service), in the media bin's Outro tab. */

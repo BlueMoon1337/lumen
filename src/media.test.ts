@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFrame } from './frame';
+import type { ContextEntries, ContextEntry } from './components/ContextMenu';
 import { removeFromTab } from './components/deleting';
+import { mediaMenu, mediaSelectionMenu } from './components/menus';
 import { extensionsOf } from './components/ui';
 import { isBackgroundName, isLogoName, isOutroName } from './countdowns';
 import { anew, gifStops } from './media';
@@ -185,6 +187,54 @@ describe('reordering', () => {
   });
 });
 
+describe('muting', () => {
+  const muted = () =>
+    s()
+      .media.filter((m) => m.muted)
+      .map((m) => m.id);
+
+  it('turns off the sound of the videos chosen, and nothing else about them', () => {
+    const before = s().media;
+    s().muteMedia(['v2', 'i1', 'v3'], true);
+    // A picture has no sound to turn off.
+    expect(muted()).toEqual(['v2', 'v3']);
+    expect(s().media.find((m) => m.id === 'v2')).toEqual({ ...video('v2', { playback: 'stop' }), muted: true });
+    s().muteMedia(['v2'], false);
+    expect(muted()).toEqual(['v3']);
+    s().muteMedia(['v3'], false);
+    expect(s().media).toEqual(before);
+  });
+
+  it('leaves the live video where it is on the screens', () => {
+    s().setLiveMedia('v2');
+    const before = JSON.stringify(buildFrame(s()));
+    s().muteMedia(['v2'], true);
+    expect(JSON.stringify(buildFrame(s()))).toBe(before);
+  });
+
+  it('is offered for videos, one or several at a time', () => {
+    vi.stubGlobal('window', {});
+    const entry = (entries: ContextEntries) =>
+      entries.find(
+        (e): e is Extract<ContextEntry, { action: () => void }> => !!e && typeof e !== 'string' && 'action' in e && /^Mute/.test(e.label),
+      );
+    const items = (...ids: string[]) => ids.map((id) => s().media.find((m) => m.id === id)!);
+    expect(entry(mediaMenu(items('i1')[0]))).toBeUndefined();
+    expect(entry(mediaMenu(items('v1')[0]))).toMatchObject({ label: 'Mute', checked: false });
+    entry(mediaMenu(items('v1')[0]))!.action();
+    expect(entry(mediaMenu(items('v1')[0]))).toMatchObject({ label: 'Mute', checked: true });
+    // Several: the rest join the ones that are; muted all, they come back.
+    expect(entry(mediaSelectionMenu(items('v1', 'i1', 'v2')))).toMatchObject({ label: 'Mute the Rest', checked: false });
+    entry(mediaSelectionMenu(items('v1', 'i1', 'v2')))!.action();
+    expect(muted()).toEqual(['v1', 'v2']);
+    expect(entry(mediaSelectionMenu(items('v1', 'i1', 'v2')))).toMatchObject({ label: 'Mute', checked: true });
+    entry(mediaSelectionMenu(items('v1', 'i1', 'v2')))!.action();
+    expect(muted()).toEqual([]);
+    expect(entry(mediaSelectionMenu([...items('i1'), { ...items('i1')[0], id: 'i2' }]))).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('when the outro ends', () => {
   it('does what the video says when there is no logo to show', () => {
     useStore.setState({ media: [video('out', { outro: true, playback: 'clear' })] });
@@ -247,6 +297,21 @@ describe('outros', () => {
     s().setVideoInput({ deviceId: 'cam', label: 'Camera' } as never);
     s().playOutro();
     expect(s().live).toMatchObject({ mediaId: 'v3', slide: null, audioId: null, messageId: null, videoInput: null, logo: false });
+  });
+
+  it('leave the music playing when they’re muted', () => {
+    s().markMedia('outro', 'v3', true);
+    useStore.setState({ media: [...s().media, { id: 'tune', name: 'Tune', kind: 'audio', mime: 'audio/mpeg' }] });
+    s().muteMedia(['v3'], true);
+    s().goLive(s().createPresentation({ title: 'Song' }, 'Amazing grace'), 0);
+    s().playAudio('tune');
+    s().setLiveMedia('v3');
+    expect(s().live).toMatchObject({ mediaId: 'v3', slide: null, audioId: 'tune' });
+    // With its sound back, it starts alone.
+    s().setLiveMedia('v1');
+    s().muteMedia(['v3'], false);
+    s().setLiveMedia('v3');
+    expect(s().live).toMatchObject({ mediaId: 'v3', audioId: null });
   });
 
   it('leave the media bin alone when removed from the Countdowns or Outro tab', () => {
@@ -379,6 +444,29 @@ describe('after the outro', () => {
     s().setLiveMedia('v3');
     s().mediaEnded();
     expect(s().live).toMatchObject({ logo: false, audioId: null });
+  });
+
+  it('go on with the chosen playlist when it already plays, under a muted one', () => {
+    const track = (id: string): MediaItem => ({ id, name: id, kind: 'audio', mime: 'audio/mpeg' });
+    useStore.setState({ media: [...s().media, track('one'), track('two'), track('other')], audioPlaylists: [] });
+    s().setActiveMedia('outro', 'v1');
+    s().setActiveMedia('logo', 'i1');
+    s().muteMedia(['v1'], true);
+    const pl = s().createAudioPlaylist('After service');
+    s().addToAudioPlaylist(pl, ['one', 'two']);
+    s().updateSettings({ logoAfterOutro: true, outroPlaylistId: pl });
+    s().playAudio('two', pl);
+    const restarts = s().live.audioRestart;
+    s().playOutro();
+    s().mediaEnded();
+    expect(s().live).toMatchObject({ mediaId: null, logo: true, audioId: 'two', audioFrom: pl, audioRestart: restarts });
+    // Other music gives way to it.
+    s().playAudio('other');
+    s().playOutro();
+    expect(s().live.audioId).toBe('other');
+    s().mediaEnded();
+    expect(s().live).toMatchObject({ audioId: 'one', audioFrom: pl });
+    s().updateSettings({ logoAfterOutro: false, outroPlaylistId: undefined });
   });
 });
 
