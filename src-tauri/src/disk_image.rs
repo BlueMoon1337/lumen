@@ -1,6 +1,6 @@
 //! Settings ▸ Updates ▸ Install from Disk Image… (Mac): a whole new Lumen app, from a disk image —
 //! a release's (Lumen_<version>_universal.dmg) or one Export Lumen made — for when the Update
-//! button can't be used. The disk image is opened out of sight, its Lumen checked (that it's Lumen,
+//! button can't be used. A copy of the disk image is opened out of sight, its Lumen checked (that it's Lumen,
 //! that it runs on this Mac, and its version), copied next to this one and put in its place, as the
 //! Update button does; macOS asks for an administrator's password if this Lumen can't be replaced
 //! otherwise. Lumen then restarts as the new one. Libraries, media and settings aren't touched.
@@ -14,6 +14,8 @@
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::AppHandle;
@@ -204,67 +206,157 @@ fn fresh_dir(dir: &Path, what: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Where `hdiutil attach -plist` says a disk image is: `ours` when it opened it there, or where
-/// it was already open (from Finder, say), which hdiutil gives instead of opening it again.
-fn mounted_at(plist: &str, ours: &Path) -> Option<PathBuf> {
-    let points: Vec<PathBuf> = plist_strings(plist, "mount-point").into_iter().map(PathBuf::from).collect();
-    points.iter().find(|p| *p == ours).or(points.first()).cloned()
+/// A disk image's own device ("/dev/disk4"), from what `hdiutil attach -plist` says: the first of
+/// its disks, whose parts ("/dev/disk4s1") and, with APFS, one macOS makes up ("/dev/disk5") follow.
+fn device_of(plist: &str) -> Option<String> {
+    plist_strings(plist, "dev-entry")
+        .iter()
+        .filter_map(|d| d.strip_prefix("/dev/disk")?.split('s').next()?.parse::<u32>().ok())
+        .min()
+        .map(|n| format!("/dev/disk{n}"))
 }
 
-/// A disk image opened out of sight (not on the desktop or in Finder), closed again when dropped
-/// if it was this that opened it.
+/// Whether something (a disk image) is open on a folder: it's on another disk than the one it's in.
+#[cfg(unix)]
+fn is_open_on(folder: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let disk = |p: &Path| std::fs::metadata(p).map(|m| m.dev()).ok();
+    let (own, around) = (disk(folder), folder.parent().and_then(disk));
+    own.is_some() && around.is_some() && own != around
+}
+
+/// The temporary folder, by the name macOS gives it itself: it's in /var, a link to /private/var.
+#[cfg(target_os = "macos")]
+fn temp_dir() -> PathBuf {
+    let temp = std::env::temp_dir();
+    temp.canonicalize().unwrap_or(temp)
+}
+
+/// The start of the names of the folders disk images are opened in, in the temporary folder.
+#[cfg(target_os = "macos")]
+const FOLDER: &str = "disk-image";
+/// In one of them: the copy of the disk image, and the folder it's opened on.
+#[cfg(target_os = "macos")]
+const COPY: &str = "Lumen.dmg";
+#[cfg(target_os = "macos")]
+const VOLUME: &str = "volume";
+
+/// A disk image opened out of sight (not on the desktop or in Finder), and closed when dropped.
+/// It's a copy that's opened: macOS opens a disk image only once, so one that's open already (in
+/// Finder, say) can't be opened here too ("Resource busy").
 #[cfg(target_os = "macos")]
 struct Mounted {
-    at: PathBuf,
-    ours: Option<PathBuf>,
+    dir: PathBuf,
+    device: Option<String>,
 }
 
 #[cfg(target_os = "macos")]
 impl Mounted {
     fn open(image: &Path) -> Result<Self, String> {
-        let point = fresh_dir(&std::env::temp_dir(), "disk-image")?;
-        let out = Command::new("/usr/bin/hdiutil")
-            .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-plist", "-mountpoint"])
-            .arg(&point)
-            .arg(image)
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|e| e.to_string())?;
-        let at = mounted_at(&String::from_utf8_lossy(&out.stdout), &point);
-        let Some(at) = at.filter(|_| out.status.success()) else {
-            let _ = std::fs::remove_dir(&point);
-            let said = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(format!(
-                "That disk image couldn’t be opened{}",
-                if said.is_empty() { ".".into() } else { format!(": {said}") }
-            ));
+        let temp = temp_dir();
+        close_left_open(&temp);
+        let mut mounted = Self {
+            dir: fresh_dir(&temp, FOLDER)?,
+            device: None,
         };
-        if at != point {
-            let _ = std::fs::remove_dir(&point);
+        let (copy, volume) = (mounted.dir.join(COPY), mounted.volume());
+        std::fs::copy(image, &copy).map_err(|e| format!("That disk image couldn’t be read: {e}"))?;
+        std::fs::create_dir(&volume).map_err(|e| e.to_string())?;
+        let busy = |said: &str| said.contains("busy") || said.contains("unavailable");
+        let mut said = String::new();
+        // macOS can be busy with another disk image for a moment.
+        for wait in [0, 1, 2] {
+            std::thread::sleep(Duration::from_secs(wait));
+            let out = Command::new("/usr/bin/hdiutil")
+                .args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-plist", "-mountpoint"])
+                .arg(&volume)
+                .arg(&copy)
+                .stdin(Stdio::null())
+                .output()
+                .map_err(|e| e.to_string())?;
+            if out.status.success() {
+                mounted.device = device_of(&String::from_utf8_lossy(&out.stdout));
+                return match is_open_on(&volume) {
+                    true => Ok(mounted),
+                    false => Err("There’s nothing on that disk image that can be opened.".into()),
+                };
+            }
+            said = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            if !busy(&said) {
+                break;
+            }
         }
-        Ok(Self {
-            ours: (at == point).then_some(point),
-            at,
+        Err(match said.as_str() {
+            "" => "That disk image couldn’t be opened.".into(),
+            s if busy(s) => "macOS is too busy to open that disk image. Try again in a minute, or restart the Mac.".into(),
+            s => format!("That disk image couldn’t be opened: {s}"),
         })
+    }
+
+    /// Where what's on it is.
+    fn volume(&self) -> PathBuf {
+        self.dir.join(VOLUME)
     }
 }
 
 #[cfg(target_os = "macos")]
 impl Drop for Mounted {
     fn drop(&mut self) {
-        let Some(point) = &self.ours else { return };
-        let detach = |force: bool| {
-            let mut c = Command::new("/usr/bin/hdiutil");
-            c.args(["detach", "-quiet"]).arg(point);
-            if force {
-                c.arg("-force");
-            }
-            c.status().is_ok_and(|s| s.success())
+        close(&self.dir, self.device.as_deref());
+    }
+}
+
+/// Closes the disk image opened in `dir`, and removes its copy. (By its folder, or by its device
+/// when nothing on it could be opened.)
+#[cfg(target_os = "macos")]
+fn close(dir: &Path, device: Option<&str>) {
+    let volume = dir.join(VOLUME);
+    // macOS may be looking at what's on it, for a moment: then it's tried again, and at last
+    // closed all the same.
+    for (wait, force) in [(0, false), (500, false), (1000, true), (2000, true)] {
+        std::thread::sleep(Duration::from_millis(wait));
+        let closed = match (is_open_on(&volume), device) {
+            (true, _) => detach(volume.as_os_str(), force),
+            (false, Some(device)) => detach(device.as_ref(), force),
+            (false, None) => true,
         };
-        if !detach(false) {
-            detach(true);
+        if closed {
+            break;
         }
-        let _ = std::fs::remove_dir(point);
+    }
+    // One by one: nothing on a disk image that's still open is touched.
+    let _ = std::fs::remove_dir(&volume);
+    let _ = std::fs::remove_file(dir.join(COPY));
+    let _ = std::fs::remove_dir(dir);
+}
+
+#[cfg(target_os = "macos")]
+fn detach(what: &std::ffi::OsStr, force: bool) -> bool {
+    let mut command = Command::new("/usr/bin/hdiutil");
+    command.args(["detach", "-quiet"]).arg(what);
+    if force {
+        command.arg("-force");
+    }
+    command.status().is_ok_and(|s| s.success())
+}
+
+/// Closes what an earlier Lumen left open: one that was quit in the middle, or one before 1.0.55,
+/// which never closed them (and had them open on the folder itself).
+#[cfg(target_os = "macos")]
+fn close_left_open(temp: &Path) {
+    let (any, own) = (format!(".lumen-{FOLDER}-"), format!(".lumen-{FOLDER}-{}-", std::process::id()));
+    for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with(&any) || name.starts_with(&own) {
+            continue;
+        }
+        let dir = entry.path();
+        if is_open_on(&dir) {
+            detach(dir.as_os_str(), true);
+            let _ = std::fs::remove_dir(&dir);
+        } else {
+            close(&dir, None);
+        }
     }
 }
 
@@ -428,6 +520,14 @@ fn identifier(app: &AppHandle) -> String {
     app.config().identifier.clone()
 }
 
+/// Puts the Lumen on a disk image in place of `target`.
+#[cfg(target_os = "macos")]
+fn install_from(image: &Path, identifier: &str, target: &Path) -> Result<(), String> {
+    let mounted = Mounted::open(image)?;
+    let (new, _) = find_app(&mounted.volume(), identifier)?;
+    install_app(&new, target)
+}
+
 /// Opens a disk image chosen in an Open panel and says what installing its Lumen would do.
 #[tauri::command]
 pub async fn check_disk_image(
@@ -444,7 +544,7 @@ pub async fn check_disk_image(
         let (native, version) = tauri::async_runtime::spawn_blocking(move || {
             replaceable(&target)?;
             let mounted = Mounted::open(&image)?;
-            let (found, info) = find_app(&mounted.at, &identifier(&handle))?;
+            let (found, info) = find_app(&mounted.volume(), &identifier(&handle))?;
             let version = version_of(handle.config(), &found, &info);
             Ok::<_, String>((info.version, version))
         })
@@ -467,13 +567,9 @@ pub async fn install_disk_image(app: AppHandle, opened: tauri::State<'_, crate::
     {
         let target = this_app()?;
         let id = identifier(&app);
-        tauri::async_runtime::spawn_blocking(move || {
-            let mounted = Mounted::open(&image)?;
-            let (new, _) = find_app(&mounted.at, &id)?;
-            install_app(&new, &target)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        tauri::async_runtime::spawn_blocking(move || install_from(&image, &id, &target))
+            .await
+            .map_err(|e| e.to_string())??;
         crate::updates::restart(&app);
         Ok(())
     }
@@ -536,26 +632,32 @@ mod tests {
     }
 
     #[test]
-    fn finds_where_a_disk_image_opened() {
-        let plist = |points: &[&str]| {
-            let entities: String = points
+    fn knows_a_disk_images_device() {
+        let plist = |devices: &[&str]| {
+            let parts: String = devices
                 .iter()
-                .map(|p| {
-                    format!("<dict><key>content-hint</key><string>Apple_HFS</string><key>mount-point</key><string>{p}</string></dict>")
-                })
+                .map(|d| format!("<dict><key>content-hint</key><string>Apple_HFS</string><key>dev-entry</key><string>{d}</string></dict>"))
                 .collect();
-            format!(
-                "<plist version=\"1.0\"><dict><key>system-entities</key><array><dict><key>content-hint</key><string>GUID_partition_scheme</string></dict>{entities}</array></dict></plist>"
-            )
+            format!("<plist version=\"1.0\"><dict><key>system-entities</key><array>{parts}</array></dict></plist>")
         };
-        let ours = Path::new("/tmp/.lumen-disk-image-1-0");
-        assert_eq!(mounted_at(&plist(&["/tmp/.lumen-disk-image-1-0"]), ours).as_deref(), Some(ours));
-        // Already open in Finder: where it is, not ours.
+        let device = |devices: &[&str]| device_of(&plist(devices));
+        assert_eq!(device(&["/dev/disk4", "/dev/disk4s1"]).as_deref(), Some("/dev/disk4"));
+        // Listed in another order, and with the disk macOS makes up for an APFS one.
         assert_eq!(
-            mounted_at(&plist(&["/Volumes/Lumen &amp; Co"]), ours),
-            Some(PathBuf::from("/Volumes/Lumen & Co"))
+            device(&["/dev/disk11s1", "/dev/disk10s1", "/dev/disk11", "/dev/disk10"]).as_deref(),
+            Some("/dev/disk10")
         );
-        assert_eq!(mounted_at(&plist(&[]), ours), None);
+        assert_eq!(device(&[]), None);
+    }
+
+    #[test]
+    fn knows_a_folder_with_a_disk_image_open_on_it() {
+        let dir = temp("open-on");
+        assert!(!is_open_on(&dir));
+        assert!(!is_open_on(&dir.join("missing")));
+        // A disk of its own on every system the tests run on.
+        assert!(is_open_on(Path::new("/dev")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -592,6 +694,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_os = "macos", ignore = "its made-up app isn’t signed; on_a_mac has ones that are")]
     fn finds_the_lumen_on_a_disk_image() {
         let volume = temp("volume");
         let here = if std::env::consts::ARCH == "aarch64" {
@@ -685,5 +788,158 @@ mod tests {
             command,
             r"mv -f '/Applications/Lumen.app' '/tmp/old.app' && { mv -f '/tmp/it'\''s new.app' '/Applications/Lumen.app' || { mv -f '/tmp/old.app' '/Applications/Lumen.app'; exit 1; }; } && rm -rf '/tmp/old.app'"
         );
+    }
+
+    /// With real disk images, which only a Mac makes and opens.
+    #[cfg(target_os = "macos")]
+    mod on_a_mac {
+        use super::*;
+
+        const LUMEN: &str = "app.lumen.presenter";
+
+        /// They take turns: opening a disk image closes the ones left open, another test's too.
+        fn alone() -> std::sync::MutexGuard<'static, ()> {
+            static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            TURN.lock().unwrap_or_else(|e| e.into_inner())
+        }
+
+        fn run(command: &mut Command) -> String {
+            let out = command.stdin(Stdio::null()).output().unwrap();
+            assert!(out.status.success(), "{command:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        }
+
+        fn hdiutil(args: &[&str], path: &Path) -> String {
+            run(Command::new("/usr/bin/hdiutil").args(args).arg(path))
+        }
+
+        /// The disk images open now, wherever they were opened from.
+        fn open_now() -> String {
+            run(Command::new("/usr/bin/hdiutil").arg("info"))
+        }
+
+        /// A small Lumen, signed as the released ones are.
+        fn signed_app(dir: &Path, version: &str) -> PathBuf {
+            let program = std::fs::read("/usr/bin/true").unwrap();
+            let app = fake_app(dir, "Lumen.app", LUMEN, version, &program);
+            run(Command::new("/bin/chmod").arg("755").arg(app.join("Contents/MacOS/lumen")));
+            run(Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&app));
+            app
+        }
+
+        /// A disk image with one on it, laid out as Lumen's own.
+        fn disk_image(dir: &Path, version: &str) -> PathBuf {
+            let stage = dir.join("stage");
+            std::fs::create_dir_all(&stage).unwrap();
+            signed_app(&stage, version);
+            std::os::unix::fs::symlink("/Applications", stage.join("Applications")).unwrap();
+            let image = dir.join("Lumen test.dmg");
+            run(Command::new("/usr/bin/hdiutil")
+                .args([
+                    "create",
+                    "-quiet",
+                    "-ov",
+                    "-format",
+                    "UDZO",
+                    "-fs",
+                    "HFS+",
+                    "-volname",
+                    "Lumen test",
+                    "-srcfolder",
+                ])
+                .arg(&stage)
+                .arg(&image));
+            image
+        }
+
+        #[test]
+        fn opens_a_disk_image_again_and_again() {
+            let _turn = alone();
+            let dir = temp("again");
+            let image = disk_image(&dir, "1.0.99");
+            for _ in 0..3 {
+                let mounted = Mounted::open(&image).unwrap();
+                let folder = mounted.dir.clone();
+                assert_eq!(find_app(&mounted.volume(), LUMEN).unwrap().1.version, "1.0.99");
+                assert!(open_now().contains(&*folder.to_string_lossy()));
+                drop(mounted);
+                assert!(!folder.exists() && !open_now().contains(&*folder.to_string_lossy()), "left open");
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn opens_one_thats_open_in_finder() {
+            let _turn = alone();
+            let dir = temp("finder");
+            let image = disk_image(&dir, "1.0.99");
+            let said = hdiutil(&["attach", "-nobrowse", "-plist"], &image);
+            let finders = PathBuf::from(plist_string(&said, "mount-point").unwrap());
+            let mounted = Mounted::open(&image).unwrap();
+            assert_eq!(find_app(&mounted.volume(), LUMEN).unwrap().1.version, "1.0.99");
+            drop(mounted);
+            assert!(finders.join("Lumen.app").exists(), "Finder’s was closed");
+            hdiutil(&["detach", "-force"], &finders);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn closes_what_an_earlier_lumen_left_open() {
+            let _turn = alone();
+            let dir = temp("left-open");
+            let image = disk_image(&dir, "1.0.99");
+            // As 1.0.38 to 1.0.54 left them, opened on the folder itself; and as one quit in the middle does.
+            let old = temp_dir().join(format!(".lumen-{FOLDER}-1-0"));
+            let new = temp_dir().join(format!(".lumen-{FOLDER}-1-1"));
+            std::fs::create_dir_all(&old).unwrap();
+            std::fs::create_dir_all(new.join(VOLUME)).unwrap();
+            std::fs::copy(&image, new.join(COPY)).unwrap();
+            let point = |p: &Path| p.to_string_lossy().into_owned();
+            hdiutil(&["attach", "-nobrowse", "-readonly", "-mountpoint", &point(&old)], &image);
+            hdiutil(
+                &["attach", "-nobrowse", "-readonly", "-mountpoint", &point(&new.join(VOLUME))],
+                &new.join(COPY),
+            );
+            assert!(is_open_on(&old) && is_open_on(&new.join(VOLUME)));
+            drop(Mounted::open(&image).unwrap());
+            assert!(!old.exists() && !new.exists());
+            assert!(!open_now().contains(&format!(".lumen-{FOLDER}-1-")));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn installs_the_lumen_on_a_disk_image() {
+            let _turn = alone();
+            let dir = temp("from-image");
+            let image = disk_image(&dir, "1.0.99");
+            let installed = dir.join("Applications");
+            std::fs::create_dir_all(&installed).unwrap();
+            let target = signed_app(&installed, "1.0.54");
+            // Looked at first, as the operator is asked in between.
+            drop(Mounted::open(&image).unwrap());
+            install_from(&image, LUMEN, &target).unwrap();
+            assert_eq!(read_info(&target).unwrap().version, "1.0.99");
+            signature_intact(&target).unwrap();
+            assert_eq!(std::fs::read_dir(&installed).unwrap().count(), 1);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// LUMEN_DMG=….dmg LUMEN_APP=/Applications/Lumen.app cargo test --lib released -- --ignored
+        #[test]
+        #[ignore = "puts a released Lumen in place of the one given"]
+        fn installs_a_released_lumen() {
+            let _turn = alone();
+            let path = |name: &str| PathBuf::from(std::env::var(name).unwrap());
+            let (image, target) = (path("LUMEN_DMG"), path("LUMEN_APP"));
+            let mounted = Mounted::open(&image).unwrap();
+            let version = find_app(&mounted.volume(), LUMEN).unwrap().1.version;
+            drop(mounted);
+            println!("{} was {}", target.display(), read_info(&target).unwrap().version);
+            install_from(&image, LUMEN, &target).unwrap();
+            println!("and is {version} now");
+            assert_eq!(read_info(&target).unwrap().version, version);
+            signature_intact(&target).unwrap();
+            assert!(!open_now().contains(&format!(".lumen-{FOLDER}-")), "left open");
+        }
     }
 }
