@@ -4,12 +4,12 @@ import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
 import { liveVideoElement } from '../liveVideo';
 import { parseRich, plainText } from '../richText';
-import { anew, useMedia, type LoadedMedia } from '../media';
+import { anew, loadMedia, useMedia, type LoadedMedia } from '../media';
 import { every } from '../steadyTimer';
 import { backdropOf, toFrameBackground } from '../theme';
 import { DEFAULT_TRANSITION, directionOf, easingCss } from '../transitions';
 import { maskClip } from '../looks';
-import { useThumbnail, type ThumbnailSize } from '../thumbnails';
+import { THUMBNAIL_WIDTHS, useSmallCopy, useThumbnail, type ThumbnailSize } from '../thumbnails';
 import type {
   FrameBackground,
   OutputFrame,
@@ -34,6 +34,9 @@ export function wholePlace(width: number, height: number) {
   return { x: (CANVAS_W - w) / 2, y: (CANVAS_H - h) / 2, w, h };
 }
 
+/** How much smaller than it's laid out what's on a canvas is shown (a slide on a stage layout: by both). */
+const Zoom = createContext(1);
+
 /**
  * Lays out children on a 1920x1080 canvas and scales it to fit the parent,
  * so thumbnails, monitors and outputs all wrap text identically.
@@ -52,6 +55,7 @@ export function ScaledCanvas({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
+  const zoom = useContext(Zoom) * scale;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -64,7 +68,7 @@ export function ScaledCanvas({
   return (
     <div ref={ref} className={`scaled-canvas ${className}`}>
       <div className="canvas" style={{ width, height, transform: `translate(-50%, -50%) scale(${scale})` }}>
-        {scale > 0 && children}
+        {scale > 0 && <Zoom.Provider value={zoom}>{children}</Zoom.Provider>}
       </div>
     </div>
   );
@@ -434,6 +438,39 @@ function sidesOf(width: number, height: number, color: string) {
   return `linear-gradient(${across}, ${color} ${side}px, transparent ${side}px ${far}px, ${color} ${far}px)`;
 }
 
+/**
+ * Whether pictures in here may be small copies of their files, as long as they're shown no larger than those
+ * are: in a slide's thumbnail, and the operator's preview. A web view may decode a file at its full size
+ * however small it's shown, and a photo takes some 50 MB that way.
+ */
+export const SmallCopies = createContext(false);
+
+/** An image, or an imported slide's picture. */
+function Picture({ mediaId, media, className }: { mediaId: string; media: LoadedMedia; className: string }) {
+  const width = useContext(Zoom) * CANVAS_W * window.devicePixelRatio;
+  const small = useContext(SmallCopies) && width <= THUMBNAIL_WIDTHS.slide;
+  const copy = useSmallCopy(small ? mediaId : null, media);
+  const found = !small || copy === null ? media.url : copy?.url;
+  // What it showed until then stays while the next is looked for.
+  const shown = useRef(found);
+  const instead = shown.current !== undefined && shown.current !== found;
+  const url = found ?? shown.current;
+  useEffect(() => void (shown.current = url), [url]);
+  if (!url) return null;
+  return (
+    <img
+      className={className}
+      src={url}
+      // Asked for as the small copy's maker does, so both draw from the file decoded once.
+      crossOrigin={small ? 'anonymous' : undefined}
+      // A small copy, once it's made, takes the file's place without a blink.
+      decoding={instead && copy ? 'sync' : undefined}
+      alt=""
+      draggable={false}
+    />
+  );
+}
+
 /** How many pictures this window's screens have shown. */
 let showings = 0;
 
@@ -443,11 +480,11 @@ let showings = 0;
  * under an announcement), as a picture that fills the screen does. On the screens (`live`), one
  * that plays once plays each time it's shown.
  */
-function ImageFill({ media, live = false }: { media: LoadedMedia; live?: boolean }) {
+function ImageFill({ mediaId, media, live = false }: { mediaId: string; media: LoadedMedia; live?: boolean }) {
   const color = useContext(ScreenColor);
   const [size, setSize] = useState<[number, number] | null>(null);
   const [showing] = useState(() => ++showings);
-  if (!media.whole) return <img className="media-fill" src={media.url} alt="" draggable={false} />;
+  if (!media.whole) return <Picture mediaId={mediaId} media={media} className="media-fill" />;
   return (
     <img
       className="media-fill"
@@ -558,7 +595,7 @@ function MediaFill({
       }}
     />
   ) : (
-    <ImageFill media={media} live />
+    <ImageFill mediaId={mediaId} media={media} live />
   );
 }
 
@@ -914,7 +951,7 @@ export function OutputView({
  * A static slide preview, used for thumbnails and theme swatches. A slide
  * with no background shows a checkerboard, as in ProPresenter, so it reads as
  * transparent over whatever media is playing. `sharp`: big, as on a stage screen,
- * so a video behind it is a frame of the video itself, not its thumbnail.
+ * so what's behind it is the image itself, or a frame of the video, not its thumbnail.
  */
 export function SlidePreview({
   text,
@@ -936,20 +973,33 @@ export function SlidePreview({
   sharp?: boolean;
 }) {
   const fill = backdropOf(theme, { background, media });
-  const Still = sharp ? MediaStill : SlideStill;
+  const small = useContext(SmallCopies) || !sharp;
+  const Still = small ? SlideStill : MediaStill;
   return (
-    <ScaledCanvas>
-      <div className={fill ? 'fill' : 'fill checker'} />
-      {fill?.kind === 'media' ? <Still mediaId={fill.mediaId} /> : fill && <BackgroundFill bg={fill} />}
-      <SlideText text={text} caption={caption} theme={theme} picture={picture} />
-    </ScaledCanvas>
+    <SmallCopies.Provider value={small}>
+      <ScaledCanvas>
+        <div className={fill ? 'fill' : 'fill checker'} />
+        {fill?.kind === 'media' ? <Still mediaId={fill.mediaId} /> : fill && <BackgroundFill bg={fill} />}
+        <SlideText text={text} caption={caption} theme={theme} picture={picture} />
+      </ScaledCanvas>
+    </SmallCopies.Provider>
   );
 }
 
-/** An imported slide's picture, fitted to the slide. */
+/** An imported slide's picture, fitted to the slide. Drawn anew after an edit, the one there was stays until it's loaded. */
 function SlideImage({ mediaId }: { mediaId: string }) {
   const media = useMedia(mediaId);
-  return media ? <img className="media-fill slide-picture" src={media.url} alt="" draggable={false} /> : null;
+  const [last, setLast] = useState({ mediaId, media });
+  useEffect(() => {
+    let alive = true;
+    // (Or found to be missing: then there's nothing to show.)
+    void loadMedia(mediaId).then((m) => alive && setLast({ mediaId, media: m }));
+    return () => {
+      alive = false;
+    };
+  }, [mediaId, media]);
+  const shown = media ? { mediaId, media } : last;
+  return shown.media && <Picture mediaId={shown.mediaId} media={shown.media} className="media-fill slide-picture" />;
 }
 
 /** A still of an image or video (half a second in), for thumbnails: nothing plays. */
@@ -959,7 +1009,7 @@ export function MediaStill({ mediaId }: { mediaId: string }) {
   return media.isVideo ? (
     <Video className="media-fill" src={`${media.url}#t=0.5`} muted preload="metadata" playsInline />
   ) : (
-    <ImageFill media={media} />
+    <ImageFill mediaId={mediaId} media={media} />
   );
 }
 

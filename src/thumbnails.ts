@@ -1,12 +1,12 @@
 /**
- * Small pictures of the media bin's images and videos. A tile drawing the file itself has a 4K
- * image or video to decode, so scrolling through the bin quickly stuttered and left tiles blank;
- * a thumbnail is a small JPEG, made once (a few at a time, in the background), kept in this
- * browser's storage, and drawn at once after that.
+ * Small pictures of the media bin's images and videos, and of what's on slides. A tile drawing the file
+ * itself has a 4K image or video to decode, so scrolling through the bin quickly stuttered and left
+ * tiles blank; a thumbnail is a small JPEG, made once (a few at a time, in the background), kept in
+ * this browser's storage, and drawn at once after that.
  */
 import { useEffect, useState } from 'react';
-import { fileStampOf, loadMedia, mediaChangeListeners } from './media';
-import { canvasBlob } from './pictures';
+import { fileStampOf, loadMedia, mediaChangeListeners, putMediaBlob } from './media';
+import { canvasBlob, canvasFile, releaseCanvas, seeThrough } from './pictures';
 
 export interface Thumbnail {
   url: string;
@@ -21,10 +21,10 @@ interface Saved {
   stamp?: string;
 }
 
-/** How wide each is: for a tile in the media bin, and for a video behind a slide's thumbnail (those go up to 420, twice that on a sharp screen). */
-const WIDTHS = { tile: 384, slide: 960 };
-export type ThumbnailSize = keyof typeof WIDTHS;
-const SIZES = Object.keys(WIDTHS) as ThumbnailSize[];
+/** How wide a slide each fills: one in a tile of the media bin, or in a slide's thumbnail (those go up to 420, twice that on a sharp screen). */
+export const THUMBNAIL_WIDTHS = { tile: 384, slide: 960 };
+export type ThumbnailSize = keyof typeof THUMBNAIL_WIDTHS;
+const SIZES = Object.keys(THUMBNAIL_WIDTHS) as ThumbnailSize[];
 const keyOf = (id: string, size: ThumbnailSize) => (size === 'tile' ? id : `${id}@${size}`);
 
 const DB = 'lumen-thumbnails';
@@ -68,31 +68,66 @@ mediaChangeListeners.add((id, change) => {
   }
 });
 
+/**
+ * How much smaller a picture's thumbnail is: just large enough to fill a slide of this width, whatever its
+ * shape. (A banner is as high as the slide then, and so wide that there's an end to it.)
+ */
+export function thumbnailScale(w: number, h: number, width: number): number {
+  return Math.min(1, Math.max(width / w, (width * 9) / 16 / h), 3840 / Math.max(w, h));
+}
+
 /** Draws a picture into a small JPEG, keeping its shape. */
-async function shrink(source: CanvasImageSource, w: number, h: number, width: number): Promise<Blob> {
-  const scale = Math.min(1, width / w);
+async function shrink(source: CanvasImageSource, w: number, h: number, size: ThumbnailSize): Promise<Blob> {
+  // An SVG that doesn't say its size has none.
+  if (!w || !h) throw new Error('No size');
+  const scale = thumbnailScale(w, h, THUMBNAIL_WIDTHS[size]);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
-  canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
-  const blob = await canvasBlob(canvas, 'image/jpeg', 0.8);
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  // On a slide, what's behind it shows where it's clear, and its words are to be read.
+  const slide = size === 'slide';
+  const blob = await canvasFile(canvas, slide && seeThrough(canvas) ? 'image/png' : 'image/jpeg', slide ? 0.9 : 0.8);
   if (!blob) throw new Error('No thumbnail');
   return blob;
 }
 
-function fromImage(url: string, width: number): Promise<Saved> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.onload = () => shrink(img, img.naturalWidth, img.naturalHeight, width).then((blob) => resolve({ blob }), reject);
-    img.onerror = () => reject(new Error('Image didn’t load'));
-    img.src = url;
-  });
+/** A slide's picture, as Lumen draws it: for the screens, and the small copy that goes with it. */
+export interface SlidePicture {
+  picture: Blob;
+  small?: Blob;
+}
+
+/** The two files of a slide drawn on a canvas, whose memory is freed after. */
+export async function slidePicture(canvas: HTMLCanvasElement, type: string, quality: number): Promise<SlidePicture | null> {
+  try {
+    const picture = await canvasBlob(canvas, type, quality);
+    return picture && { picture, small: await shrink(canvas, canvas.width, canvas.height, 'slide').catch(() => undefined) };
+  } finally {
+    releaseCanvas(canvas);
+  }
+}
+
+/** Stores a slide's picture under `id`, with its small copy. */
+export async function putSlidePicture(id: string, { picture, small }: SlidePicture): Promise<void> {
+  // (Without one, it's made when the slide is first looked at.)
+  if (small) await idb('readwrite', (s) => s.put({ blob: small } satisfies Saved, keyOf(id, 'slide'))).catch(() => {});
+  await putMediaBlob(id, picture);
+}
+
+async function fromImage(url: string, size: ThumbnailSize): Promise<Saved> {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.src = url;
+  // Off to the side: drawn without it, a large photo would hold up the page as it's decoded.
+  await img.decode();
+  return { blob: await shrink(img, img.naturalWidth, img.naturalHeight, size) };
 }
 
 /** A frame half a second in (past a fade from black), and the video's length. */
-function fromVideo(url: string, width: number): Promise<Saved> {
+function fromVideo(url: string, size: ThumbnailSize): Promise<Saved> {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video');
     v.crossOrigin = 'anonymous';
@@ -109,7 +144,7 @@ function fromVideo(url: string, width: number): Promise<Saved> {
     v.onseeked = () => {
       window.clearTimeout(timer);
       const duration = Number.isFinite(v.duration) ? v.duration : undefined;
-      shrink(v, v.videoWidth, v.videoHeight, width)
+      shrink(v, v.videoWidth, v.videoHeight, size)
         .then((blob) => resolve({ blob, duration }), reject)
         .finally(done);
     };
@@ -134,41 +169,53 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** The one kept from before, or null. */
+async function kept(id: string, size: ThumbnailSize): Promise<Thumbnail | null> {
+  const key = keyOf(id, size);
+  const current = sameFile(id);
+  const saved = await idb<Saved | undefined>('readonly', (s) => s.get(key)).catch(() => undefined);
+  if (!saved) return ready.get(key) ?? null;
+  // Made from the file as it was: another file put in its place since (in Finder, while
+  // Lumen was closed) gets a new one. One made before files were told apart takes this file's.
+  await loadMedia(id);
+  const stamp = fileStampOf(id);
+  if (stamp && saved.stamp && saved.stamp !== stamp) return null;
+  if (stamp && !saved.stamp) void idb('readwrite', (s) => s.put({ ...saved, stamp }, key)).catch(() => {});
+  return current() ? use(key, saved) : null;
+}
+
+/** Whether an item's file is still the one it was when this was called. */
+function sameFile(id: string): () => boolean {
+  const gen = generation.get(id) ?? 0;
+  return () => (generation.get(id) ?? 0) === gen;
+}
+
+function use(key: string, { blob, duration }: Saved): Thumbnail {
+  const have = ready.get(key);
+  if (have) return have;
+  const t = { url: URL.createObjectURL(blob), duration };
+  ready.set(key, t);
+  return t;
+}
+
+/** The one kept from before, or a new one; null if it can't be made. */
 function thumbnail(id: string, size: ThumbnailSize): Promise<Thumbnail | null> {
   const key = keyOf(id, size);
   const have = ready.get(key);
   if (have) return Promise.resolve(have);
   let p = making.get(key);
   if (p) return p;
-  const gen = generation.get(id) ?? 0;
-  const current = () => (generation.get(id) ?? 0) === gen;
+  const current = sameFile(id);
   p = (async () => {
-    let saved = await idb<Saved | undefined>('readonly', (s) => s.get(key)).catch(() => undefined);
-    if (saved) {
-      // Made from the file as it was: another file put in its place since (in Finder, while
-      // Lumen was closed) gets a new one. One made before files were told apart takes this file's.
-      await loadMedia(id);
-      const stamp = fileStampOf(id);
-      if (stamp && saved.stamp && saved.stamp !== stamp) saved = undefined;
-      else if (stamp && !saved.stamp) {
-        const adopted: Saved = { ...saved, stamp };
-        saved = adopted;
-        void idb('readwrite', (s) => s.put(adopted, key)).catch(() => {});
-      }
-    }
-    if (!saved) {
-      const media = await loadMedia(id);
-      if (!media) return null;
-      const make = media.isVideo ? fromVideo : fromImage;
-      const made: Saved = { ...(await inTurn(() => make(media.url, WIDTHS[size]))), stamp: fileStampOf(id) };
-      if (!current()) return null;
-      saved = made;
-      void idb('readwrite', (s) => s.put(made, key)).catch(() => {});
-    }
+    const before = await kept(id, size);
+    if (before || !current()) return before;
+    const media = await loadMedia(id);
+    if (!media) return null;
+    const make = media.isVideo ? fromVideo : fromImage;
+    const saved: Saved = { ...(await inTurn(() => make(media.url, size))), stamp: fileStampOf(id) };
     if (!current()) return null;
-    const t = { url: URL.createObjectURL(saved.blob), duration: saved.duration };
-    ready.set(key, t);
-    return t;
+    void idb('readwrite', (s) => s.put(saved, key)).catch(() => {});
+    return use(key, saved);
   })().catch(() => null);
   making.set(key, p);
   // Only a made thumbnail is kept: one that couldn't be made (a video too slow to open, say) is
@@ -193,5 +240,35 @@ export function useThumbnail(id: string, version: unknown, size: ThumbnailSize =
       alive = false;
     };
   }, [id, version, size]);
+  return t;
+}
+
+/** How long a picture's file is shown before its small copy is made: the slides around it are drawn first. */
+const FILE_FIRST_MS = 1000;
+
+/**
+ * The small copy of a picture on a slide (or none, for no picture): undefined while it's looked for,
+ * null if there's none (then show the file itself). It's made then, for the next time, and shown once
+ * it's there.
+ */
+export function useSmallCopy(id: string | null, version: unknown): Thumbnail | null | undefined {
+  const [t, setT] = useState<Thumbnail | null | undefined>(() => (id ? ready.get(keyOf(id, 'slide')) : undefined));
+  useEffect(() => {
+    if (!id) return setT(undefined);
+    const have = ready.get(keyOf(id, 'slide'));
+    setT(have);
+    if (have) return;
+    let alive = true;
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const show = (x: Thumbnail | null) => alive && setT(x);
+    void kept(id, 'slide').then((x) => {
+      show(x);
+      if (alive && !x) later = setTimeout(() => void thumbnail(id, 'slide').then(show), FILE_FIRST_MS);
+    });
+    return () => {
+      alive = false;
+      clearTimeout(later);
+    };
+  }, [id, version]);
   return t;
 }

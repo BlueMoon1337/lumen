@@ -9,7 +9,7 @@ import { count, formatDuration, parseDuration } from '../util';
 import { AudioTab } from './AudioTab';
 import { RandomCountdown } from './RandomCountdown';
 import { FADE_OUT_SECONDS, fadeOutMusic, seekAudio, useAudioFade, useAudioStatus } from './AudioPlayer';
-import { OutputView } from './Canvas';
+import { OutputView, SmallCopies } from './Canvas';
 import { ClearGroupsRow } from './ClearGroups';
 import { openContextMenu } from './ContextMenu';
 import { useMediaStatus } from './MediaClock';
@@ -265,11 +265,13 @@ export function LivePanel() {
         <div className="preview-row">
           <div className="preview">
             {/* The first audience screen's look, or the first stage screen's layout (else the first layout). */}
-            {screen === 'audience' ? (
-              <OutputView frame={frame} look={firstOf(frame.looks)} still={still} />
-            ) : (
-              <StageView frame={frame} layout={firstOf(frame.stageLayouts) ?? firstLayout} />
-            )}
+            <SmallCopies.Provider value>
+              {screen === 'audience' ? (
+                <OutputView frame={frame} look={firstOf(frame.looks)} still={still} />
+              ) : (
+                <StageView frame={frame} layout={firstOf(frame.stageLayouts) ?? firstLayout} />
+              )}
+            </SmallCopies.Provider>
           </div>
           {/* Clear All, as in ProPresenter: a bar down the preview's edge, red while anything is up. */}
           <button
