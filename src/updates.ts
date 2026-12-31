@@ -111,6 +111,26 @@ export function startUpdateChecks(): () => void {
   };
 }
 
+/** Whether version a is after version b ("1.0.10" is after "1.0.9"). */
+export function newerVersion(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split('.').map((n) => parseInt(n, 10) || 0));
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+
+/**
+ * Whether this app can look at a disk image, then install from it (Settings ▸ Updates, Mac). Apps up
+ * to 1.0.54 never close the disk images they open, and macOS won't open one a second time ("Resource
+ * busy"): with an interface update on one of those, Lumen installs from it without a look first.
+ */
+export const looksAtDiskImages = (app: string | undefined): boolean => !!app && newerVersion(app, '1.0.54');
+
+/** What an app says of a disk image it couldn't open, with what to do about one that's open already. */
+export const diskImageError = (said: string): string =>
+  /resource busy/i.test(said)
+    ? 'macOS already has this disk image open. If Finder shows it, eject it there; if not, restart the Mac. Then try again.'
+    : said;
+
 /** "12.3 MB of 40.1 MB" */
 export function progressText(p: { received: number; total: number | null }): string {
   const mb = (n: number) => `${(n / 1_000_000).toFixed(1)} MB`;

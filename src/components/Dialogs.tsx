@@ -4,7 +4,7 @@ import { CROSSFADE_MAX, songCrossfade } from '../countdowns';
 import { inkFor } from '../theme';
 import { RV1909 } from '../bible';
 import { SPLIT_COLORS, splitVerseColors } from '../bibleSlides';
-import { checkForUpdates, useUpdates } from '../updates';
+import { checkForUpdates, diskImageError, looksAtDiskImages, newerVersion, useUpdates } from '../updates';
 import {
   automaticBackups,
   backsUp,
@@ -362,13 +362,6 @@ function UpdatesSection() {
   );
 }
 
-/** Whether version a is after version b ("1.0.10" is after "1.0.9"). */
-const newerVersion = (a: string, b: string) => {
-  const [x, y] = [a, b].map((v) => v.split('.').map((n) => parseInt(n, 10) || 0));
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
-  return false;
-};
-
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -410,26 +403,40 @@ function ZipUpdates() {
     if (!diskImages) return;
     const path = await diskImages.pick();
     if (!path) return;
+    const rest =
+      ' Lumen restarts to finish. Your library, media and settings stay as they are. macOS may ask for an administrator’s password.';
     try {
-      setDiskImageBusy('checking');
-      const found = await diskImages.check(path).finally(() => setDiskImageBusy(null));
-      const ok = await confirmDialog({
-        title: `Install Lumen ${found.version}?`,
-        message:
-          (found.compared === 'newer'
-            ? `It replaces Lumen ${found.current}.`
-            : found.compared === 'same'
-              ? `Lumen ${found.current} is already in use; this installs it again.`
-              : `It’s older than Lumen ${found.current}, which is in use now.`) +
-          (found.kept ? ` The Lumen ${found.kept} update installed from a zip stays in use on it, as it’s newer.` : '') +
-          ' Lumen restarts to finish. Your library, media and settings stay as they are. macOS may ask for an administrator’s password.',
-        confirmLabel: found.compared === 'newer' ? 'Install and Restart' : 'Install Anyway',
-      });
+      let ok: boolean;
+      if (looksAtDiskImages(state?.app)) {
+        setDiskImageBusy('checking');
+        const found = await diskImages.check(path).finally(() => setDiskImageBusy(null));
+        ok = await confirmDialog({
+          title: `Install Lumen ${found.version}?`,
+          message:
+            (found.compared === 'newer'
+              ? `It replaces Lumen ${found.current}.`
+              : found.compared === 'same'
+                ? `Lumen ${found.current} is already in use; this installs it again.`
+                : `It’s older than Lumen ${found.current}, which is in use now.`) +
+            (found.kept ? ` The Lumen ${found.kept} update installed from a zip stays in use on it, as it’s newer.` : '') +
+            rest,
+          confirmLabel: found.compared === 'newer' ? 'Install and Restart' : 'Install Anyway',
+        });
+      } else {
+        ok = await confirmDialog({
+          title: `Install Lumen from “${path.split('/').pop()}”?`,
+          message:
+            'It replaces this Lumen app, whether it’s newer or older.' +
+            (state?.interface ? ` The Lumen ${state.interface} update installed from a zip stays in use on it if it’s newer.` : '') +
+            rest,
+          confirmLabel: 'Install and Restart',
+        });
+      }
       if (!ok) return;
       setDiskImageBusy('installing');
       await diskImages
         .install(path)
-        .catch((e) => alertDialog({ title: 'Couldn’t install Lumen', message: message(e) }))
+        .catch((e) => alertDialog({ title: 'Couldn’t install Lumen', message: diskImageError(message(e)) }))
         .finally(() => setDiskImageBusy(null));
     } catch (e) {
       await alertDialog({ title: 'Disk Image Invalid', message: message(e) });

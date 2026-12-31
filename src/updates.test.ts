@@ -1,5 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkForUpdates, installUpdate, progressText, saveToken, useUpdates } from './updates';
+import {
+  checkForUpdates,
+  diskImageError,
+  installUpdate,
+  looksAtDiskImages,
+  newerVersion,
+  progressText,
+  saveToken,
+  useUpdates,
+} from './updates';
 
 const found = { version: '0.3.0', current: '0.2.0', notes: '- New things', date: '2026-11-01' };
 
@@ -61,5 +70,30 @@ describe('Updates', () => {
   it('shows download progress in megabytes', () => {
     expect(progressText({ received: 12_345_678, total: 40_100_000 })).toBe('12.3 MB of 40.1 MB');
     expect(progressText({ received: 1_000_000, total: null })).toBe('1.0 MB');
+  });
+});
+
+describe('Installing from a disk image', () => {
+  it('compares versions by their numbers', () => {
+    expect(newerVersion('1.0.10', '1.0.9')).toBe(true);
+    expect(newerVersion('1.0.9', '1.0.10')).toBe(false);
+    expect(newerVersion('1.1', '1.0.99')).toBe(true);
+    expect(newerVersion('1.0', '1.0.0')).toBe(false);
+  });
+
+  it('looks at a disk image first only on an app that closes it again', () => {
+    expect(looksAtDiskImages('1.0.38')).toBe(false);
+    expect(looksAtDiskImages('1.0.54')).toBe(false);
+    expect(looksAtDiskImages('1.0.56')).toBe(true);
+    expect(looksAtDiskImages('1.1.0')).toBe(true);
+    // Not known (yet): the way that works on every app.
+    expect(looksAtDiskImages(undefined)).toBe(false);
+  });
+
+  it('says what to do about a disk image that’s open already', () => {
+    const busy = diskImageError('That disk image couldn’t be opened: hdiutil: attach failed - Resource busy');
+    expect(busy).toContain('restart the Mac');
+    expect(busy).not.toContain('hdiutil');
+    expect(diskImageError('There’s no Lumen on that disk image.')).toBe('There’s no Lumen on that disk image.');
   });
 });
