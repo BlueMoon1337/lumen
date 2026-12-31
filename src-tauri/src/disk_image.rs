@@ -570,6 +570,7 @@ pub async fn install_disk_image(app: AppHandle, opened: tauri::State<'_, crate::
         tauri::async_runtime::spawn_blocking(move || install_from(&image, &id, &target))
             .await
             .map_err(|e| e.to_string())??;
+        crate::interface::install_bundled_again(&identifier(&app));
         crate::updates::restart(&app);
         Ok(())
     }

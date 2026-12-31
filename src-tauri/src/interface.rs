@@ -584,6 +584,18 @@ fn bundled_package() -> Option<PathBuf> {
     Some(dir.join(BUNDLED)).filter(|p| p.is_file())
 }
 
+/// Notes which exported copy's interface was installed (see install_bundled).
+const BUNDLED_INSTALLED: &str = "bundled-installed";
+
+/// Has the next Lumen to open install the interface it carries, also if that was installed before and
+/// gone back from since: that Lumen was just put here, to be that version.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn install_bundled_again(identifier: &str) {
+    if let Some(root) = root(identifier) {
+        let _ = fs::remove_file(root.join(BUNDLED_INSTALLED));
+    }
+}
+
 /// An exported copy of Lumen opening for the first time: installs the interface it carries, if
 /// it's newer than what's here (checked like any package).
 fn install_bundled(config: &tauri::Config, native: &str) {
@@ -591,7 +603,7 @@ fn install_bundled(config: &tauri::Config, native: &str) {
     let Ok(bytes) = fs::read(&path) else { return };
     // Only once: after that, Go Back (or a newer update) is the operator's choice, not undone at the next start.
     let Some(root) = root(&config.identifier) else { return };
-    let marker = root.join("bundled-installed");
+    let marker = root.join(BUNDLED_INSTALLED);
     // By what it is (its size, and its version once read), not where the app is: a copy moved to
     // Applications after opening from its disk image mustn't install it again.
     let stamp_of = |version: &str| format!("{version}:{}", bytes.len());
@@ -773,8 +785,12 @@ mod package_tests {
         assert!(load(id, &native, key).is_none());
         assert_eq!(go_back(id).unwrap(), Some(package.manifest.version.clone()));
         assert!(load(id, &native, key).is_some());
-        // Unpacked interfaces from before move into packages.
+        // A Lumen that carries an interface, installed from a disk image, brings it back after Go Back.
         let root = root(id).unwrap();
+        fs::write(root.join(BUNDLED_INSTALLED), "an earlier copy").unwrap();
+        install_bundled_again(id);
+        assert!(!root.join(BUNDLED_INSTALLED).exists());
+        // Unpacked interfaces from before move into packages.
         fs::remove_file(root.join("state.json")).unwrap();
         fs::create_dir_all(root.join("current")).unwrap();
         fs::write(root.join("current/lumen-update-package.zip"), &bytes).unwrap();
