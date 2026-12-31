@@ -358,8 +358,8 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
         }
         case 'txt': {
           // SongSelect's (and song sites') section names and footer are read for what they are, not words.
-          const { text, title, details } = readLyrics(newlines(await readTextFile(file)));
-          // Export ▸ Text… puts the title first, on a line of its own, and names the file after it: a title, not a slide.
+          const { text, title, details } = readLyrics(newlines(await readTextFile(file)), true);
+          // A first line on its own that the file is named after is the title, not a slide.
           const head = /^([^\n]+)\n[ \t]*\n/.exec(text);
           const titled = !title && head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === fileTitle(file.name);
           lastId = s.createPresentation(

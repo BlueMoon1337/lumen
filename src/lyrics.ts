@@ -92,35 +92,84 @@ export interface SongDetails {
   copyright?: string;
 }
 
+/** SongSelect's line with a song's number. Words written like it start with a backslash in Export ▸ Text…, so they stay words. */
+export const CCLI_LINE = /^\s*CCLI\s+Song\s*#?\s*\d+/i;
+/** What's said under it: ©, who has the rights, the terms, the church's license, the writers' names in a row. */
+const CREDIT = /^\s*(?:©|\(c\)|copyright\b|CCLI\s+Licen[cs]e|For use solely)|\(admin\.? by\b|\ball rights reserved\b|\S\s+\|\s+\S/i;
+
+/**
+ * Where the credits under a CCLI line end: `from` is the line after it. SongSelect's go on to the end
+ * of the text; under a number on a title slide, say, the song's words follow, and aren't credits.
+ */
+function creditsEnd(lines: string[], from: number): number {
+  let end = from;
+  for (let start = from; start < lines.length;) {
+    let stop = start;
+    while (lines[stop]?.trim()) stop++;
+    let next = stop;
+    while (next < lines.length && !lines[next].trim()) next++;
+    const credits = lines.slice(start, stop).flatMap((l, i) => (CREDIT.test(l) ? [i] : []));
+    const under = start === from;
+    // Nothing more of the song in this block: the text ends here, or a section's name is next.
+    const closed = next === lines.length || isSection(lines[next].trim());
+    if (credits.length) {
+      // The writers come before the ©. More lines than theirs are words.
+      if (credits[0] > (under ? 3 : 1)) break;
+      const last = start + credits[credits.length - 1] + 1;
+      end = closed ? stop : last;
+      if (last < stop) break;
+    } else if (stop > start) {
+      // The writers on their own.
+      if (stop - start > 1 || !(CREDIT.test(lines[next] ?? '') || (under && closed))) break;
+      if (closed) end = stop;
+    }
+    start = next;
+  }
+  return end;
+}
+
 /**
  * Lyrics copied or downloaded from SongSelect end with the song's CCLI number, writers and
  * copyright (and the church's license): those go in the song's details, and off the slides.
  */
 export function songSelectFooter(text: string): { text: string; details: SongDetails } {
   const lines = newlines(text).split('\n');
-  const at = lines.findIndex((l) => /^\s*CCLI\s+Song\s*#?\s*\d+/i.test(l));
+  const at = lines.findIndex((l) => CCLI_LINE.test(l));
   if (at < 0) return { text, details: {} };
   const details: SongDetails = { ccli: lines[at].match(/\d+/)![0] };
-  for (const raw of lines.slice(at + 1)) {
+  const end = creditsEnd(lines, at + 1);
+  for (const raw of lines.slice(at + 1, end)) {
     const line = raw.trim();
     if (!line || /^CCLI\s+Licen[cs]e/i.test(line) || /^For use solely/i.test(line)) continue;
     // Kept as written, "©" and all: the copyright line on the slides shows it as it is.
     if (/^(©|\(c\)|copyright\b)/i.test(line)) details.copyright ??= line;
     else if (!details.copyright) details.author ??= line.split(/\s*\|\s*/).join(', ');
   }
-  return { text: lines.slice(0, at).join('\n').trimEnd(), details };
+  const before = lines.slice(0, at);
+  const after = lines.slice(end);
+  // Words that go on right under the credits start a slide.
+  if (before[at - 1]?.trim() && after[0]?.trim()) before.push('');
+  return { text: [...before, ...after].join('\n').replace(/^\n+/, '').trimEnd(), details };
 }
+
+/** Whether a line is a section's name, or a [Group] header. */
+const isSection = (line: string) => HEADER.test(line) || SECTION_LINE.test(line) || NOT_IN_ARRANGEMENT_LINE.test(line);
 
 /**
  * Lyrics from outside Lumen (a .txt file, the clipboard): SongSelect's footer as the song's
  * details and its first line as the title, and section names on lines of their own as headers.
+ * With `titleFirst`, a line of its own before the first section's name is the title too, as
+ * Export ▸ Text… and song sites write it. (Pasted in Reflow, it could be a slide.)
  */
-export function readLyrics(text: string): { text: string; title?: string; details: SongDetails } {
+export function readLyrics(text: string, titleFirst = false): { text: string; title?: string; details: SongDetails } {
   const { text: words, details } = songSelectFooter(newlines(text));
-  // SongSelect's start with the song's title, on a line of its own.
   const head = /^\s*([^\n]+)\n[ \t]*\n/.exec(words);
-  const title = details.ccli && head && !HEADER.test(head[1].trim()) && !SECTION_LINE.test(head[1].trim()) ? head[1].trim() : undefined;
-  return { text: bracketHeadings(title ? words.slice(head![0].length) : words), title, details };
+  const first = head?.[1].trim() ?? '';
+  const rest = head ? words.slice(head[0].length) : '';
+  const named = titleFirst && !/^[~>\\]/.test(first) && first !== BLANK_SLIDE && isSection(rest.trimStart().split('\n', 1)[0].trim());
+  // SongSelect's start with the song's title.
+  const title = head && !isSection(first) && (details.ccli || named) ? first : undefined;
+  return { text: bracketHeadings(title ? rest : words), title, details };
 }
 
 /**

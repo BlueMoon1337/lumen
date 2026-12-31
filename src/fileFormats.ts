@@ -10,7 +10,7 @@
  * media/<id>. Export ▸ Text… writes plain text in the lyrics format Reflow uses.
  */
 import { unzipSync, zipSync, type Zippable } from 'fflate';
-import { presentationToText, withNewlines } from './lyrics';
+import { CCLI_LINE, presentationToText, withNewlines } from './lyrics';
 import { plainText } from './richText';
 import type { AppState } from './store';
 import { ownFiles, withoutMissingFiles } from './slideshows';
@@ -120,10 +120,17 @@ export function zipFile(file: LumenFile, blobs: Map<string, Uint8Array>): Uint8A
 /** Export ▸ Text…: the slides' words, with [Group] headers, as Reflow shows them, without the <b>, <i> and <u>. */
 export function presentationText(p: Presentation): string {
   // A slide that's a picture (PowerPoint, Keynote, ProPresenter boxes) keeps its words beside it,
-  // a gap between its boxes' words as there is on it.
-  const words = (sl: Slide): Slide => (sl.source ? { ...sl, text: sl.text.trim() ? sl.text : sl.source.text, source: undefined } : sl);
-  const withWords = { ...p, groups: p.groups.map((g) => ({ ...g, slides: g.slides.map(words) })) };
-  return `${p.title}\n\n${plainText(presentationToText(withWords))}\n`;
+  // a gap between its boxes' words as there is on it. All plain before they're written, so ones
+  // that are bold and look like a header still get the backslash that keeps them words.
+  const words = (sl: Slide): Slide => ({
+    ...sl,
+    text: plainText(sl.source && !sl.text.trim() ? sl.source.text : sl.text),
+    source: undefined,
+  });
+  const text = presentationToText({ ...p, groups: p.groups.map((g) => ({ ...g, slides: g.slides.map(words) })) });
+  // Import takes SongSelect's line with the song's number for its credits.
+  const lines = text.split('\n').map((l) => (CCLI_LINE.test(l) ? `\\${l}` : l));
+  return `${p.title}\n\n${lines.join('\n')}\n`;
 }
 
 const isText = (...values: unknown[]) => values.every((v) => typeof v === 'string');

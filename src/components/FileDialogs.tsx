@@ -28,8 +28,8 @@ export function TextImportDialog({ onClose }: { onClose: () => void }) {
   const initial = useFileDialogs((s) => s.text);
   const [text, setText] = useState(initial);
   // SongSelect's section names, title and footer (CCLI number, writers, ©) are read for what they are.
-  const read = useMemo(() => readLyrics(text), [text]);
-  const [title, setTitle] = useState(() => readLyrics(initial).title ?? titleFromText(initial));
+  const read = useMemo(() => readLyrics(text, true), [text]);
+  const [title, setTitle] = useState(() => readLyrics(initial, true).title ?? titleFromText(initial));
   const [titled, setTitled] = useState(false);
   const [category, setCategory] = useState(() => useStore.getState().libraryCategory);
   const [split, setSplit] = useState(0);
@@ -42,7 +42,7 @@ export function TextImportDialog({ onClose }: { onClose: () => void }) {
   const edit = (value: string) => {
     setText(value);
     // The title follows the text until it's typed.
-    if (!titled) setTitle(readLyrics(value).title ?? titleFromText(value));
+    if (!titled) setTitle(readLyrics(value, true).title ?? titleFromText(value));
   };
   const paste = async () => {
     const pasted = await readClipboard();

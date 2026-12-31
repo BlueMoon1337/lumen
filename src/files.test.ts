@@ -22,6 +22,7 @@ import {
   presentationToText,
   readLyrics,
   slidesEvery,
+  songSelectFooter,
   titleFromText,
 } from './lyrics';
 import { extensionsOf } from './components/ui';
@@ -588,6 +589,39 @@ describe('text from the clipboard', () => {
     expect(readLyrics('Just words\n\nMore words')).toEqual({ text: 'Just words\n\nMore words', title: undefined, details: {} });
   });
 
+  it('keeps the words that come after a CCLI line further up', () => {
+    const words = 'Morning light is breaking\nOver every hill\n\nSing, sing\nEvery hill';
+    const after = (credits: string) => songSelectFooter(`Morning Light Song\n${credits}\n\n${words}`);
+    // A title slide with the song's number on it, with and without the rest of its credits.
+    expect(after('CCLI Song # 1234567')).toEqual({ text: `Morning Light Song\n\n${words}`, details: { ccli: '1234567' } });
+    expect(after('CCLI Song # 1234567\nAnn Example | Ben Sample\n© 2020 Example Music')).toEqual({
+      text: `Morning Light Song\n\n${words}`,
+      details: { ccli: '1234567', author: 'Ann Example, Ben Sample', copyright: '© 2020 Example Music' },
+    });
+    // Its credits with blank lines between them.
+    expect(after('CCLI Song # 1234567\n\nAnn Example\n\n© 2020 Example Music\n\nCCLI License # 7654321')).toEqual({
+      text: `Morning Light Song\n\n${words}`,
+      details: { ccli: '1234567', author: 'Ann Example', copyright: '© 2020 Example Music' },
+    });
+    // Words right under it aren't its writers, and a © at the end isn't theirs.
+    expect(songSelectFooter(`CCLI Song # 1234567\n${words}\n© 2020 Example Music`).text).toBe(`${words}\n© 2020 Example Music`);
+    // The next section's name ends them.
+    expect(songSelectFooter('CCLI Song # 1234567\nAnn Example\n\nVerse 1\nSing, sing')).toEqual({
+      text: 'Verse 1\nSing, sing',
+      details: { ccli: '1234567', author: 'Ann Example' },
+    });
+  });
+
+  it('takes a line of its own before the first section for the title, in a file or from the clipboard', () => {
+    const read = readLyrics('Morning Light Song\n\nVerse 1\nMorning light', true);
+    expect(read).toEqual({ text: '[Verse 1]\nMorning light', title: 'Morning Light Song', details: {} });
+    // In Reflow, it can be a slide; so can a note, or a slide with no words.
+    expect(readLyrics('Morning Light Song\n\nVerse 1\nMorning light').title).toBeUndefined();
+    expect(readLyrics('> Slowly\n\n[Verse 1]\nMorning light', true).title).toBeUndefined();
+    expect(readLyrics('(blank)\n\n[Verse 1]\nMorning light', true).title).toBeUndefined();
+    expect(readLyrics('Morning light\n\nOver every hill', true).title).toBeUndefined();
+  });
+
   it('writes words that are only a section’s name so a text file reads them back as words', () => {
     const p = { title: 'T', groups: [], arrangement: [] } as unknown as Presentation;
     p.groups = parseLyrics('[Verse 1]\nCoro\n\nChorus').groups;
@@ -614,7 +648,8 @@ describe('slide images', () => {
 
 describe('text files', () => {
   const lines = (id: string) => getSequence(s().presentations[id]).map((e) => e.slide.text);
-  const newest = () => Object.values(s().presentations).find((p) => p.title === 'Grace')!.id;
+  const titled = (title: string) => Object.values(s().presentations).find((p) => p.title === title)!.id;
+  const newest = () => titled('Grace');
 
   it('import whether saved as UTF-8, UTF-16 or Windows ANSI', async () => {
     const words = '[Verse 1]\nCafé’s grace\n\nHow sweet';
@@ -661,6 +696,38 @@ describe('text files', () => {
     await importFiles([file]);
     expect(lines(newest())).toEqual(before);
     expect(s().presentations[newest()].groups.map((g) => g.name)).toEqual(['Verse 1', 'Chorus']);
+  });
+
+  it('exported with Export ▸ Text… have their title whatever the file is called', async () => {
+    const id = s().createPresentation({ title: 'Named Song' }, '[Verse 1]\nAmazing grace\n\n[Chorus]\nHow sweet');
+    const text = presentationText(s().presentations[id]);
+    s().deletePresentation(id);
+    for (const name of ['Named Song 2.txt', 'Named Song (1).txt', 'Named Song copy.txt', 'My Song.txt']) {
+      await importFiles([new File([text], name)]);
+      expect(lines(titled('Named Song'))).toEqual(['Amazing grace', 'How sweet']);
+      expect(s().presentations[titled('Named Song')].groups.map((g) => g.name)).toEqual(['Verse 1', 'Chorus']);
+      s().deletePresentation(titled('Named Song'));
+    }
+  });
+
+  it('exported with Export ▸ Text… keep words that look like something else', async () => {
+    const words = [
+      'Grace\nCCLI Song # 1234567\nAnn Example',
+      '<i>[Repeat 2x]</i>',
+      '<b>Chorus</b>',
+      '<b>~ softly</b>\n> louder',
+      'Last words',
+    ];
+    const id = s().createPresentation({
+      title: 'Look-Alikes',
+      groups: [{ id: 'g', name: 'Verse 1', color: '#5f6368', slides: words.map((text, i) => ({ id: `w${i}`, text })) }],
+      arrangement: ['g'],
+    });
+    const file = new File([presentationText(s().presentations[id])], 'Look-Alikes.txt');
+    s().deletePresentation(id);
+    await importFiles([file]);
+    expect(lines(titled('Look-Alikes'))).toEqual(words.map((w) => w.replace(/<\/?[bi]>/g, '')));
+    expect(s().presentations[titled('Look-Alikes')].groups.map((g) => g.name)).toEqual(['Verse 1']);
   });
 
   it('exported with Export ▸ Text… keep the words of slides that are pictures', async () => {
