@@ -2981,7 +2981,7 @@ body.resizing-y * {
   animation-name: tr-flip-out;
 }
 
-/* A cube's faces turn on their shared edge. */
+/* A cube's faces turn on their shared edge, which moves across the screen, both seen from in front of its middle. */
 .layer.tr-in.tr-cube {
   transform-origin: var(--tr-origin-in);
   animation-name: tr-cube-in;
@@ -3063,21 +3063,23 @@ body.resizing-y * {
 
 @keyframes tr-cube-out {
   from {
-    transform: perspective(2400px) translate(0, 0) rotateY(0deg) rotateX(0deg);
+    transform: translate(calc(var(--tr-x) * 50%), calc(var(--tr-y) * 50%)) perspective(2400px)
+      translate(calc(var(--tr-x) * -50%), calc(var(--tr-y) * -50%)) rotateY(0deg) rotateX(0deg);
   }
   to {
-    transform: perspective(2400px) translate(calc(var(--tr-x) * 100%), calc(var(--tr-y) * 100%)) rotateY(calc(var(--tr-x) * 90deg))
-      rotateX(calc(var(--tr-y) * -90deg));
+    transform: translate(calc(var(--tr-x) * 50%), calc(var(--tr-y) * 50%)) perspective(2400px)
+      translate(calc(var(--tr-x) * 50%), calc(var(--tr-y) * 50%)) rotateY(calc(var(--tr-x) * 90deg)) rotateX(calc(var(--tr-y) * -90deg));
   }
 }
 
 @keyframes tr-cube-in {
   from {
-    transform: perspective(2400px) translate(calc(var(--tr-x) * -100%), calc(var(--tr-y) * -100%)) rotateY(calc(var(--tr-x) * -90deg))
-      rotateX(calc(var(--tr-y) * 90deg));
+    transform: translate(calc(var(--tr-x) * -50%), calc(var(--tr-y) * -50%)) perspective(2400px)
+      translate(calc(var(--tr-x) * -50%), calc(var(--tr-y) * -50%)) rotateY(calc(var(--tr-x) * -90deg)) rotateX(calc(var(--tr-y) * 90deg));
   }
   to {
-    transform: perspective(2400px) translate(0, 0) rotateY(0deg) rotateX(0deg);
+    transform: translate(calc(var(--tr-x) * -50%), calc(var(--tr-y) * -50%)) perspective(2400px)
+      translate(calc(var(--tr-x) * 50%), calc(var(--tr-y) * 50%)) rotateY(0deg) rotateX(0deg);
   }
 }
 
