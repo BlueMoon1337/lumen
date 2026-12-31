@@ -420,8 +420,9 @@ pub async fn write_export_file(folders: tauri::State<'_, ExportFolders>, request
     write_over(&path, &body(&request)?).map_err(|e| format!("Couldn’t save {}: {e}", path.display()))
 }
 
-/// The text on the clipboard, if there is any.
-#[tauri::command]
+/// The text on the clipboard, if there is any. It can take a while to come (it was copied on an
+/// iPhone, say), so not on the main thread, where every window would stand still until it's here.
+#[tauri::command(async)]
 pub fn read_clipboard_text(app: AppHandle) -> Option<String> {
     app.clipboard().read_text().ok()
 }
@@ -473,8 +474,9 @@ pub(crate) fn png_of(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, St
     Ok(out)
 }
 
-/// Puts text on the clipboard: Edit ▸ Cut and Copy in a text field.
-#[tauri::command]
+/// Puts text on the clipboard: Edit ▸ Cut and Copy in a text field. (Not on the main thread either: it
+/// waits while the clipboard is being read.)
+#[tauri::command(async)]
 pub fn write_clipboard_text(app: AppHandle, text: String) -> Result<(), String> {
     app.clipboard().write_text(text).map_err(|e| e.to_string())
 }

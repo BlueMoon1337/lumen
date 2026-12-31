@@ -183,7 +183,8 @@ async function runOnText(cmd: EditCommand, el: TextElement, saved: SavedSelectio
     case 'paste':
     case 'paste-plain': {
       const text = await readClipboard();
-      if (!text || !canEdit(el)) return;
+      // Words copied on an iPhone take a while to come: the field can be gone by then.
+      if (!text || !el.isConnected || !canEdit(el)) return;
       // Reading the clipboard can take the focus away for a moment.
       restoreSelection(el, saved);
       pasteText(el, text);

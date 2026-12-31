@@ -137,8 +137,9 @@ pub fn media_servers(app: AppHandle) -> Result<Vec<String>, String> {
     crate::media_server::addresses(base(&app)?)
 }
 
-/// Whether a media file is still where Lumen put it.
-#[tauri::command]
+/// Whether a media file is still where Lumen put it. (Not looked up on the main thread, as the disk can
+/// be slow to answer: a network's, or iCloud's.)
+#[tauri::command(async)]
 pub fn lumen_file_exists(app: AppHandle, folder: String, name: String) -> Result<bool, String> {
     check_name(&name)?;
     Ok(found(self::folder(&app, &folder)?.join(&name), None).is_file())
@@ -285,7 +286,7 @@ fn place_for(dir: &Path, name: &str, size: u64, head: &[u8], tail: &[u8]) -> Res
 }
 
 /// The same, for a file the page has.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn finder_file(
     app: AppHandle,
     folder: String,
