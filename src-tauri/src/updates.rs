@@ -8,7 +8,8 @@
 //! Lumen reads it through GitHub's API, lets Tauri's updater check the signature against the key
 //! in tauri.conf.json, downloads and installs the new version, and restarts.
 
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -255,6 +256,22 @@ async fn interface_release(app: &AppHandle, token: Option<&str>, release: &Relea
     Ok(InterfaceUpdate::Found(found, package.url.clone()))
 }
 
+/// Windows: has the installer put an update over the Lumen in `dir`, this one. Left to itself, it puts it
+/// where Lumen was last installed (or would be), and a copy unzipped from Export Lumen stayed as it was,
+/// offering the update again each time it opened. Not for a folder Lumen can't write to, where only the
+/// installer's own choice works, nor for a temporary one.
+fn install_over(dir: &Path, temporary: &Path) -> Option<OsString> {
+    let probe = dir.join("lumen-update-check");
+    if dir.starts_with(temporary) || dir.parent().is_none() || std::fs::write(&probe, "").is_err() {
+        return None;
+    }
+    let _ = std::fs::remove_file(&probe);
+    // The last of what the installer is told, and without quotes, whatever is in the path.
+    let mut arg = OsString::from("/D=");
+    arg.push(dir);
+    Some(arg)
+}
+
 /// Looks for a newer version. Returns it, or nothing when Lumen is up to date.
 #[tauri::command]
 pub async fn check_update(app: AppHandle, updates: tauri::State<'_, Updates>) -> Result<Option<Found>, String> {
@@ -291,9 +308,14 @@ pub async fn check_update(app: AppHandle, updates: tauri::State<'_, Updates>) ->
     let endpoint = Url::parse(&manifest.url).map_err(|e| e.to_string())?;
     // Newer than the version in use, which an interface update may have made newer than the app.
     let in_use = crate::interface::effective_version(&app);
+    // Only the .exe installer takes it: the .msi would refuse to start.
+    let with_exe = tauri::utils::platform::bundle_type() == Some(tauri::utils::config::BundleType::Nsis);
+    let exe = std::env::current_exe().ok().filter(|_| with_exe);
+    let place = exe.and_then(|exe| install_over(exe.parent()?, &std::env::temp_dir()));
     let updater = app
         .updater_builder()
         .configure_client(time_limits)
+        .installer_args(place)
         .version_comparator(move |_, remote| crate::interface::compare(&remote.version.to_string(), &in_use).is_gt())
         .endpoints(vec![endpoint])
         .map_err(|e| e.to_string())?
@@ -458,6 +480,19 @@ fn reopen_after_quitting() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installs_a_windows_update_over_the_lumen_that_runs() {
+        let dir = std::env::temp_dir().join(format!("lumen update test {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let elsewhere = Path::new("/elsewhere");
+        assert_eq!(install_over(&dir, elsewhere), Some(format!("/D={}", dir.display()).into()));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        // Opened from inside its zip, or somewhere it can't write.
+        assert_eq!(install_over(&dir, &std::env::temp_dir()), None);
+        assert_eq!(install_over(&dir.join("missing"), elsewhere), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn decodes_file_names() {
