@@ -16,7 +16,7 @@ import { useLiveFrame } from './liveFrame';
 import { MASKS } from './looks';
 import { getMediaBlob, loadMedia, type LoadedMedia } from './media';
 import { notify } from './notices';
-import { asPixels, decodeImage } from './pictures';
+import { asPixels, decodeImage, releaseCanvas } from './pictures';
 import { isRtl } from './lineBreaks';
 import { drawContain, drawCover, drawFill, drawFooter, drawWhole, drawWords, loadFonts, wrapLines } from './slideImages';
 import { every } from './steadyTimer';
@@ -201,6 +201,9 @@ export class Visibility {
 
 const LAYERS = ['videoInput', 'background', 'cover', 'slide', 'announcement', 'message', 'logo'] as const;
 
+/** How many pictures of words are kept, each as large as the recording: a slide's and an announcement's, and the ones before that they fade from. */
+const KEEP_WORDS = 4;
+
 /** How long a video or picture goes undrawn before the capture lets go of its copy. */
 const UNUSED_MS = 10_000;
 type LayerName = (typeof LAYERS)[number];
@@ -219,6 +222,7 @@ export class ScreenRenderer {
   private whole = new Set<string>();
   /** When each picture or video was last drawn, so copies of videos no longer shown can stop. */
   private drawnAt = new Map<string, number>();
+  /** Pictures of words, the one drawn last at the end. */
   private words = new Map<string, HTMLCanvasElement>();
   private camera: { deviceId: string; video: HTMLVideoElement; stream: MediaStream | null } | null = null;
   private disposed = false;
@@ -357,12 +361,18 @@ export class ScreenRenderer {
           if (!c) return;
           c.scale(this.width / CANVAS_W, this.height / CANVAS_H);
           drawWords(c, theme, text, caption);
-          if (this.words.size > 12) this.words.delete(this.words.keys().next().value!);
-          this.words.set(id, pic);
         }
+        this.words.delete(id);
+        this.words.set(id, pic);
+        if (this.words.size > KEEP_WORDS) this.forgetWords(this.words.keys().next().value!);
         ctx.drawImage(pic, 0, 0, CANVAS_W, CANVAS_H);
       },
     };
+  }
+
+  private forgetWords(id: string) {
+    releaseCanvas(this.words.get(id)!);
+    this.words.delete(id);
   }
 
   /** Draws the screen as it is now. */
@@ -511,7 +521,7 @@ export class ScreenRenderer {
     for (const m of this.media.values()) if (m && m !== 'loading') release(m);
     this.media.clear();
     this.drawnAt.clear();
-    this.words.clear();
+    for (const id of [...this.words.keys()]) this.forgetWords(id);
   }
 }
 

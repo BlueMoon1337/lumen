@@ -9,7 +9,7 @@ import { loadFamilies } from './fonts';
 import { isRtl, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
 import { getSequence } from './lyrics';
 import { getMediaBlob, isWhole, loadMedia } from './media';
-import { canvasBlob, decodeImage, picturesInTurn } from './pictures';
+import { canvasBlob, decodeImage, picturesInTurn, releaseCanvas } from './pictures';
 import type { AppState } from './store';
 import { backdropOf, footerOf, resolveTheme, shownText, slideTheme } from './theme';
 import { bolder, joinRuns, parseRich, type Run } from './richText';
@@ -547,4 +547,5 @@ export async function drawSlideImages(
     if (!blob) throw new Error('A slide image could not be made.');
     await made(i, new Uint8Array(await blob.arrayBuffer()));
   }
+  releaseCanvas(canvas);
 }

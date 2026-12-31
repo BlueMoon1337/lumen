@@ -74,12 +74,92 @@ export const releaseImage = (image: Picture | null | undefined) => {
   if ('at' in image || (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap)) image.close();
 };
 
+/** Frees a canvas's memory now too (one as large as the screen takes 8 MB). It's empty after. */
+export const releaseCanvas = (canvas: HTMLCanvasElement) => {
+  canvas.width = canvas.height = 0;
+};
+
+/** Whether any of a picture is see-through, from a small copy of it. */
+export function seeThrough(image: CanvasImageSource): boolean {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+  ctx.drawImage(image, 0, 0, 256, 256);
+  const { data } = ctx.getImageData(0, 0, 256, 256);
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true;
+  return false;
+}
+
+/** What a decoded picture takes in memory, in bytes: four for each of its dots. */
+const memoryOf = (image: Picture | null) => {
+  const { width, height } = (image ?? { width: 0, height: 0 }) as { width: number; height: number };
+  return width * height * 4;
+};
+
+/**
+ * Decoded pictures shared by what draws with them. Those in use stay, and of the rest the ones used
+ * last, as the next slide often has them too: `most` bytes in all. A photo takes some 50 MB decoded,
+ * and a presentation can have a hundred.
+ */
+export function pictureShelf(most: number, release = releaseImage) {
+  interface Kept {
+    image: Promise<Picture | null>;
+    memory: number;
+    users: number;
+  }
+  /** By key, the one used last at the end. */
+  const kept = new Map<string, Kept>();
+  /** Lets go of those out of use: the ones used longest ago, until the rest take no more than `limit`. */
+  const letGo = (limit: number) => {
+    let memory = [...kept.values()].reduce((sum, k) => sum + k.memory, 0);
+    for (const [key, k] of [...kept]) {
+      if (memory <= limit) return;
+      if (k.users) continue;
+      kept.delete(key);
+      memory -= k.memory;
+      void k.image.then(release, () => {});
+    }
+  };
+  return {
+    /** The picture kept under `key`, decoded if it isn't there. It's in use until `done`. */
+    take(key: string, decode: () => Promise<Picture | null>): { image: Promise<Picture | null>; done: () => void } {
+      let one = kept.get(key);
+      if (!one) {
+        const made: Kept = { image: decode(), memory: 0, users: 0 };
+        made.image.then(
+          (image) => {
+            made.memory = memoryOf(image);
+            letGo(most);
+          },
+          // One that couldn't be read is tried again next time, not remembered as failed.
+          () => kept.get(key) === made && kept.delete(key),
+        );
+        one = made;
+      }
+      kept.delete(key);
+      kept.set(key, one);
+      const taken = one;
+      taken.users++;
+      return {
+        image: taken.image,
+        done: () => {
+          taken.users--;
+          letGo(most);
+        },
+      };
+    },
+    /** Lets go of all that aren't in use. */
+    clear: () => letGo(0),
+  };
+}
+
 /**
  * The pictures for drawing slides one after another, `used` naming each slide's: a picture is
  * decoded for the first slide with it and let go after the last. A photo takes some 50 MB decoded,
  * so a presentation of a hundred of them would run out of memory with all of them open at once.
  */
-export function picturesInTurn(used: string[][], load: (key: string) => Promise<Picture | null>) {
+export function picturesInTurn(used: string[][], load: (key: string) => Promise<Picture | null>, release = releaseImage) {
   const images = new Map<string, Picture | null>();
   const last = new Map<string, number>();
   used.forEach((keys, i) => keys.forEach((k) => last.set(k, i)));
@@ -94,7 +174,7 @@ export function picturesInTurn(used: string[][], load: (key: string) => Promise<
     done: (i: number) => {
       for (const k of new Set(used[i]))
         if (last.get(k) === i) {
-          releaseImage(images.get(k));
+          release(images.get(k));
           images.delete(k);
         }
     },
@@ -122,4 +202,13 @@ export function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: nu
     );
     frame();
   });
+}
+
+/** The same for a canvas made just for it, whose memory is freed after. */
+export async function canvasFile(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob | null> {
+  try {
+    return await canvasBlob(canvas, type, quality);
+  } finally {
+    releaseCanvas(canvas);
+  }
 }

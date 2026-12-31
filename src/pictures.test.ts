@@ -2,7 +2,7 @@ import { gzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestCanvas, TestImageData } from './metafile/testCanvas';
 import { i16, i32, old, wmf } from './metafile/testFiles';
-import { canvasBlob, decodePicture, picturesInTurn, releaseImage, type Drawing } from './pictures';
+import { canvasBlob, canvasFile, decodePicture, picturesInTurn, pictureShelf, releaseImage, type Drawing } from './pictures';
 
 describe('pictures for slides drawn one after another', () => {
   const picture = (name: string) => ({ name }) as unknown as CanvasImageSource;
@@ -38,6 +38,76 @@ describe('pictures for slides drawn one after another', () => {
     await pictures.ready(1);
     expect(pictures.images.get('pict')).toBeNull();
     expect(tries).toBe(1);
+  });
+});
+
+describe('pictures shared by the slides being edited', () => {
+  /** Pictures of 100 × 100 dots, which take 40,000 bytes each, on a shelf for three of them. */
+  const shelf = () => {
+    const [decoded, freed]: string[][] = [[], []];
+    const kept = pictureShelf(120_000, (p) => void freed.push((p as unknown as { name: string }).name));
+    const take = (name: string) =>
+      kept.take(name, async () => {
+        decoded.push(name);
+        return { name, width: 100, height: 100 } as unknown as CanvasImageSource;
+      });
+    return { ...kept, decoded, freed, take };
+  };
+  const settle = () => new Promise((done) => setTimeout(done));
+
+  it('are decoded once while they’re kept', async () => {
+    const s = shelf();
+    const [one, again] = [s.take('a'), s.take('a')];
+    expect(await one.image).toBe(await again.image);
+    one.done();
+    again.done();
+    expect(await s.take('a').image).toEqual({ name: 'a', width: 100, height: 100 });
+    expect(s.decoded).toEqual(['a']);
+  });
+
+  it('go once there’s no more room, the ones used longest ago first', async () => {
+    const s = shelf();
+    for (const name of ['a', 'b', 'c', 'a', 'd', 'e']) {
+      const { image, done } = s.take(name);
+      await image;
+      done();
+    }
+    await settle();
+    expect(s.freed).toEqual(['b', 'c']);
+    // One that went is decoded again.
+    await s.take('b').image;
+    expect(s.decoded).toEqual(['a', 'b', 'c', 'd', 'e', 'b']);
+  });
+
+  it('stay as long as a slide is drawn with them, however large they are', async () => {
+    const s = shelf();
+    const slide = ['a', 'b', 'c', 'd', 'e'].map(s.take);
+    await Promise.all(slide.map((p) => p.image));
+    await settle();
+    s.clear();
+    await settle();
+    expect(s.freed).toEqual([]);
+    // The next slide has two of them, and takes those before the first lets go.
+    const next = ['d', 'a'].map(s.take);
+    for (const p of slide) p.done();
+    await settle();
+    expect(s.freed).toEqual(['b', 'c']);
+    for (const p of next) p.done();
+    s.clear();
+    await settle();
+    expect(s.freed.sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
+  });
+
+  it('that couldn’t be read are tried again, and ones nobody can read aren’t', async () => {
+    const s = pictureShelf(1000);
+    let tries = 0;
+    const failing = () => Promise.reject(new Error(`try ${++tries}`));
+    await expect(s.take('gone', failing).image).rejects.toThrow('try 1');
+    await expect(s.take('gone', failing).image).rejects.toThrow('try 2');
+    const none = async () => (tries++, null);
+    expect(await s.take('pict', none).image).toBeNull();
+    expect(await s.take('pict', none).image).toBeNull();
+    expect(tries).toBe(3);
   });
 });
 
@@ -134,6 +204,15 @@ describe('a canvas as a picture file', () => {
     expect(await file).toBe(blob);
     page.frame();
     expect(page.waiting()).toBe(0);
+  });
+
+  it('is emptied after, when it was made just for that', async () => {
+    quietPage();
+    const canvas = { width: 1920, height: 1080, toBlob: (done: (blob: Blob | null) => void) => done(new Blob(['picture'])) };
+    const file = canvasFile(canvas as unknown as HTMLCanvasElement, 'image/jpeg');
+    expect([canvas.width, canvas.height]).toEqual([1920, 1080]);
+    expect((await file)?.size).toBe(7);
+    expect([canvas.width, canvas.height]).toEqual([0, 0]);
   });
 
   it('that can’t be made is said to be missing, and stops asking for frames', async () => {

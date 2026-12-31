@@ -5,7 +5,7 @@
  * time one is needed. TIFF pictures become JPEGs too, or PNGs if they're see-through (a logo),
  * where the web view can read them: on a Mac.
  */
-import { canvasBlob, decodeImage, releaseImage } from './pictures';
+import { canvasFile, decodeImage, releaseImage, seeThrough } from './pictures';
 
 /** The longest side a converted photo keeps: plenty for a 4K screen, and much smaller files than a 48 MP original. */
 export const MAX_SIDE = 3840;
@@ -47,18 +47,6 @@ async function decode(file: Blob): Promise<ImageBitmap> {
   }
 }
 
-/** Whether any of a picture is see-through, from a small copy of it. */
-function seeThrough(image: ImageBitmap | HTMLImageElement): boolean {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 256;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return false;
-  ctx.drawImage(image, 0, 0, 256, 256);
-  const { data } = ctx.getImageData(0, 0, 256, 256);
-  for (let i = 3; i < data.length; i += 4) if (data[i] < 250) return true;
-  return false;
-}
-
 /** A picture saved again as a JPEG (or PNG), under its own name, no larger than MAX_SIDE on its longest side. */
 async function savedAs(type: 'image/jpeg' | 'image/png', file: File, image: ImageBitmap | HTMLImageElement): Promise<File> {
   const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
@@ -70,7 +58,7 @@ async function savedAs(type: 'image/jpeg' | 'image/png', file: File, image: Imag
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   releaseImage(image);
-  const saved = await canvasBlob(canvas, type, QUALITY);
+  const saved = await canvasFile(canvas, type, QUALITY);
   if (!saved) throw new Error('The picture could not be saved');
   const name = `${file.name.replace(/\.(heic|heif|tiff?)$/i, '')}.${type === 'image/png' ? 'png' : 'jpg'}`;
   return new File([saved], name, { type, lastModified: file.lastModified });

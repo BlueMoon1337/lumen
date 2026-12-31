@@ -229,3 +229,33 @@ describe('the live video in a capture', () => {
     expect(copy.paused).toBe(true);
   });
 });
+
+describe('the words in a capture', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('are drawn once for each slide, and take no more room than what’s on the screen needs', () => {
+    const made: ReturnType<typeof canvas>[] = [];
+    vi.stubGlobal('document', { createElement: () => (made.push(canvas()), made.at(-1)) });
+    const renderer = new ScreenRenderer(1920, 1080, () => undefined);
+    const theme = useStore.getState().themes[0];
+    const words = (key: string) => ({ key, text: key, theme });
+    const base = { ...buildFrame(useStore.getState()), fadeMs: 400 };
+    /** Those with anything on them, but for the capture itself. */
+    const pictures = () => made.slice(1).filter((c) => c.width).length;
+    made.splice(1);
+    const most = [0];
+    for (let i = 0; i < 30; i++) {
+      // A new slide each second, and a new announcement every three, a frame drawn every tenth of one.
+      const frame = { ...base, slide: words(`slide ${i}`), announcement: words(`news ${Math.floor(i / 3)}`) } as OutputFrame;
+      for (let tenth = 0; tenth < 10; tenth++) {
+        renderer.draw(frame, 1000 + i * 1000 + tenth * 100);
+        most.push(pictures());
+      }
+    }
+    expect(Math.max(...most)).toBe(4);
+    // One picture for each slide and each announcement, not one for each frame.
+    expect(made.length - 1).toBe(40);
+    renderer.dispose();
+    expect(pictures()).toBe(0);
+  });
+});
