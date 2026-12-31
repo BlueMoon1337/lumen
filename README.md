@@ -619,6 +619,7 @@ src/
   layers.ts        the layers in clear-column order, clearing them, and the default Clear Groups
   heic.ts          recognising HEIC photos and converting them to JPEG (natively, or with libheif), and TIFF pictures on a Mac
   pictures.ts      opening pictures to draw on a canvas, a few at a time (a photo takes some 50 MB opened), and saving a canvas as one
+  thumbnails.ts    small copies of images, videos and slides' pictures, for the media bin, the slide list and the preview
   metafile/        the clip art of old Windows programs (WMF, EMF and EMF+), which no web view shows: reading its drawing commands
                    (wmf.ts, emf.ts, emfplus.ts) and carrying them out at the size it's shown (gdi.ts, plusPaint.ts, surface.ts)
   lineBreaks.ts    where a line of text may break and the order its words are drawn in, for text drawn on a canvas:
@@ -635,6 +636,7 @@ src/
   slideshows.ts    PowerPoint and Keynote presentations: their slides' words, the files they keep, which file a slide edits from
   slideshowImport.ts  importing them: drawing PowerPoint slides, having Keynote export its slides, the library
   deck.ts          Lumen's model of a PowerPoint deck: shapes, pictures and text, resolved from masters and layouts
+  deckFile.ts      opening a PowerPoint file bit by bit: what its slides say, then each picture when a slide with it is drawn
   deckRender.ts    draws a deck's slides onto a canvas (shapes, gradients, pictures, shadows, wrapped text, bullets)
   deckShapes.ts    PowerPoint's shapes worked out from their formulas (the built-in ones are in presetShapes.json)
   deckNumbers.ts   the numbers of automatically numbered lists
@@ -642,6 +644,7 @@ src/
   deckSlides.ts    a slide's model to edit (saved, or from its PowerPoint file), saving it and redrawing its picture
   deckTextDom.ts   a text box as HTML for typing in it, and back
   fileFormats.ts   Lumen's export files (.lumen, .lumenbundle, .lumenplaylist, .lumenthemes): writing, reading, importing
+  zip.ts           reading Lumen's files and PowerPoint's, which are zipped, without holding them whole
   slideImages.ts   drawing slides onto a canvas for Export ▸ Slide Images
   looks.ts         looks: which layers each audience screen shows, its theme and mask
   stageLayouts.ts  stage layouts: the kinds of object, the templates, moving and resizing
@@ -727,7 +730,7 @@ design/icons/      the icon's .svg sources
 public/icons/      the browser tab and home-screen icons
 ```
 
-The operator window owns all state. Every change produces an `OutputFrame`, a self-contained description of what each screen should show, which goes to the output windows (as desktop app events, or over `BroadcastChannel` in a browser). Output windows hold no library data. They render the frame and load media from the IndexedDB they share with the operator window. Every view renders onto the same fixed 1920×1080 canvas and scales it, so text wraps the same way in thumbnails, the monitor and the projector.
+The operator window owns all state. Every change produces an `OutputFrame`, a self-contained description of what each screen should show, which goes to the output windows (as desktop app events, or over `BroadcastChannel` in a browser). Output windows hold no library data. They render the frame and load media from the IndexedDB they share with the operator window. Every view renders onto the same fixed 1920×1080 canvas and scales it, so text wraps the same way in thumbnails, the monitor and the projector. Pictures in thumbnails and the monitor are small copies, made once and kept: a web view may decode a photo at its full size, some 50 MB, however small it's shown.
 
 ## Third-party code
 

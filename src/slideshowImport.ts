@@ -1,13 +1,15 @@
 /** Importing PowerPoint and Keynote files: see src/slideshows.ts. */
 import type { Deck } from './deck';
-import { deckImagePaths, fileImage, readDeck, renderDeckSlide } from './deckRender';
-import { readZip } from './import/zip';
+import { openDeckFile } from './deckFile';
+import { deckImagePaths, releasePicture, renderDeckSlide } from './deckRender';
 import { putMediaBlob } from './media';
-import { canvasBlob, decodePicture, picturesInTurn } from './pictures';
+import { decodePicture, picturesInTurn } from './pictures';
 import { SLIDESHOW_LIBRARY_ID, SLIDESHOW_LIBRARY_NAME } from './slideshows';
 import { useStore } from './store';
+import { putSlidePicture, slidePicture, type SlidePicture } from './thumbnails';
 import type { Category, Group, PresentationSource, Slide } from './types';
 import { fileTitle, newlines, uid } from './util';
+import { fileToKeep } from './zip';
 
 /** The PowerPoint & Keynote library, made if it isn't there (or was deleted). */
 export function slideshowLibrary(): Category {
@@ -18,8 +20,7 @@ export function slideshowLibrary(): Category {
 }
 
 /** A slide of an imported presentation, before it is stored. */
-export interface ImportedSlide {
-  picture: Blob;
+export interface ImportedSlide extends SlidePicture {
   text: string;
   notes: string;
   /** Its number in the file, from 1. */
@@ -48,13 +49,13 @@ export async function createSlideshow(data: ImportedSlideshow): Promise<string> 
   const pictures = new Map<number, string>();
   for (const sl of data.slides) {
     const id = uid();
-    await putMediaBlob(id, sl.picture);
+    await putSlidePicture(id, sl);
     pictures.set(sl.number, id);
   }
   const source: PresentationSource = { ...data.source };
   if (data.file) {
     source.fileId = uid();
-    await putMediaBlob(source.fileId, data.file);
+    await putMediaBlob(source.fileId, await fileToKeep(data.file));
   }
   if (data.model) {
     source.modelId = uid();
@@ -107,25 +108,24 @@ const PICTURE_H = 1080;
 
 /** Reads a PowerPoint file and draws its slides. `progress` hears how many are done. */
 export async function readPowerPoint(file: File, progress?: (done: number, total: number) => void): Promise<ImportedSlideshow> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const deck = await readDeck(bytes);
-  const files = readZip(bytes, (n) => n.startsWith('ppt/media/'));
+  const { deck, picture } = await openDeckFile(file);
   const shown = deck.slides.map((s, i) => ({ s, number: i + 1 })).filter(({ s }) => !s.hidden);
   if (!shown.length) throw new Error('it has no slides to show');
   const unread = new Set<string>();
   const pictures = picturesInTurn(
     shown.map(({ s }) => [...deckImagePaths([s])]),
     async (path) => {
-      const blob = fileImage(path, files);
+      const blob = await picture(path).catch(() => null);
       const image = blob && (await decodePicture(blob));
       if (!image) unread.add(path);
       return image;
     },
+    releasePicture,
   );
   const slides: ImportedSlide[] = [];
   for (const [i, { s, number }] of shown.entries()) {
     await pictures.ready(i);
-    slides.push({ picture: await renderDeckSlide(deck, s, pictures.images, PICTURE_W, PICTURE_H), text: s.text, notes: s.notes, number });
+    slides.push({ ...(await renderDeckSlide(deck, s, pictures.images, PICTURE_W, PICTURE_H)), text: s.text, notes: s.notes, number });
     pictures.done(i);
     progress?.(slides.length, shown.length);
   }
@@ -154,7 +154,7 @@ export async function readKeynote(file: File, progress?: (done: number, total: n
     const slides: ImportedSlide[] = [];
     for (const [i, { s, number }] of shown.slice(0, deck.images).entries()) {
       const bytes = await desktop.keynoteImage(deck.id, i);
-      slides.push({ picture: await fitPicture(new Blob([bytes], { type: 'image/jpeg' })), text: s.text, notes: s.notes, number });
+      slides.push({ ...(await fitPicture(new Blob([bytes], { type: 'image/jpeg' }))), text: s.text, notes: s.notes, number });
       progress?.(slides.length, shown.length);
     }
     return {
@@ -187,7 +187,7 @@ async function keynotePptx(id: string): Promise<Blob | undefined> {
 }
 
 /** A picture redrawn at 1920 × 1080, in the middle on black if it's another shape. */
-async function fitPicture(blob: Blob): Promise<Blob> {
+async function fitPicture(blob: Blob): Promise<SlidePicture> {
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement('canvas');
   canvas.width = PICTURE_W;
@@ -195,7 +195,7 @@ async function fitPicture(blob: Blob): Promise<Blob> {
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     bitmap.close();
-    return blob;
+    return { picture: blob };
   }
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, PICTURE_W, PICTURE_H);
@@ -204,5 +204,5 @@ async function fitPicture(blob: Blob): Promise<Blob> {
   const h = bitmap.height * k;
   ctx.drawImage(bitmap, (PICTURE_W - w) / 2, (PICTURE_H - h) / 2, w, h);
   bitmap.close();
-  return (await canvasBlob(canvas, 'image/jpeg', 0.9)) ?? blob;
+  return (await slidePicture(canvas, 'image/jpeg', 0.9)) ?? { picture: blob };
 }

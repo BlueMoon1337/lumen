@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeckBullet, DeckElement, DeckFill, DeckPicture, DeckRun, DeckShape } from './deck';
-import { drawDeckSlide, fileImage, fitWords, renderDeckSlide } from './deckRender';
+import { drawDeckSlide, fitWords, renderDeckSlide } from './deckRender';
 import { TestCanvas, TestImageData, TestPath, type Rgba } from './metafile/testCanvas';
 import type { Picture } from './pictures';
 
@@ -225,13 +225,5 @@ describe('the words on a slide', () => {
     const [fitted] = await fitWords([table]);
     // Four lines of 48; in the other font, two.
     expect(fitted.h).toBe(4 * 48);
-  });
-});
-
-describe('a presentation’s pictures', () => {
-  it('are told by their names, clip art too', () => {
-    const files = new Map(['png', 'JFIF', 'wmf', 'emz', 'pict'].map((kind) => [`ppt/media/a.${kind}`, new Uint8Array(1)] as const));
-    const typeOf = (kind: string) => fileImage(`ppt/media/a.${kind}`, files)?.type;
-    expect(['png', 'JFIF', 'wmf', 'emz'].map(typeOf)).toEqual(['image/png', 'image/jpeg', 'image/x-wmf', 'image/x-emz']);
   });
 });

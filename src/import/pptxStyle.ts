@@ -30,8 +30,11 @@ export interface Theme {
   part?: Part;
 }
 
+/** The files in a PowerPoint file, by name. */
+export type Files = Pick<ReadonlyMap<string, Uint8Array>, 'get'>;
+
 export interface Ctx {
-  files: Map<string, Uint8Array>;
+  files: Files;
   /** Pixels per EMU. */
   scale: number;
   theme: Theme;

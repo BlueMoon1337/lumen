@@ -25,6 +25,7 @@ import { moveElement, placeElement } from '../deckEdit';
 import { shapeIn, type ShapeDef } from '../deckShapes';
 import {
   type Ctx,
+  type Files,
   fillOf,
   hexOf,
   isOff,
@@ -43,7 +44,6 @@ import {
 import { tableOf } from './pptxTable';
 import { hasWords, plainText, textOf } from './pptxText';
 import { attrOf, child, children, descendants, local, numAttr, path, type XmlElement } from './xml';
-import { readZip } from './zip';
 
 // ---- Shapes -----------------------------------------------------------------------------------
 
@@ -411,14 +411,8 @@ function wordsOf(ctx: Ctx, slide: Part, inherit: Inherit): string {
     .join('\n\n');
 }
 
-/** Lumen's model of a PowerPoint file. */
-export function parsePptx(bytes: Uint8Array): Deck {
-  // One with a password, and PowerPoint's old kind, are no zip archive but files of Microsoft's own.
-  if (bytes[0] === 0xd0 && bytes[1] === 0xcf)
-    throw new Error(
-      'It has a password, or is in PowerPoint’s old format. Open it in PowerPoint, save it without a password as .pptx, and import that.',
-    );
-  const files = readZip(bytes);
+/** Lumen's model of a PowerPoint file, from the files in it. */
+export function parsePptx(files: Files): Deck {
   const parts = new Map<string, Part>();
   const presPath = 'ppt/presentation.xml';
   const pres = loadPart({ files, parts }, presPath);

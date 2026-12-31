@@ -21,11 +21,11 @@ import type {
 } from './deck';
 import { type Box, growRows } from './deckEdit';
 import { hasText } from './deckNumbers';
-import { parsePptx } from './import/pptx';
 import { geometryIn, isBox, textFrame } from './deckShapes';
 import { loadFamilies } from './fonts';
 import { isRtl, isSpace, leftToRight, linePieces, startsWord, wordEnd } from './lineBreaks';
-import { canvasBlob, type Picture } from './pictures';
+import { releaseCanvas, releaseImage, type Picture } from './pictures';
+import { slidePicture, type SlidePicture } from './thumbnails';
 
 type Ctx = CanvasRenderingContext2D;
 export type Images = Map<string, Picture | null>;
@@ -38,25 +38,6 @@ interface Scene extends Size {
   /** Where the slide itself is on the canvas. */
   base: DOMMatrix;
 }
-
-const MIME: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  jfif: 'image/jpeg',
-  gif: 'image/gif',
-  bmp: 'image/bmp',
-  svg: 'image/svg+xml',
-  webp: 'image/webp',
-  // A Mac's web view shows these.
-  tif: 'image/tiff',
-  tiff: 'image/tiff',
-  // Lumen draws these itself (src/metafile).
-  wmf: 'image/x-wmf',
-  emf: 'image/x-emf',
-  wmz: 'image/x-wmz',
-  emz: 'image/x-emz',
-};
 
 /** The paths of the pictures slides use (pictures, picture fills, picture backgrounds). */
 export function deckImagePaths(slides: DeckSlide[]): Set<string> {
@@ -72,13 +53,6 @@ export function deckImagePaths(slides: DeckSlide[]): Set<string> {
     walk(s.elements);
   }
   return paths;
-}
-
-/** A picture in the file, by its path, as a typed Blob; null for a kind that can't be drawn. */
-export function fileImage(path: string, files: Map<string, Uint8Array>): Blob | null {
-  const bytes = files.get(path);
-  const type = MIME[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
-  return bytes && type ? new Blob([bytes as BlobPart], { type }) : null;
 }
 
 // ---- Outlines ---------------------------------------------------------------------------------
@@ -200,7 +174,8 @@ function drawImageInto(
 ) {
   const c = crop ?? { l: 0, t: 0, r: 0, b: 0 };
   const [across, down] = [1 - c.l - c.r, 1 - c.t - c.b];
-  if (across <= 0 || down <= 0) return;
+  // One that has been let go of has no size any more.
+  if (across <= 0 || down <= 0 || !sizeOf(picture).width) return;
   const img = recolored(dotsOf(ctx, picture, w / across, h / down), change);
   const { width: iw, height: ih } = sizeOf(img);
   if (!iw || !ih) return;
@@ -259,6 +234,14 @@ function recolored(img: CanvasImageSource, change: DeckRecolor | undefined): Can
   return canvas;
 }
 
+/** Lets go of a slide's picture, and of what was made of it to change its colors. */
+export function releasePicture(picture: Picture | null | undefined) {
+  if (!picture) return;
+  recolorings.get(picture)?.forEach(releaseCanvas);
+  recolorings.delete(picture);
+  releaseImage(picture);
+}
+
 /** Fills a path, or without one the whole w × h box. */
 function applyFill(ctx: Ctx, fill: DeckFill, w: number, h: number, scene: Scene, path?: Path2D) {
   if (fill.kind === 'solid' || fill.kind === 'gradient') {
@@ -284,7 +267,7 @@ function applyFill(ctx: Ctx, fill: DeckFill, w: number, h: number, scene: Scene,
     return;
   }
   const img = fill.kind === 'image' ? scene.images.get(fill.image) : undefined;
-  if (fill.kind === 'image' && !img) return;
+  if (fill.kind === 'image' && !(img && sizeOf(img).width)) return;
   ctx.save();
   if (path) ctx.clip(path);
   if (fill.kind === 'background') {
@@ -338,7 +321,7 @@ function castShadow(ctx: Ctx, shadow: DeckShadow | undefined, draw: () => void) 
   ctx.restore();
 }
 
-/** What's drawn in a w × h box, as a picture on its own: what's cut to a shape casts its shadow as one. */
+/** What's drawn in a w × h box, as a picture on its own, to draw once: what's cut to a shape casts its shadow as one. */
 function layerOf(ctx: Ctx, w: number, h: number, draw: (layer: Ctx) => void): () => void {
   const m = ctx.getTransform();
   const scale = Math.min(2, Math.hypot(m.a, m.b));
@@ -348,7 +331,10 @@ function layerOf(ctx: Ctx, w: number, h: number, draw: (layer: Ctx) => void): ()
   const layer = canvas.getContext('2d');
   layer?.scale(canvas.width / w, canvas.height / h);
   if (layer) draw(layer);
-  return () => ctx.drawImage(canvas, 0, 0, w, h);
+  return () => {
+    ctx.drawImage(canvas, 0, 0, w, h);
+    releaseCanvas(canvas);
+  };
 }
 
 // ---- Lines ------------------------------------------------------------------------------------
@@ -733,12 +719,6 @@ export async function fitWords(elements: DeckElement[]): Promise<DeckElement[]> 
   return elements.map(fitTables);
 }
 
-/** A PowerPoint file's slides, ready to draw. */
-export async function readDeck(bytes: Uint8Array): Promise<Deck> {
-  const deck = parsePptx(bytes);
-  return { ...deck, slides: await Promise.all(deck.slides.map(async (s) => ({ ...s, elements: await fitWords(s.elements) }))) };
-}
-
 // ---- Elements ---------------------------------------------------------------------------------
 
 /** Moves the drawing into a box, turned and flipped as it is. */
@@ -839,7 +819,7 @@ export function drawDeckSlide(ctx: Ctx, deck: Size, slide: DeckSlide, images: Im
  * A slide as a 1920 × 1080 JPEG for the screens: a slide of another shape (4:3, say) sits in the
  * middle on black. A transparent one is a PNG, with nothing behind it.
  */
-export async function renderDeckSlide(deck: Size, slide: DeckSlide, images: Images, width = 1920, height = 1080): Promise<Blob> {
+export async function renderDeckSlide(deck: Size, slide: DeckSlide, images: Images, width = 1920, height = 1080): Promise<SlidePicture> {
   await loadFamilies(fontsIn(slide.elements));
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -854,7 +834,7 @@ export async function renderDeckSlide(deck: Size, slide: DeckSlide, images: Imag
   ctx.translate((width - deck.width * scale) / 2, (height - deck.height * scale) / 2);
   ctx.scale(scale, scale);
   drawDeckSlide(ctx, deck, slide, images);
-  const blob = await canvasBlob(canvas, deck.transparent ? 'image/png' : 'image/jpeg', 0.9);
-  if (!blob) throw new Error('A slide couldn’t be drawn.');
-  return blob;
+  const made = await slidePicture(canvas, deck.transparent ? 'image/png' : 'image/jpeg', 0.9);
+  if (!made) throw new Error('A slide couldn’t be drawn.');
+  return made;
 }

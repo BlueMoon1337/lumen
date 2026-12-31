@@ -1,7 +1,7 @@
 /**
- * Reads zipped Lumen files (a bundle, a playlist, themes) without holding them whole: with videos in
- * them, they can be more than the page can hold. The list of what's in a zip is at its end, and each
- * file in it is only read when it's wanted.
+ * Reads zipped files (a Lumen bundle, a playlist, themes, a PowerPoint) without holding them whole: with
+ * videos in them, they can be more than the page can hold. The list of what's in a zip is at its end, and
+ * each file in it is only read when it's wanted.
  */
 import { inflateSync } from 'fflate';
 
@@ -13,6 +13,17 @@ export const filePart = (file: Blob, at: number, size: number): Blob => desktop(
 /** A file's bytes, also of one (or part of one) left on the disk. */
 export const bytesOf = async (file: Blob): Promise<Uint8Array<ArrayBuffer>> =>
   new Uint8Array(await (desktop()?.readFile?.(file) ?? file.arrayBuffer()));
+
+/** How much is read at a time of a file that's wanted whole. */
+const PIECE = 16 * 1024 * 1024;
+
+/** A file to keep: one left on the disk is read now, a piece at a time. */
+export async function fileToKeep(file: Blob): Promise<Blob> {
+  if (!desktop()?.filePart?.(file, 0, 0)) return file;
+  const pieces: Blob[] = [];
+  for (let at = 0; at < file.size; at += PIECE) pieces.push(new Blob([await bytesOf(filePart(file, at, Math.min(PIECE, file.size - at)))]));
+  return new Blob(pieces, { type: file.type });
+}
 
 interface ZipEntry {
   name: string;

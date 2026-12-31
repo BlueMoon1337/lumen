@@ -34,11 +34,12 @@ function leftOnDisk(name: string, type: string, size: number, where: { path: str
 /**
  * A file chosen in an Open panel or copied in Finder. A video or a track is left on the disk, for
  * copyMediaFile to copy from there: it can be more than the page can hold. So is a Lumen file with
- * media in it (a bundle), which is read a part at a time (zip.ts).
+ * media in it (a bundle), and a PowerPoint, which are read a part at a time (zip.ts).
  */
 async function openedFile({ name, path, size }: { name: string; path: string; size: number }): Promise<File> {
   const type = mimeFromName(name);
-  if (/^(video|audio)\//.test(type) || /\.lumen(bundle|playlist|themes)$/i.test(name)) return leftOnDisk(name, type, size, { path });
+  if (/^(video|audio)\//.test(type) || /\.(lumen(bundle|playlist|themes)|p(pt|ps)[xm])$/i.test(name))
+    return leftOnDisk(name, type, size, { path });
   return new File([await invoke<ArrayBuffer>('read_opened_file', { path })], name, { type });
 }
 

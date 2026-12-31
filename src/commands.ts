@@ -15,6 +15,7 @@ import { useStore } from './store';
 import type { EditableSlide } from './deck';
 import { renderDeckSlide } from './deckRender';
 import { OLD_POWERPOINT_FILES, POWERPOINT_FILES, slideWords } from './slideshows';
+import { putSlidePicture } from './thumbnails';
 import type { Category, FontMeta, Group, PlaylistItem, Slide, SlideSource } from './types';
 import { fileTitle, newlines, readTextFile, uid } from './util';
 import { bytesOf } from './zip';
@@ -135,7 +136,7 @@ async function storeBoxSlide(deck: EditableSlide, number: number): Promise<Slide
   const model = uid();
   await putMediaBlob(model, new Blob([JSON.stringify(deck)], { type: 'application/json' }));
   const picture = uid();
-  await putMediaBlob(picture, await renderDeckSlide(deck, deck.slide, new Map()));
+  await putSlidePicture(picture, await renderDeckSlide(deck, deck.slide, new Map()));
   return { picture, text: deck.slide.text, number, model };
 }
 

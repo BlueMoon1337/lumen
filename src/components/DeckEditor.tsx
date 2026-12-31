@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
+  type ComponentProps,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -38,12 +39,21 @@ import {
 } from '../deckEdit';
 import { centerOn, snapToCenter, SNAP_PX } from '../snap';
 import { drawDeckSlide, deckImagePaths, fitTables, type Images } from '../deckRender';
-import { imagesFor, loadEditable, makeKeynoteEditable, NeedsKeynote, saveEditable, storeSlideImage } from '../deckSlides';
+import {
+  loadEditable,
+  makeKeynoteEditable,
+  NeedsKeynote,
+  picturesFor,
+  saveEditable,
+  storeSlideImage,
+  type SlidePictures,
+} from '../deckSlides';
 import { readText, resizeWords, selectedSize, showBullets, showText } from '../deckTextDom';
 import { textFrame } from '../deckShapes';
 import { convertPhotos } from '../heic';
 import { getMediaBlob, useMedia } from '../media';
 import { notify } from '../notices';
+import { releaseCanvas } from '../pictures';
 import { oneStep, recordStep, trackEditor, undoKeyDown } from '../richText';
 import { deckFileOf } from '../slideshows';
 import { useStore } from '../store';
@@ -72,6 +82,7 @@ import {
 import { FontSelect } from './FontSelect';
 import { Stepper } from './TextTab';
 import { Icon, pickFiles, Popover, shortcut } from './ui';
+import { useFreed } from './useFreed';
 
 const DIRS: Record<Exclude<Handle, 'move'>, HandleDir> = {
   nw: { sx: -1, sy: -1 },
@@ -94,6 +105,43 @@ const TEXT_COLORS = ['#ffffff', '#000000', '#d93025', '#f29900', '#fbbc04', '#18
 
 type Tab = 'shape' | 'slide' | 'presentation';
 
+const NO_PICTURES: Images = new Map();
+
+/** The pictures a slide is drawn with, decoded. They're let go of once it's drawn with others, or the editor closes. */
+function usePictures(file: string | undefined, slide: DeckSlide | null): Images {
+  const [pictures, setPictures] = useState<SlidePictures | null>(null);
+  /** Those decoded and not let go of yet: the last are the ones it's drawn with, or is about to be. */
+  const taken = useRef<SlidePictures[]>([]);
+  const key = slide ? [...deckImagePaths([slide])].join('|') : null;
+  useEffect(() => {
+    if (!slide) return;
+    let alive = true;
+    void picturesFor(file, slide).then((got) => {
+      if (!alive) return got.done();
+      taken.current.push(got);
+      setPictures(got);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, file]);
+  useEffect(() => {
+    const before = pictures ? taken.current.indexOf(pictures) : 0;
+    for (const old of taken.current.splice(0, before)) old.done();
+  }, [pictures]);
+  useEffect(() => {
+    const all = taken.current;
+    return () => all.splice(0).forEach((p) => p.done());
+  }, []);
+  return pictures?.images ?? NO_PICTURES;
+}
+
+/** The canvas a slide is drawn on, 8 MB for each slide looked at. */
+function SlideCanvas({ ref, ...props }: ComponentProps<'canvas'>) {
+  return <canvas ref={useFreed(ref, releaseCanvas)} {...props} />;
+}
+
 /**
  * Edit mode for a PowerPoint or Keynote slide: its shapes, pictures and text boxes on a canvas,
  * as PowerPoint draws them. Click to select, drag to move, the handles to resize and turn,
@@ -107,7 +155,6 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
   const [drag, setDrag] = useState<DeckSlide | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [editingText, setEditingText] = useState(false);
-  const [images, setImages] = useState<Images>(new Map());
   const [tab, setTab] = useState<Tab>('shape');
   const [making, setMaking] = useState(false);
   const pending = useRef(0);
@@ -140,17 +187,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
   const height = base?.height ?? 1080;
   const element = shown && selected !== null ? shown.elements[selected] : undefined;
 
-  // Its pictures, decoded once.
-  const imageKey = shown ? [...deckImagePaths([shown])].join('|') : '';
-  useEffect(() => {
-    if (!shown) return;
-    let alive = true;
-    void imagesFor(file, shown).then((imgs) => alive && setImages(imgs));
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imageKey, file]);
+  const images = usePictures(file, shown);
 
   useLayoutEffect(() => {
     const el = areaRef.current;
@@ -160,6 +197,14 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // Fonts arriving later redraw the slide in them.
+  const [fontsLoaded, setFontsLoaded] = useState(0);
+  useEffect(() => {
+    const redraw = () => setFontsLoaded((n) => n + 1);
+    document.fonts?.addEventListener?.('loadingdone', redraw);
+    return () => document.fonts?.removeEventListener?.('loadingdone', redraw);
   }, []);
 
   // Draw the slide (the text being typed is the text editor's, not the canvas's).
@@ -172,14 +217,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
         : shown;
     ctx.clearRect(0, 0, width, height);
     drawDeckSlide(ctx, base, drawn, images);
-  }, [shown, images, editingText, selected, width, height, base]);
-
-  // Fonts arriving later redraw the slide in them.
-  useEffect(() => {
-    const redraw = () => setImages((m) => new Map(m));
-    document.fonts?.addEventListener?.('loadingdone', redraw);
-    return () => document.fonts?.removeEventListener?.('loadingdone', redraw);
-  }, []);
+  }, [shown, images, fontsLoaded, editingText, selected, width, height, base]);
 
   /** Keeps a change. The small ones a `control` makes one after another (a color being picked) are one step to undo. */
   const commit = (next: DeckSlide, control?: string) => {
@@ -514,7 +552,7 @@ export function DeckEditor({ presentation: p, slide, group }: { presentation: Pr
             <>
               <div className="edit-slide" style={{ left, top, width: cw, height: ch, background: '#202124' }}>
                 {base?.transparent && <Behind presentation={p} slide={slide} of={base} width={cw} />}
-                <canvas
+                <SlideCanvas
                   ref={canvasRef}
                   width={width}
                   height={height}

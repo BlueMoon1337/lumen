@@ -1,6 +1,7 @@
 import { zipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bytesOf, readZip } from './zip';
+import { leftOnDisk } from './testDisk';
+import { bytesOf, fileToKeep, readZip } from './zip';
 
 const words = new TextEncoder().encode('Lanterns low, harbor lights. '.repeat(40));
 const video = Uint8Array.from({ length: 5000 }, (_, i) => (i * 7) % 251);
@@ -86,30 +87,22 @@ describe('a zip', () => {
     const video = new Uint8Array(500_000).fill(7);
     const disk = longZip({ 'lumen.json': words, 'media/clouds': video });
     const bytes = new Uint8Array(await disk.arrayBuffer());
-    const where = new WeakMap<Blob, [number, number]>();
-    let taken = 0;
-    const left = (at: number, size: number) => {
-      const file = new File([], '');
-      Object.defineProperty(file, 'size', { value: size });
-      where.set(file, [at, size]);
-      return file;
-    };
-    vi.stubGlobal('window', {
-      lumenDesktop: {
-        filePart: (file: Blob, at: number, size: number) => (where.has(file) ? left(where.get(file)![0] + at, size) : null),
-        readFile: (file: Blob) => {
-          const [at, size] = where.get(file) ?? [];
-          if (at === undefined) return null;
-          taken += size!;
-          return Promise.resolve(bytes.slice(at, at + size!).buffer);
-        },
-      },
-    });
-    const files = await readZip(left(0, bytes.length));
+    const { file, read, placeOf } = leftOnDisk(bytes);
+    const files = await readZip(file);
     expect(await bytesOf(await files.get('lumen.json')!())).toEqual(words);
     const clouds = await files.get('media/clouds')!();
-    expect(taken).toBeLessThan(70_000);
-    const [at, size] = where.get(clouds)!;
+    expect(read()).toBeLessThan(70_000);
+    const [at, size] = placeOf(clouds)!;
     expect(bytes.slice(at, at + size)).toEqual(video);
+  });
+
+  it('is read whole to keep it, from the disk in pieces', async () => {
+    const bytes = new Uint8Array(40_000_000).map((_, i) => (i * 7) % 251);
+    const { file, read } = leftOnDisk(bytes, 'application/zip');
+    const kept = await fileToKeep(file);
+    expect([kept.size, kept.type, read()]).toEqual([40_000_000, 'application/zip', 40_000_000]);
+    expect(Buffer.compare(Buffer.from(await kept.arrayBuffer()), bytes)).toBe(0);
+    const here = new Blob(['its bytes are here']);
+    expect(await fileToKeep(here)).toBe(here);
   });
 });

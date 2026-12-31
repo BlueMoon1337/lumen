@@ -5,6 +5,7 @@ import { COPPERPLATE } from '../fonts';
 import { parsePptx } from './pptx';
 import { fontStack } from './pptxText';
 import { parseXml, path, attrOf } from './xml';
+import { readZip } from './zip';
 
 // ---- A small PowerPoint file, built here: one master, one layout, three slides ----
 
@@ -172,7 +173,7 @@ const withText = (els: DeckElement[], text: string) =>
   shapes(els).find((e) => e.text?.paragraphs.some((p) => p.runs.some((r) => r.text === text)));
 
 describe('PowerPoint files', () => {
-  const deck = parsePptx(samplePptx());
+  const deck = parsePptx(readZip(samplePptx()));
   const [first, hidden, third, fourth] = deck.slides;
 
   it('reads every slide at 1920 wide, with its sections', () => {
@@ -248,7 +249,7 @@ describe('PowerPoint files', () => {
   });
 
   it('says when a file isn’t PowerPoint', () => {
-    expect(() => parsePptx(zipSync({ 'hello.txt': strToU8('hi') }))).toThrow(/isn’t a PowerPoint file/);
+    expect(() => parsePptx(new Map([['hello.txt', strToU8('hi')]]))).toThrow(/isn’t a PowerPoint file/);
   });
 });
 

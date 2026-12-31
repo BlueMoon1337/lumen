@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from 'fflate';
+import { strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import type { DeckElement, DeckGroup, DeckPicture, DeckShape } from '../deck';
 import { parsePptx } from './pptx';
@@ -54,7 +54,7 @@ function slideOf(
     'ppt/theme/theme1.xml': theme,
     ...files,
   };
-  return parsePptx(zipSync(Object.fromEntries(Object.entries(all).map(([k, v]) => [k, typeof v === 'string' ? strToU8(v) : v])))).slides[0];
+  return parsePptx(new Map(Object.entries(all).map(([k, v]) => [k, typeof v === 'string' ? strToU8(v) : v]))).slides[0];
 }
 
 const only = <T extends DeckElement = DeckShape>(shapes: string, more?: Parameters<typeof slideOf>[1]) =>
@@ -410,11 +410,4 @@ describe('SmartArt', () => {
   it('without one is counted as not drawn', () => {
     expect(slideOf(frame, { files: { 'ppt/diagrams/data1.xml': data('rId9') }, rels }).undrawn).toBe(1);
   });
-});
-
-it('a PowerPoint file with a password, or from before 2007, says what to do', () => {
-  expect(() => parsePptx(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))).toThrow(
-    /It has a password, or is in PowerPoint’s old format/,
-  );
-  expect(() => parsePptx(strToU8('<html>Sign in to download</html>'))).toThrow(/damaged, only partly downloaded, or not the kind of file/);
 });

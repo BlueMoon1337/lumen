@@ -4,36 +4,54 @@
  * saving keeps the model and redraws the slide's picture. Models and pictures are stored files
  * that never change (each save makes new ones), so Undo just goes back to the slide's old ones.
  */
-import type { Deck, DeckElement, DeckSlide, EditableSlide } from './deck';
+import type { DeckElement, DeckSlide, EditableSlide } from './deck';
 import { blankSlideLike, slideWordsOf, withWords } from './deckEdit';
-import { deckImagePaths, fileImage, fitWords, readDeck, renderDeckSlide, type Images } from './deckRender';
-import { readZip } from './import/zip';
+import { openDeckFile, type DeckFile } from './deckFile';
+import { deckImagePaths, fitWords, releasePicture, renderDeckSlide, type Images } from './deckRender';
 import { editComing, joinStep, lastStep, undoBatch, type Step } from './history';
 import { getMediaBlob, putMediaBlob } from './media';
 import { notify } from './notices';
-import { decodePicture, releaseImage, type Picture } from './pictures';
+import { decodePicture, pictureShelf, releaseImage } from './pictures';
 import * as ops from './slideOps';
 import { deckFileOf, isSlideshow } from './slideshows';
 import { useStore } from './store';
+import { putSlidePicture } from './thumbnails';
 import type { Presentation, Slide, SlideSource } from './types';
 import { uid } from './util';
 
-interface OpenDeck {
-  deck: Deck;
-  files: Map<string, Uint8Array>;
+const decks = new Map<string, Promise<DeckFile>>();
+
+/** The most that decoded pictures may take between them: a few photos, or some thirty as large as a slide. */
+const shelf = pictureShelf(200_000_000, releasePicture);
+
+/** How many slides are being edited or kept, with the files and pictures they need. */
+let using = 0;
+let idle: ReturnType<typeof setTimeout> | undefined;
+
+/** Keeps the files and pictures read so far until what this gives is called, and a while after, for the next slide. */
+function keepOpen(): () => void {
+  using++;
+  clearTimeout(idle);
+  let over = false;
+  return () => {
+    if (over) return;
+    over = true;
+    if (--using) return;
+    idle = setTimeout(() => {
+      shelf.clear();
+      decks.clear();
+    }, 15_000);
+  };
 }
 
-const decks = new Map<string, Promise<OpenDeck>>();
-
 /** A stored PowerPoint file, read once. */
-function openDeck(fileId: string): Promise<OpenDeck> {
+function openDeck(fileId: string): Promise<DeckFile> {
   let open = decks.get(fileId);
   if (!open) {
     open = (async () => {
       const blob = await getMediaBlob(fileId);
       if (!blob) throw new Error('The PowerPoint file this slide came from is missing, so it can’t be edited.');
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      return { deck: await readDeck(bytes), files: readZip(bytes, (n) => n.startsWith('ppt/media/')) };
+      return openDeckFile(blob);
     })();
     open.catch(() => decks.delete(fileId));
     decks.set(fileId, open);
@@ -45,6 +63,15 @@ export class NeedsKeynote extends Error {}
 
 /** A slide's model to edit: as saved when last edited, or from its PowerPoint file. */
 export async function loadEditable(p: Presentation, slide: Slide): Promise<EditableSlide> {
+  const done = keepOpen();
+  try {
+    return await readEditable(p, slide);
+  } finally {
+    done();
+  }
+}
+
+async function readEditable(p: Presentation, slide: Slide): Promise<EditableSlide> {
   const src = slide.source;
   if (!src) throw new Error('This isn’t a PowerPoint or Keynote slide.');
   if (src.model) {
@@ -63,40 +90,41 @@ export async function loadEditable(p: Presentation, slide: Slide): Promise<Edita
   return { width: deck.width, height: deck.height, slide: structuredClone(found) };
 }
 
-/**
- * Pictures decoded for the slides being edited, the one used last at the end. Only so many are
- * kept: a photo takes some 50 MB decoded, and a presentation can have a hundred.
- */
-const decoded = new Map<string, Promise<Picture | null>>();
-const KEEP_DECODED = 16;
+/** A picture in a slide's model, as a file: from its PowerPoint file, or stored in Lumen ("media:<id>"). */
+async function pictureFile(path: string, fileId: string | undefined): Promise<Blob | null> {
+  if (path.startsWith('media:')) return (await getMediaBlob(path.slice(6))) ?? null;
+  return fileId ? (await openDeck(fileId)).picture(path) : null;
+}
 
-/** The pictures a slide's model uses: from its PowerPoint file, or stored in Lumen ("media:<id>"). */
-export async function imagesFor(fileId: string | undefined, slide: DeckSlide): Promise<Images> {
+/** The pictures a slide's model uses, decoded to draw it with. */
+export interface SlidePictures {
+  images: Images;
+  /** Says it won't be drawn with them any more. */
+  done: () => void;
+}
+
+/** Decodes the pictures a slide's model uses. They stay until they're `done` with. */
+export async function picturesFor(fileId: string | undefined, slide: DeckSlide): Promise<SlidePictures> {
+  const over = keepOpen();
   const images: Images = new Map();
-  await Promise.all(
-    [...deckImagePaths([slide])].map(async (path) => {
-      const key = path.startsWith('media:') ? path : `${fileId}|${path}`;
-      let image = decoded.get(key);
-      if (!image) {
-        image = (async () => {
-          if (path.startsWith('media:')) {
-            const blob = await getMediaBlob(path.slice(6));
-            return blob ? decodePicture(blob) : null;
-          }
-          if (!fileId) return null;
-          const blob = fileImage(path, (await openDeck(fileId)).files);
-          return blob ? decodePicture(blob) : null;
-        })();
-        // A picture that couldn't be read is tried again next time, not remembered as failed.
-        image.catch(() => decoded.delete(key));
-      } else decoded.delete(key);
-      decoded.set(key, image);
-      images.set(path, await image.catch(() => null));
-    }),
-  );
-  // The ones used longest ago go. (A slide still showing one keeps it until it's done with it.)
-  for (const key of [...decoded.keys()].slice(0, Math.max(0, decoded.size - KEEP_DECODED))) decoded.delete(key);
-  return images;
+  const taken = [...deckImagePaths([slide])].map((path) => {
+    const { image, done } = shelf.take(path.startsWith('media:') ? path : `${fileId}|${path}`, async () => {
+      const blob = await pictureFile(path, fileId);
+      return blob && decodePicture(blob);
+    });
+    return { path, image, done };
+  });
+  for (const { path, image } of taken) images.set(path, await image.catch(() => null));
+  let drawing = true;
+  return {
+    images,
+    done: () => {
+      if (!drawing) return;
+      drawing = false;
+      for (const { done } of taken) done();
+      over();
+    },
+  };
 }
 
 /** Stores a picture added on a slide, for the model to use as "media:<id>". */
@@ -123,7 +151,12 @@ async function storeSlide(editable: EditableSlide, file: string | undefined, num
   const model = uid();
   await putMediaBlob(model, new Blob([JSON.stringify(kept)], { type: 'application/json' }));
   const picture = uid();
-  await putMediaBlob(picture, await renderDeckSlide(editable, slide, await imagesFor(file, slide)));
+  const { images: pictures, done } = await picturesFor(file, slide);
+  try {
+    await putSlidePicture(picture, await renderDeckSlide(editable, slide, pictures));
+  } finally {
+    done();
+  }
   const images = addedImages(slide);
   return { picture, text: slide.text, number, model, ...(file ? { file } : {}), ...(images.length ? { images } : {}) };
 }

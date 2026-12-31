@@ -5,7 +5,7 @@
  * of an embedded Excel sheet or equation in one.
  */
 import { gunzipSync } from 'fflate';
-import type { Drawing } from '../pictures';
+import { releaseCanvas, type Drawing } from '../pictures';
 import { isEmf, openEmf } from './emf';
 import type { Box } from './geometry';
 import { Pictures, type Decoded, type Inner } from './pictures';
@@ -87,7 +87,7 @@ class MetafileDrawing implements Drawing, Inner {
   }
 
   close() {
-    this.drawn = [];
+    this.drawn.splice(0).forEach(releaseCanvas);
     this.pictures.close();
   }
 }
@@ -100,6 +100,7 @@ function seenThrough(onWhite: HTMLCanvasElement | null, onBlack: HTMLCanvasEleme
   const { width, height } = onWhite;
   const light = ctx.getImageData(0, 0, width, height);
   const [w, b] = [light.data, other.getImageData(0, 0, width, height).data];
+  releaseCanvas(onBlack);
   for (let at = 0; at < w.length; at += 4) {
     const [r, g, blue] = [w[at] - b[at], w[at + 1] - b[at + 1], w[at + 2] - b[at + 2]];
     // Most dots are the same on both.
