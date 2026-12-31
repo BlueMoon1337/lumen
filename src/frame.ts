@@ -8,7 +8,7 @@ import { countdownFade, findMessage } from './countdowns';
 import { slideWords } from './slideshows';
 import { layoutFor } from './stageLayouts';
 import { linkedText } from './textEffects';
-import type { FrameBackground, OutputFrame, Presentation, SequenceEntry, SlidePicture, Theme } from './types';
+import type { FrameBackground, LiveState, OutputFrame, Presentation, SequenceEntry, SlidePicture, Theme } from './types';
 
 const label = (p: Presentation, groupName: string) => `${p.title} · ${groupName}`;
 
@@ -24,6 +24,9 @@ const slideKey = (pid: string, seq: SequenceEntry[], index: number) => {
   const id = seq[index]?.slide.id;
   return `${pid}:${id}:${seq.slice(0, index).filter((e) => e.slide.id === id).length}`;
 };
+
+/** The Media layer's: another video, or the same one played from the start, comes in anew. */
+export const mediaKey = (live: Pick<LiveState, 'mediaId' | 'mediaRestart'>) => `m:${live.mediaId}:${live.mediaRestart}`;
 
 /** Derives what the outputs should show from the operator's state. */
 export function buildFrame(s: AppState): OutputFrame {
@@ -91,7 +94,7 @@ export function buildFrame(s: AppState): OutputFrame {
   const withLoop = (bg: FrameBackground | null): FrameBackground | null => (bg?.kind === 'media' ? { ...bg, loop: loops(bg.mediaId) } : bg);
   const background: FrameBackground | null = s.live.mediaId
     ? {
-        key: `m:${s.live.mediaId}:${s.live.mediaRestart}`,
+        key: mediaKey(s.live),
         kind: 'media',
         mediaId: s.live.mediaId,
         paused: s.live.mediaPaused,

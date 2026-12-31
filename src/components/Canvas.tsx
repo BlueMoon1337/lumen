@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { shownTimer, shownVideoClock, useNow } from '../clock';
+import { screenPlace, shownTimer, shownVideoClock, useNow } from '../clock';
 import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
 import { liveVideoElement } from '../liveVideo';
@@ -415,8 +415,16 @@ function ImageFill({ media, live = false }: { media: LoadedMedia; live?: boolean
   );
 }
 
+/** Seconds behind the live video at which a screen's copy starts further in, as it loads. */
+const LATE = 0.5;
+/** Seconds behind at which one that's playing catches up. Its picture stops for a moment as it does, so not for less. */
+const FAR_BEHIND = 2;
+/** The least time between two such catches (ms): a computer too slow to keep up would do nothing else. */
+const CATCH_UP_EVERY = 10_000;
+
 function MediaFill({
   mediaId,
+  showing,
   muted,
   paused = false,
   loop = true,
@@ -425,17 +433,35 @@ function MediaFill({
   live = false,
 }: {
   mediaId: string;
+  /** Its background's key: another one each time it's started. */
+  showing: string;
   muted: boolean;
   paused?: boolean;
   loop?: boolean;
   seek?: { to: number; n: number };
-  /** On the Media layer: in the operator window, it starts where the live video is (a preview shown again after Edit). */
+  /**
+   * On the Media layer: it starts where the live video is (a preview shown again after Edit, or a
+   * screen turned on partway through it), and catches up when it falls behind.
+   */
   live?: boolean;
   /** Seconds over which its sound fades away at the end (a countdown). */
   fadeOut?: number;
 }) {
   const media = useMedia(mediaId);
   const video = useRef<HTMLVideoElement>(null);
+  // On the Media layer, it goes to where the live video is by now. The operator window keeps its
+  // time itself; the screens go by the clock they're sent.
+  const clock = useContext(LinkedTimers)?.videoClock;
+  const goWhereLive = (v: HTMLVideoElement, late: number) => {
+    const place = liveVideoElement()?.currentTime ?? screenPlace(clock, showing, seek ?? { to: 0, n: 0 }, v.duration, loop);
+    // Put at its very end, it would play again from the start.
+    const at = Math.min(place, v.duration - 0.05);
+    if (!(at - v.currentTime > late)) return false;
+    v.currentTime = at;
+    return true;
+  };
+  const started = useRef(false);
+  const caughtUp = useRef(-Infinity);
   // Seeks made before this window showed the video don't apply to it.
   const seen = useRef(seek?.n);
   useEffect(() => {
@@ -474,8 +500,16 @@ function MediaFill({
       muted={muted}
       playsInline
       onLoadedMetadata={(e) => {
-        const clock = live ? liveVideoElement() : null;
-        if (clock && clock.currentTime > 0) e.currentTarget.currentTime = clock.currentTime;
+        started.current = false;
+        if (live) goWhereLive(e.currentTarget, liveVideoElement() ? 0 : LATE);
+      }}
+      // Slow to start, or held up since (a busy computer). A loop only as it starts: later on, a jump
+      // would show more than being behind does.
+      onPlaying={(e) => {
+        const first = !started.current;
+        started.current = true;
+        if (!live || (loop && !first) || performance.now() - caughtUp.current < CATCH_UP_EVERY) return;
+        if (goWhereLive(e.currentTarget, FAR_BEHIND)) caughtUp.current = performance.now();
       }}
     />
   ) : (
@@ -518,6 +552,7 @@ export function BackgroundFill({ bg, muted = true }: { bg: FrameBackground; mute
       return (
         <MediaFill
           mediaId={bg.mediaId}
+          showing={bg.key}
           muted={muted}
           paused={bg.paused}
           loop={bg.loop ?? true}

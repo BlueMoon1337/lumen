@@ -848,6 +848,10 @@ export interface VideoClock {
   remainingMs: number | null;
   /** It played to its end then (the stage shows 0:00 for a few seconds, then no countdown). */
   endedAt?: number | null;
+  /** Which showing of a video this is for, by its background's key in the frame; none while it's still starting. */
+  key?: string;
+  /** Which move in it (LiveState.mediaSeek) this is since. */
+  seek?: number;
 }
 
 /** A slide as a picture: its words in its theme, over its background or media. */

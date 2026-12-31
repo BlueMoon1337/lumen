@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
+import { videoPlace } from '../clock';
+import { mediaKey } from '../frame';
 import { setLiveVideoElement } from '../liveVideo';
 import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
@@ -18,17 +20,6 @@ export const useMediaStatus = create<{ time: number; duration: number }>(() => (
  * screens count down by themselves.
  */
 export const useVideoClock = create<VideoClock>(() => ({ endsAt: null, remainingMs: null, endedAt: null }));
-
-/**
- * Where a video `duration` seconds long is by its clock: the screens play it on while this window
- * starts again. One that ran out meanwhile is a moment from its end, to do what it does when done.
- */
-export function videoPlace({ endsAt, remainingMs }: VideoClock, duration: number, loop: boolean, now = Date.now()): number {
-  if (endsAt === null) return remainingMs === null ? 0 : Math.max(0, duration - remainingMs / 1000);
-  const left = (endsAt - now) / 1000;
-  if (left > 0 || !duration) return Math.max(0, duration - left);
-  return loop ? -left % duration : Math.max(0, duration - 0.05);
-}
 
 /**
  * The live video's clock: an audio player of the video's file, which plays its sound without
@@ -93,6 +84,8 @@ export function MediaClock() {
     goingOn.current = null;
     // One that couldn't be played is tried again (its file may have been put right).
     if (v.error) v.load();
+    // Until its own time is known, the clock is still that of what was up before.
+    if (!was) useVideoClock.setState({ key: undefined });
     const place = () => (was ? videoPlace(was.clock, was.duration, v.loop) : 0);
     v.currentTime = place();
     seen.current = useStore.getState().live.mediaSeek.n;
@@ -124,7 +117,7 @@ export function MediaClock() {
     // One going on where it was keeps its clock while its file loads.
     if (media || (goingOn.current && goingOn.current.id === item?.id)) return;
     useMediaStatus.setState({ time: 0, duration: 0 });
-    useVideoClock.setState({ endsAt: null, remainingMs: null });
+    useVideoClock.setState({ endsAt: null, remainingMs: null, key: undefined });
     // Cleared (the Logo button, a clear, another layer taking over): stop it. Taking its src away
     // isn't enough, as a video keeps playing what it loaded, and this copy plays the sound.
     const v = ref.current;
@@ -178,10 +171,14 @@ export function MediaClock() {
     // Holding the last frame after it ended (a countdown) is still ended.
     if (v?.ended && next.endsAt === null) return;
     const now = useVideoClock.getState();
-    // Within half a second is the same end: no need to send the screens a new frame.
-    if (next.endsAt !== null && now.endsAt !== null && Math.abs(next.endsAt - now.endsAt) < 500) return;
-    if (next.endsAt === now.endsAt && next.remainingMs === now.remainingMs && now.endedAt == null) return;
-    useVideoClock.setState({ ...next, endedAt: null });
+    // A screen turned on goes by it once it's really playing, or paused there.
+    const key = v && (v.paused || v.readyState > 2) ? mediaKey({ mediaId, mediaRestart: restart }) : undefined;
+    if (now.key === key && now.seek === seen.current) {
+      // Within a tenth of a second is the same end: no need to send the screens a new frame.
+      if (next.endsAt !== null && now.endsAt !== null && Math.abs(next.endsAt - now.endsAt) < 100) return;
+      if (next.endsAt === now.endsAt && next.remainingMs === now.remainingMs && now.endedAt == null) return;
+    }
+    useVideoClock.setState({ ...next, endedAt: null, key, seek: seen.current });
   };
 
   // Muted in the media bin, it has no sound. Otherwise a countdown's goes down with it over its last

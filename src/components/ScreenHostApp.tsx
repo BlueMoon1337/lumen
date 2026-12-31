@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { registerFonts } from '../fonts';
 import { blendMask, colorFilter, cornerPinTransform, screenLayout, targetRect, usedOutputs } from '../screens';
 import { useRemoteFrame } from '../sync';
@@ -270,7 +270,13 @@ function OutputRegion({
   const r = signal ? targetRect(output.target, signal) : { x: 0, y: 0, width: 1, height: 1 };
   const region = { left: r.x * w, top: r.y * h, width: r.width * w, height: r.height * h };
   // Settings and tools apply at once; only the picture is delayed.
-  const shown = useDelayed(frame, (output.delayFrames * 1000) / 60);
+  const delay = (output.delayFrames * 1000) / 60;
+  const delayed = useDelayed(frame, delay);
+  // The live video in it ends that much later too.
+  const shown = useMemo(() => {
+    const ends = delay > 0 && delayed?.videoClock?.endsAt;
+    return ends ? { ...delayed, videoClock: { ...delayed.videoClock!, endsAt: ends + delay } } : delayed;
+  }, [delayed, delay]);
   const layout = screenLayout(screen);
   const part = layout.rects[index] ?? layout.rects[0];
   const mask = blendMask(screen, index);

@@ -36,6 +36,28 @@ export function shownVideoClock(clock: VideoClock | undefined, now: number): num
 }
 
 /**
+ * Where a video `duration` seconds long is by its clock. One that ran out meanwhile is a moment from
+ * its end, to do what it does when done.
+ */
+export function videoPlace({ endsAt, remainingMs }: VideoClock, duration: number, loop: boolean, now = Date.now()): number {
+  if (endsAt === null) return remainingMs === null ? 0 : Math.max(0, duration - remainingMs / 1000);
+  const left = (endsAt - now) / 1000;
+  if (left > 0 || !duration) return Math.max(0, duration - left);
+  return loop ? -left % duration : Math.max(0, duration - 0.05);
+}
+
+/**
+ * Where a screen should have the live video by now, by the clock it was sent: it may have been turned
+ * on partway through it. `key` and `seek` are its background's in the frame.
+ */
+export function screenPlace(clock: VideoClock | undefined, key: string, seek: { to: number; n: number }, duration: number, loop: boolean) {
+  // Still the clock of what was up before, or of none: this one is only just starting.
+  if (clock?.key !== key || !Number.isFinite(duration)) return 0;
+  // Moved a moment ago, which its clock is about to say.
+  return clock.seek === seek.n ? videoPlace(clock, duration, loop) : seek.to;
+}
+
+/**
  * Time left on the Timers tab's countdown. It stops at 0:00 (there's no overtime). A countdown to
  * a time of day has no length of its own: until it's started it shows the time left until then.
  */

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { videoPlace } from './clock';
 import type { AppState } from './store';
 
 // The web view's storages, which node doesn't have, before the store looks for them. The library and
@@ -30,7 +31,7 @@ async function page({ desktop = true } = {}) {
   vi.stubGlobal('performance', { now: () => Date.now(), getEntriesByType: () => [navigation] });
   // One at a time: they import each other.
   const { useStore } = await import('./store');
-  const { useVideoClock, useMediaStatus, videoPlace } = await import('./components/MediaClock');
+  const { useVideoClock, useMediaStatus } = await import('./components/MediaClock');
   const { useAudioStatus } = await import('./components/AudioPlayer');
   const { useLiveFrame } = await import('./liveFrame');
   const { useCapture } = await import('./capture');
@@ -46,7 +47,7 @@ async function page({ desktop = true } = {}) {
     s: () => useStore.getState(),
     set: (state: Partial<AppState>) => useStore.setState(state),
     ...{ useVideoClock, useMediaStatus, useAudioStatus, useCapture, useDisplays, useWindowedOutputs },
-    ...{ videoPlace, openWindowedOutput, buildFrame, forgetLive, frame },
+    ...{ openWindowedOutput, buildFrame, forgetLive, frame },
     notices: () => useNotices.getState().notices.map((n) => n.text),
     /** The page is gone, as in a crash: nothing more is kept. */
     gone: stop,
@@ -287,8 +288,7 @@ describe('Lumen’s window starting again', () => {
 });
 
 describe('a video live as the window starts again', () => {
-  it('goes on where the screens have it', async () => {
-    const { videoPlace } = await page();
+  it('goes on where the screens have it', () => {
     const at = (clock: { endsAt?: number; remainingMs?: number }, loop = false, now = START) =>
       videoPlace({ endsAt: null, remainingMs: null, ...clock }, 60, loop, now);
     expect(at({ endsAt: START + 20_000 })).toBe(40);
@@ -312,6 +312,6 @@ describe('a video live as the window starts again', () => {
     p = await page();
     // Paused, so its sound isn't heard again.
     expect(p.s().live).toMatchObject({ mediaId: 'intro', mediaPaused: true });
-    expect(p.videoPlace(p.useVideoClock.getState(), 60, false)).toBe(60);
+    expect(videoPlace(p.useVideoClock.getState(), 60, false)).toBe(60);
   });
 });

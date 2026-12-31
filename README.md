@@ -315,7 +315,7 @@ The function keys are ProPresenter's: F4 now clears the logo and F6 the messages
 
 **Playlists.** As in ProPresenter, the media bin's **Playlists** (+ to add one) keep media in an order, e.g. a service's walk-in loop, countdown and offering video. Importing while a playlist is open puts the files in it; drag tiles from All Media onto a playlist to add them; right-click to rename, delete, or take an item out (it stays in All Media).
 
-**Playing.** Click a video to put it on the Media layer, again to clear it. Under the preview, the transport shows how far in it is and how long is left, a slider to scrub, ±10 seconds, pause and play from the start. Every screen follows. Each video's tile shows its length, and right-click → **When It Ends** (or the button in the transport) chooses:
+**Playing.** Click a video to put it on the Media layer, again to clear it. Under the preview, the transport shows how far in it is and how long is left, a slider to scrub, ±10 seconds, pause and play from the start. Every screen follows, and one turned on (or plugged in again) partway through a video joins it where it is. Each video's tile shows its length, and right-click → **When It Ends** (or the button in the transport) chooses:
 
 - **Loop**: start again (the default, for backgrounds).
 - **Stop on the Last Frame**: hold the end.
