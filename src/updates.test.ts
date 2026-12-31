@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useCapture } from './capture';
+import { useStore } from './store';
 import {
   checkForUpdates,
   diskImageError,
@@ -6,6 +8,7 @@ import {
   looksAtDiskImages,
   newerVersion,
   progressText,
+  restartTakes,
   saveToken,
   useUpdates,
 } from './updates';
@@ -70,6 +73,24 @@ describe('Updates', () => {
   it('shows download progress in megabytes', () => {
     expect(progressText({ received: 12_345_678, total: 40_100_000 })).toBe('12.3 MB of 40.1 MB');
     expect(progressText({ received: 1_000_000, total: null })).toBe('1.0 MB');
+  });
+});
+
+describe('Restarting for an update', () => {
+  it('says what it takes away', () => {
+    const { live } = useStore.getState();
+    const now = (on: Partial<typeof live>, recording = false) => {
+      useStore.setState({ live: { ...live, ...on } });
+      useCapture.setState({ recording });
+      return restartTakes();
+    };
+    const slide = { presentationId: 'p', index: 0 };
+    expect(now({})).toBe('');
+    expect(now({ slide })).toBe(', which takes everything off the screens');
+    expect(now({ audioId: 'song' })).toBe(', which stops the music');
+    expect(now({}, true)).toBe(', which stops the recording');
+    expect(now({ slide, audioId: 'song' }, true)).toBe(', which takes everything off the screens and stops the music and the recording');
+    expect(now({})).toBe('');
   });
 });
 

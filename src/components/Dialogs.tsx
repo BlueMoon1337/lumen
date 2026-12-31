@@ -4,7 +4,7 @@ import { CROSSFADE_MAX, songCrossfade } from '../countdowns';
 import { inkFor } from '../theme';
 import { RV1909 } from '../bible';
 import { SPLIT_COLORS, splitVerseColors } from '../bibleSlides';
-import { checkForUpdates, diskImageError, looksAtDiskImages, newerVersion, useUpdates } from '../updates';
+import { checkForUpdates, diskImageError, looksAtDiskImages, newerVersion, restartTakes, useUpdates } from '../updates';
 import {
   automaticBackups,
   backsUp,
@@ -388,7 +388,7 @@ function ZipUpdates() {
             : found.compared === 'same'
               ? `Lumen ${found.current} is already in use; this installs it again.`
               : `It’s older than Lumen ${found.current}, which is in use now.`) +
-          ' Lumen restarts to finish. Your library, media and settings stay as they are, and Go Back puts this version back.' +
+          ` Lumen restarts to finish${restartTakes()}. Your library, media and settings stay as they are, and Go Back puts this version back.` +
           (found.notes ? `\n\n${found.notes}` : ''),
         confirmLabel: found.compared === 'newer' ? 'Install and Restart' : 'Install Anyway',
       });
@@ -403,8 +403,9 @@ function ZipUpdates() {
     if (!diskImages) return;
     const path = await diskImages.pick();
     if (!path) return;
-    const rest =
-      ' Lumen restarts to finish. Your library, media and settings stay as they are. macOS may ask for an administrator’s password.';
+    // Once the question comes up: opening the disk image takes a while.
+    const rest = () =>
+      ` Lumen restarts to finish${restartTakes()}. Your library, media and settings stay as they are. macOS may ask for an administrator’s password.`;
     try {
       let ok: boolean;
       if (looksAtDiskImages(state?.app)) {
@@ -419,7 +420,7 @@ function ZipUpdates() {
                 ? `Lumen ${found.current} is already in use; this installs it again.`
                 : `It’s older than Lumen ${found.current}, which is in use now.`) +
             (found.kept ? ` The Lumen ${found.kept} update installed from a zip stays in use on it, as it’s newer.` : '') +
-            rest,
+            rest(),
           confirmLabel: found.compared === 'newer' ? 'Install and Restart' : 'Install Anyway',
         });
       } else {
@@ -428,7 +429,7 @@ function ZipUpdates() {
           message:
             'It replaces this Lumen app, whether it’s newer or older.' +
             (state?.interface ? ` The Lumen ${state.interface} update installed from a zip stays in use on it if it’s newer.` : '') +
-            rest,
+            rest(),
           confirmLabel: 'Install and Restart',
         });
       }
@@ -448,7 +449,7 @@ function ZipUpdates() {
     if (!state?.previous) return;
     const ok = await confirmDialog({
       title: `${forward ? 'Switch' : 'Go back'} to Lumen ${state.previous}?`,
-      message: `Lumen restarts with version ${state.previous}. You can switch back to ${state.interface ?? state.app} the same way.`,
+      message: `Lumen restarts with version ${state.previous}${restartTakes()}. You can switch back to ${state.interface ?? state.app} the same way.`,
       confirmLabel: forward ? 'Switch and Restart' : 'Go Back and Restart',
     });
     if (ok) await bridge.goBack().catch((e) => alertDialog({ title: 'Couldn’t go back', message: message(e) }));
@@ -456,7 +457,7 @@ function ZipUpdates() {
   return (
     <div className="zip-updates">
       <div className="button-row">
-        <button className="btn" onClick={() => void install()}>
+        <button className="btn" disabled={!!diskImageBusy} onClick={() => void install()}>
           Install from Zip…
         </button>
         {diskImages && (
@@ -469,7 +470,7 @@ function ZipUpdates() {
           </button>
         )}
         {state?.previous && (
-          <button className="btn" onClick={() => void goBack()}>
+          <button className="btn" disabled={!!diskImageBusy} onClick={() => void goBack()}>
             {forward ? 'Switch' : 'Go Back'} to {state.previous}
           </button>
         )}
@@ -478,6 +479,7 @@ function ZipUpdates() {
         <div className="button-row">
           <button
             className="btn"
+            disabled={!!diskImageBusy}
             onClick={(e) =>
               openContextMenu(
                 e,

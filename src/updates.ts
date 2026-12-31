@@ -4,7 +4,9 @@
  * in src-tauri/src/updates.rs; this keeps what the button and its window show.
  */
 import { create } from 'zustand';
+import { useCapture } from './capture';
 import { notify } from './notices';
+import { useStore } from './store';
 
 export interface FoundUpdate {
   version: string;
@@ -80,6 +82,15 @@ export async function installUpdate(): Promise<void> {
   } finally {
     stop();
   }
+}
+
+/** What Lumen restarting takes away just now, for the question before it: ", which stops the music", say. */
+export function restartTakes(): string {
+  const { live } = useStore.getState();
+  const showing = live.slide || live.mediaId || live.videoInput || live.announcement || live.messageId || live.logo;
+  const playing = [live.audioId && 'the music', useCapture.getState().recording && 'the recording'].filter(Boolean).join(' and ');
+  const takes = [showing && 'takes everything off the screens', playing && `stops ${playing}`].filter(Boolean).join(' and ');
+  return takes && `, which ${takes}`;
 }
 
 /** Reads the version and whether there's a token, then checks now (after start-up) and every few hours. */

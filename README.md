@@ -56,7 +56,7 @@ The desktop app's **Update** button (at the top of **Settings**; also **Lumen �
 
 1. The repository is public, so Lumen checks and downloads without signing in. A GitHub token is only needed if GitHub says its limit for checks without one has been reached (or the repository is made private): **Add Token…** in the Update window takes a [fine-grained token](https://github.com/settings/personal-access-tokens/new) with access to **Only select repositories ▸ lumen** and **Contents: Read-only**. Lumen keeps it in a file in its settings folder, on this computer only.
 2. Lumen looks for a newer release when it starts and every six hours. When there is one, the **Settings** button gets a pink dot, and Settings says which version is ready.
-3. Click it to see what's new, then **Install and Restart**. Lumen downloads the new version, checks its signature, replaces itself and starts again. Your library, playlists and settings are kept.
+3. Click it to see what's new, then **Install and Restart**. Lumen downloads the new version, checks its signature, replaces itself and starts again. Your library, playlists and settings are kept; if something is on the screens, playing or being recorded, Lumen says first that restarting ends it.
 
 **Publishing a release.** Releases are built by GitHub Actions (`.github/workflows/release.yml`) for macOS (one app for Apple silicon and Intel) and Windows:
 

@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { checkForUpdates, installUpdate, progressText, saveToken, useUpdates } from '../updates';
-import { useStore } from '../store';
+import { checkForUpdates, installUpdate, progressText, restartTakes, saveToken, useUpdates } from '../updates';
 import { confirmDialog } from './Ask';
 import { Dialog } from './ui';
 
@@ -117,11 +116,9 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
   const busy = u.status === 'installing';
 
   const install = async () => {
-    const live = useStore.getState().live;
-    const showing = !!(live.slide || live.mediaId || live.announcement || live.audioId || live.videoInput);
     const ok = await confirmDialog({
       title: `Install Lumen ${u.found?.version}?`,
-      message: `Lumen will download it, install it and restart${showing ? ', which takes everything off the screens for a moment' : ''}. Your library, playlists and settings stay as they are.`,
+      message: `Lumen will download it, install it and restart${restartTakes()}. Your library, playlists and settings stay as they are.`,
       confirmLabel: 'Install and Restart',
     });
     if (ok) void installUpdate();
