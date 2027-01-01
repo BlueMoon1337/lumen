@@ -1274,6 +1274,8 @@ body.resizing-y * {
 }
 
 .slide-row {
+  /* With more slides than fit, the list scrolls: it doesn't squeeze them over one another. */
+  flex: none;
   display: grid;
   grid-template-columns: 150px 160px 1fr;
   min-height: 46px;
