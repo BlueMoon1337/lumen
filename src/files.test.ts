@@ -696,6 +696,16 @@ describe('text files', () => {
     expect(getSequence(again).map((e) => e.slide.text)).toEqual(['Luz y canción', 'Señor', 'Amén']);
   });
 
+  it('of ProPresenter’s with several songs make a song of each, under its own title', async () => {
+    const before = Object.keys(s().presentations).length;
+    await importFiles([
+      new File(['Title: First of Two\nAuthor: A. Writer\n\nVerse 1\na\n\nTitle: Second of Two\n\nChorus\nb\n'], 'Export.txt'),
+    ]);
+    expect(Object.keys(s().presentations).length).toBe(before + 2);
+    expect([lines(titled('First of Two')), lines(titled('Second of Two'))]).toEqual([['a'], ['b']]);
+    expect(s().presentations[titled('First of Two')]).toMatchObject({ author: 'A. Writer' });
+  });
+
   it('exported with Export ▸ Text… import back as they were, the title as the title', async () => {
     const id = s().createPresentation({ title: 'Grace' }, '[Verse 1]\nAmazing grace\n\n[Chorus]\nHow sweet');
     const before = getSequence(s().presentations[id]).map((e) => e.slide.text);

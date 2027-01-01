@@ -85,11 +85,18 @@ export function bracketHeadings(text: string): string {
     .join('\n');
 }
 
-/** A song's details from SongSelect's footer ("CCLI Song # …", its writers, ©), which isn't words for a slide. */
+/**
+ * A song's details, which aren't words for a slide: from SongSelect's footer ("CCLI Song # …", its
+ * writers, ©), or from the lines above a song in a ProPresenter text file ("Author: John Newton").
+ */
 export interface SongDetails {
   ccli?: string;
   author?: string;
+  artist?: string;
   copyright?: string;
+  publisher?: string;
+  album?: string;
+  year?: string;
 }
 
 /** SongSelect's line with a song's number. Words written like it start with a backslash in Export ▸ Text…, so they stay words. */
@@ -152,6 +159,57 @@ export function songSelectFooter(text: string): { text: string; details: SongDet
   return { text: [...before, ...after].join('\n').replace(/^\n+/, '').trimEnd(), details };
 }
 
+/** A song's first line in ProPresenter's text files: "Title: Amazing Grace". A file can hold several songs, each starting with one. */
+const TITLE_LINE = /^[ \t]*t[ií]t(?:le|ulo)[ \t]*:[ \t]*(\S.*)$/i;
+/** The lines about the song under it, each "Author: John Newton" or the like, and where in its details they go (or nowhere). */
+const ABOUT_LINE =
+  /^[ \t]*(author|writers?|autor|artista?|copyright|publisher|editorial|ccli(?:[ \t]*(?:song)?[ \t]*(?:#|no\.?|number))?|key|tempo|time|album|year|hymnal|order|play[ \t]?order|themes?)[ \t]*:[ \t]*(.*)$/i;
+const ABOUT: [RegExp, keyof SongDetails][] = [
+  [/^(author|writer|autor)/i, 'author'],
+  [/^artist/i, 'artist'],
+  [/^copyright/i, 'copyright'],
+  [/^(publisher|editorial)/i, 'publisher'],
+  [/^album/i, 'album'],
+  [/^year/i, 'year'],
+  [/^ccli/i, 'ccli'],
+];
+
+/** The songs of a ProPresenter text file, each from its "Title: …" line on. Any other text is one song, as it is. */
+export function songsIn(text: string): string[] {
+  const lines = newlines(text).split('\n');
+  const starts = lines.flatMap((l, i) => (TITLE_LINE.test(l) && (i === 0 || !lines[i - 1].trim()) ? [i] : []));
+  if (starts.length < 2 || lines.slice(0, starts[0]).some((l) => l.trim())) return [text];
+  return starts.map((from, i) =>
+    lines
+      .slice(from, starts[i + 1])
+      .join('\n')
+      .trimEnd(),
+  );
+}
+
+/** A song that starts with "Title: …": its words, and what that line and those under it say about it. */
+function titleLines(text: string): { text: string; title: string; details: SongDetails } | null {
+  const lines = text.replace(/^\s*\n/, '').split('\n');
+  const title = lines[0].match(TITLE_LINE)?.[1].trim();
+  if (!title) return null;
+  const details: SongDetails = {};
+  let at = 1;
+  for (let m; (m = lines[at]?.match(ABOUT_LINE)); at++) {
+    const field = ABOUT.find(([name]) => name.test(m![1]))?.[1];
+    const said = field === 'ccli' ? (m[2].match(/\d+/)?.[0] ?? '') : m[2].trim();
+    // (A © alone says nothing.)
+    if (field && /[\p{L}\d]/u.test(said)) details[field] ??= said;
+  }
+  return {
+    text: lines
+      .slice(at)
+      .join('\n')
+      .replace(/^\s*\n/, ''),
+    title,
+    details,
+  };
+}
+
 /** Whether a line is a section's name, or a [Group] header. */
 const isSection = (line: string) => HEADER.test(line) || SECTION_LINE.test(line) || NOT_IN_ARRANGEMENT_LINE.test(line);
 
@@ -159,9 +217,15 @@ const isSection = (line: string) => HEADER.test(line) || SECTION_LINE.test(line)
  * Lyrics from outside Lumen (a .txt file, the clipboard): SongSelect's footer as the song's
  * details and its first line as the title, and section names on lines of their own as headers.
  * With `titleFirst`, a line of its own before the first section's name is the title too, as
- * Export ▸ Text… and song sites write it. (Pasted in Reflow, it could be a slide.)
+ * Export ▸ Text… and song sites write it. (Pasted in Reflow, it could be a slide.) A ProPresenter
+ * text file says which its title is ("Title: …").
  */
 export function readLyrics(text: string, titleFirst = false): { text: string; title?: string; details: SongDetails } {
+  const said = titleLines(newlines(text));
+  if (said) {
+    const { text: words, details } = songSelectFooter(said.text);
+    return { text: bracketHeadings(words), title: said.title, details: { ...details, ...said.details } };
+  }
   const { text: words, details } = songSelectFooter(newlines(text));
   const head = /^\s*([^\n]+)\n[ \t]*\n/.exec(words);
   const first = head?.[1].trim() ?? '';
@@ -240,6 +304,20 @@ export interface UnplacedRepeat {
   at: number;
 }
 
+/** A first verse's header, in any of the languages of FAMILIES. */
+const FIRST_VERSE = /^(verse|verso|estrofa|strophe|vers|couplet)\s*1?$/i;
+
+/**
+ * What the words above the first header are called: Verse 1, unless the text has its first verse under
+ * a header of its own. They're the song's title and writers then, mostly. (Called Verse 1 too, they
+ * were what a [Verse 1] further on, to repeat the verse, played.)
+ */
+function nameAbove(lines: string[]): string {
+  const headers = lines.flatMap((l) => l.trim().match(HEADER)?.[1].trim().toLowerCase() ?? []);
+  if (!headers.some((h) => FIRST_VERSE.test(h))) return 'Verse 1';
+  return ['Title', 'Intro', 'Opening'].find((name) => !headers.includes(name.toLowerCase())) ?? 'Slide';
+}
+
 /**
  * Parses editor text into groups and an arrangement.
  *
@@ -252,6 +330,7 @@ export interface UnplacedRepeat {
  *   --- Not in the arrangement ---
  *                      groups under it are kept but not played
  *
+ * Words before any header are the first verse, or, with a [Verse 1] further down, the title above it.
  * A header that repeats an earlier group name with no lines of its own
  * repeats that group in the arrangement. One naming a group the text doesn't have (a [Chorus] left
  * under the old name once the chorus is renamed) is left out, and put in `unplaced` if it's given.
@@ -303,7 +382,8 @@ export function parseLyrics(
     current = null;
   };
 
-  for (const raw of newlines(text).split('\n')) {
+  const lines = newlines(text).split('\n');
+  for (const raw of lines) {
     const line = raw.trimEnd();
     if (NOT_IN_ARRANGEMENT_LINE.test(line.trim())) {
       closeGroup();
@@ -320,7 +400,7 @@ export function parseLyrics(
       closeSlide();
       continue;
     }
-    if (!current) current = { name: groups.length || arrangement.length ? 'Slide' : 'Verse 1', slides: [] };
+    if (!current) current = { name: groups.length || arrangement.length ? 'Slide' : nameAbove(lines), slides: [] };
     if (!slide) slide = { id: uid(), text: '' };
     const trimmed = line.trim();
     if (trimmed.startsWith('\\')) {

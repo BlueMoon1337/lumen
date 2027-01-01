@@ -5,7 +5,7 @@ import { parseProPlaylist } from './import/proplaylist';
 import { parseProPresenter7, type ImportedPresentation } from './import/propresenter';
 import { parseRvBible } from './import/rvbible';
 import { groupPresets, importedGroupColor } from './labels';
-import { getSequence, HEADER, readLyrics } from './lyrics';
+import { getSequence, HEADER, readLyrics, songsIn } from './lyrics';
 import { undoBatch } from './history';
 import { finderName } from './finder';
 import { putMediaBlob, storeMediaFile } from './media';
@@ -370,17 +370,20 @@ async function importAll(files: File[], libraryOf: (file: File) => Category, int
           break;
         }
         case 'txt': {
-          // SongSelect's (and song sites') section names and footer are read for what they are, not words.
-          const { text, title, details } = readLyrics(newlines(await readTextFile(file)), true);
-          // A first line on its own that the file is named after is the title, not a slide.
-          const head = /^([^\n]+)\n[ \t]*\n/.exec(text);
-          const titled = !title && head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === fileTitle(file.name);
-          lastId = s.createPresentation(
-            { title: title ?? (titled ? head[1].trim() : fileTitle(file.name)), category, ...details },
-            titled ? text.slice(head[0].length) : text,
-          );
-          brought.push(lastId);
-          presentations++;
+          // (ProPresenter writes several songs to one file.)
+          for (const song of songsIn(newlines(await readTextFile(file)))) {
+            // SongSelect's (and song sites') section names and footer are read for what they are, not words.
+            const { text, title, details } = readLyrics(song, true);
+            // A first line on its own that the file is named after is the title, not a slide.
+            const head = /^([^\n]+)\n[ \t]*\n/.exec(text);
+            const titled = !title && head && !HEADER.test(head[1].trim()) && safeFileName(head[1]) === fileTitle(file.name);
+            lastId = s.createPresentation(
+              { title: title ?? (titled ? head[1].trim() : fileTitle(file.name)), category, ...details },
+              titled ? text.slice(head[0].length) : text,
+            );
+            brought.push(lastId);
+            presentations++;
+          }
           break;
         }
         case 'proplaylist': {

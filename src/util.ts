@@ -119,11 +119,26 @@ export const composed = (text: string) =>
 export const fileTitle = (name: string) => composed(name.replace(/\.[^.]+$/, ''));
 
 /**
- * Text as Lumen keeps it (see composed), with every line break a newline: Windows's, and the soft
- * returns of Mac apps (ProPresenter's and Pages' are U+2028) and of PowerPoint and Word (a vertical
+ * Text without the characters that show nothing which web pages leave in it. One alone keeps an
+ * empty line open (a zero-width space, or a Braille or Korean blank): a song's empty lines weren't
+ * empty then, so it was all one slide. Zero-width spaces in and around words go too ("Chorus" with
+ * one after it is a chorus), but not in Thai, Lao, Burmese and Khmer, where they say where a line may break.
+ */
+const visible = (text: string) =>
+  /[\p{DI}\u2800]/u.test(text)
+    ? text
+        .replace(/^[^\S\n]*[\p{DI}\u2800](?:[^\S\n]|[\p{DI}\u2800])*$/gmu, '')
+        .replace(/[\u200b\ufeff]+/g, (s, at: number, all: string) =>
+          /[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]/.test(all.charAt(at - 1)) ? s : '',
+        )
+    : text;
+
+/**
+ * Text as Lumen keeps it (see composed, visible), with every line break a newline: Windows's, and the
+ * soft returns of Mac apps (ProPresenter's and Pages' are U+2028) and of PowerPoint and Word (a vertical
  * tab). A browser draws nothing for those, so the lines would run together ("Lanterns lowharbor lights").
  */
-export const newlines = (text: string) => composed(text.replace(/\r\n?|[\v\f\u2028\u2029]/g, '\n'));
+export const newlines = (text: string) => visible(composed(text.replace(/\r\n?|[\v\f\u2028\u2029]/g, '\n')));
 
 /** A number as it's typed in a field: its decimals after a point or, as on a Spanish keyboard, a comma. */
 export const typedNumber = (text: string) => parseFloat(text.replace(',', '.'));

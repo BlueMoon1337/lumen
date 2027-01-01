@@ -204,7 +204,7 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
     if (Object.keys(details).length || title.title) s.updatePresentation(p.id, { ...details, ...title });
     const said = [
       named && 'section names became [groups]',
-      Object.keys(details).length && 'SongSelect’s footer went in the song’s details',
+      Object.keys(details).length && 'its credits went in the song’s details',
       title.title && `the song is now called “${title.title}”`,
     ].filter((x): x is string => !!x);
     const list = said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0];

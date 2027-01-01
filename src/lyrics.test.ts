@@ -7,6 +7,7 @@ import {
   renamedGroups,
   renameRepeats,
   slidesEvery,
+  songsIn,
   withNewlines,
 } from './lyrics';
 import type { Presentation } from './types';
@@ -71,9 +72,65 @@ describe('parseLyrics', () => {
     expect(groups[0].slides).toHaveLength(2);
   });
 
+  it('keeps a title above [Verse 1] apart from the verse, which a repeat plays', () => {
+    for (const verse of ['Verse 1', 'Verse', 'Verso 1', 'Estrofa 1']) {
+      const { groups, arrangement } = parseLyrics(`Sublime Gracia\nJohn Newton\n\n[${verse}]\na\n\n[Chorus]\nb\n\n[${verse}]\n\n[Chorus]`);
+      const name = new Map(groups.map((g) => [g.id, g.name]));
+      expect(arrangement.map((id) => name.get(id))).toEqual(['Title', verse, 'Chorus', verse, 'Chorus']);
+      expect(groups[0].slides[0].text).toBe('Sublime Gracia\nJohn Newton');
+    }
+    // Words that are the first verse stay it, and a song with a [Title] of its own keeps that apart too.
+    expect(parseLyrics('a\n\n[Chorus]\nb\n\n[Verse 2]\nc').groups.map((g) => g.name)).toEqual(['Verse 1', 'Chorus', 'Verse 2']);
+    expect(parseLyrics('x\n\n[Title]\na\n\n[Verse 1]\nb').groups.map((g) => g.name)).toEqual(['Intro', 'Title', 'Verse 1']);
+  });
+
   it('assigns colors by group type', () => {
     const { groups } = parseLyrics('[Chorus]\na\n\n[Pre-Chorus]\nb');
     expect(groups[0].color).not.toBe(groups[1].color);
+  });
+});
+
+describe('readLyrics', () => {
+  it('reads lyrics copied from a page that keeps its empty lines open with a character that shows nothing', () => {
+    const copied = [
+      'Verse 1',
+      'Amazing grace',
+      'how sweet the sound',
+      '\u200b',
+      'Chorus\u200b',
+      'My chains are gone',
+      '\u200b',
+      'Verse 2',
+      'The Lord has promised',
+    ];
+    expect(parseLyrics(readLyrics(copied.join('\n')).text).groups.map((g) => [g.name, ...g.slides.map((s) => s.text)])).toEqual([
+      ['Verse 1', 'Amazing grace\nhow sweet the sound'],
+      ['Chorus', 'My chains are gone'],
+      ['Verse 2', 'The Lord has promised'],
+    ]);
+  });
+
+  it('reads what a ProPresenter text file says about a song', () => {
+    const about = 'Title: Sublime Gracia\nAuthor:John Newton\nCopyright: Public Domain\nCCLI: 22025\nHymnal:Hymn 108\nKey:\n\n';
+    expect(readLyrics(`${about}Verse 1\na\n\nChorus\nb`)).toEqual({
+      text: '[Verse 1]\na\n\n[Chorus]\nb',
+      title: 'Sublime Gracia',
+      details: { author: 'John Newton', copyright: 'Public Domain', ccli: '22025' },
+    });
+    // A © alone, and a field left empty, say nothing; words right under the title are words.
+    expect(readLyrics('Title:Lanterns\nAuthor:©\nCCLI:\nwords: of the song\nmore')).toEqual({
+      text: 'words: of the song\nmore',
+      title: 'Lanterns',
+      details: {},
+    });
+    expect(readLyrics('Entitled: nothing\na').title).toBeUndefined();
+  });
+
+  it('finds each song of a ProPresenter text file that has several', () => {
+    const file = '\nTitle: One\n\na\n\nb\n\nTitle: Two\nAuthor: X\n\nc\nTitle: of the king\n';
+    expect(songsIn(file)).toEqual(['Title: One\n\na\n\nb', 'Title: Two\nAuthor: X\n\nc\nTitle: of the king']);
+    // One song, or words before the first title: all one, as it is.
+    for (const one of ['Title: One\n\na', 'a\n\nTitle: One\n\nTitle: Two', 'just words\n\nmore']) expect(songsIn(one)).toEqual([one]);
   });
 });
 

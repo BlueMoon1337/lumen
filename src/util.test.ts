@@ -40,6 +40,19 @@ describe('accents', () => {
   });
 });
 
+describe('characters that show nothing', () => {
+  it('don’t keep an empty line from being empty, nor a heading from being one', () => {
+    for (const unseen of ['\u200b', '\ufeff', '\u2800', '\u3164', ' \u200b ', '\u200b\u200b', '\u200d', '\u2060', '\u200e'])
+      expect(newlines(`Verse 1\nWords\n${unseen}\nChorus`), JSON.stringify(unseen)).toBe('Verse 1\nWords\n\nChorus');
+    expect(newlines('\u200bChorus\u200b\nAma\u200bzing')).toBe('Chorus\nAmazing');
+  });
+  it('stay where they mean something', () => {
+    // A family emoji, a heart drawn as an emoji, Persian, and Khmer's places for a line to break.
+    for (const same of ['👨\u200d👩\u200d👧', '❤\ufe0f', 'می\u200cخواهم', 'ខ្ញុំ\u200bស្រឡាញ់', 'a  \n b'])
+      expect(newlines(same)).toBe(same);
+  });
+});
+
 describe('numbers typed in a field', () => {
   it('take a comma for the decimal point, as a Spanish keyboard has it', () => {
     expect(['1,5', '1.5', '0,8', ',9', '96 px', '75%', '-2,25'].map(typedNumber)).toEqual([1.5, 1.5, 0.8, 0.9, 96, 75, -2.25]);
