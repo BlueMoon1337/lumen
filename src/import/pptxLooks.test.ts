@@ -164,6 +164,9 @@ describe('PowerPoint’s words', () => {
     expect(bullet('<a:buFont typeface="ZapfDingbats"/><a:buChar char="4"/>')).toBe('✔');
     expect(text(para(words('K', '<a:latin typeface="MT Extra"/>')))).toBe('…');
     expect(bullet('<a:buFont typeface="Arial"/><a:buChar char="–"/>')).toBe('–');
+    // Characters that aren't in the font are themselves.
+    expect(['✭', '•', '🎵'].map((char) => bullet(`<a:buFont typeface="Wingdings"/><a:buChar char="${char}"/>`))).toEqual(['✭', '•', '🎵']);
+    expect(text(para(words('Luz – paz', '<a:latin typeface="Symbol"/>')))).toBe('Λυζ – παζ');
   });
 
   it('stand on their side with the box’s own margins, in columns, in the middle or turned back upright', () => {

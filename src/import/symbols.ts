@@ -44,7 +44,9 @@ const dingbat = (code: number) =>
 
 /** What a symbol font shows for a character: undefined for another font's, or one not listed here. */
 function symbol(font: string, char: string): string | undefined {
-  // Files give them as the letter, or as a character set aside for the font (U+F06C for l).
+  // Files give them as the letter, or as a character set aside for the font (U+F06C for l). Any other
+  // isn't in the font, and is shown as it is in another.
+  if (char > '\xff' && !isSetAside(char)) return char;
   const code = char.charCodeAt(0) & 0xff;
   switch (font.toLowerCase()) {
     case 'wingdings':
