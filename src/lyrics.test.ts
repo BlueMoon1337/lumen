@@ -8,6 +8,7 @@ import {
   renameRepeats,
   slidesEvery,
   songsIn,
+  songTitle,
   withNewlines,
 } from './lyrics';
 import type { Presentation } from './types';
@@ -124,6 +125,14 @@ describe('readLyrics', () => {
       details: {},
     });
     expect(readLyrics('Entitled: nothing\na').title).toBeUndefined();
+  });
+
+  it('calls a song by its title, or by its first words', () => {
+    expect(songTitle('Verse 1\n\nAmazing grace,\n\nhow sweet the sound')).toBe('Amazing grace');
+    expect(songTitle('Coro\nSublime gracia del Señor\nque un infeliz salvó')).toBe('Sublime gracia del Señor');
+    expect(songTitle('Title: Lanterns\n\nVerse 1\nWe light them')).toBe('Lanterns');
+    expect(songTitle('[Chorus]\nHoly')).toBe('Holy');
+    expect(songTitle('')).toBe('');
   });
 
   it('finds each song of a ProPresenter text file that has several', () => {

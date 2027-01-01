@@ -479,6 +479,12 @@ export function titleFromText(text: string): string {
   return title.slice(0, 60).join('').trim();
 }
 
+/** What to call the song in some text: the title it gives, or its first words (not “Verse 1” above them). */
+export function songTitle(text: string): string {
+  const read = readLyrics(text, true);
+  return read.title ?? titleFromText(read.text);
+}
+
 /** What a group with no name is called (Ungroup makes one, as in ProPresenter). */
 export const UNNAMED_GROUP = 'No Group';
 
