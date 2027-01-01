@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Fader, ScreenRenderer, startCapture, stopCapture, useCapture, Visibility } from './capture';
+import { CAPTURE_ENCODINGS, Fader, screenBox, ScreenRenderer, startCapture, stopCapture, useCapture, Visibility } from './capture';
 import { buildFrame } from './frame';
 import { setLiveVideoElement } from './liveVideo';
 import * as media from './media';
@@ -139,15 +139,22 @@ describe('a GIF in a capture', () => {
     vi.restoreAllMocks();
   });
 
-  /** What a 1920 × 1080 capture of `frame` shows, with every picture a red one of this size. */
-  const shown = async (frame: Partial<OutputFrame>, whole: boolean, width: number, height: number, screenId?: string) => {
+  /** What a capture of `frame`, 1920 × 1080 or another size, shows, with every picture a red one of this size. */
+  const shown = async (
+    frame: Partial<OutputFrame>,
+    whole: boolean,
+    width: number,
+    height: number,
+    screenId?: string,
+    size: [number, number] = [1920, 1080],
+  ) => {
     vi.stubGlobal('HTMLVideoElement', class {});
     vi.stubGlobal('HTMLImageElement', class {});
     vi.stubGlobal('document', { createElement: () => new TestCanvas() });
     vi.stubGlobal('createImageBitmap', async () => ({ width, height, dot: () => [255, 0, 0, 255] }));
     vi.spyOn(media, 'loadMedia').mockResolvedValue({ url: 'blob:picture', isVideo: false, whole });
     vi.spyOn(media, 'getMediaBlob').mockResolvedValue(new Blob(['picture'], { type: 'image/gif' }));
-    const renderer = new ScreenRenderer(1920, 1080, () => screenId);
+    const renderer = new ScreenRenderer(...size, () => screenId);
     const all = { ...buildFrame(useStore.getState()), ...frame };
     renderer.draw(all);
     await new Promise((r) => setTimeout(r, 0));
@@ -169,6 +176,15 @@ describe('a GIF in a capture', () => {
     expect([photo(5, 540), photo(1915, 5)]).toEqual([RED, RED]);
   });
 
+  it('and any picture stays within the screen in a capture of another shape', async () => {
+    // The screen's 450 down the middle of 800: from 175 to 625.
+    for (const whole of [true, false]) {
+      const tall = await shown({ background: gif }, whole, 300, 900, undefined, [800, 800]);
+      expect([tall(400, 170), tall(400, 180), tall(400, 620), tall(400, 630)]).toEqual([BLACK, RED, RED, BLACK]);
+      expect(tall(5, 400)).toBe(whole ? BLACK : RED);
+    }
+  });
+
   it('hides what’s behind it at its sides too, with the screen’s color', async () => {
     const screens = useStore.getState().screens;
     const blue = { ...screens, screens: screens.screens.map((sc) => ({ ...sc, screenColor: '#0000ff' })) };
@@ -184,6 +200,21 @@ describe('a GIF in a capture', () => {
     // The logo is on black, whatever the screen's color.
     const logo = await shown({ screens: blue, background: white, logoMediaId: 'gif' }, true, 500, 500, id);
     expect([logo(100, 540), logo(960, 540), logo(1800, 540)]).toEqual([BLACK, RED, BLACK]);
+  });
+});
+
+describe('a capture of another shape', () => {
+  it('has the whole screen in the middle, and isn’t stretched', () => {
+    // Upright for a phone, square, 4:3, and wider than the screen.
+    expect(screenBox(1080, 1920)).toEqual({ x: 0, y: 656, w: 1080, h: 608 });
+    expect(screenBox(1080, 1080)).toEqual({ x: 0, y: 236, w: 1080, h: 608 });
+    expect(screenBox(1024, 768)).toEqual({ x: 0, y: 96, w: 1024, h: 576 });
+    expect(screenBox(2560, 1080)).toEqual({ x: 320, y: 0, w: 1920, h: 1080 });
+  });
+
+  it('is filled by the screen in the usual sizes, all of them 16:9 to a dot or two', () => {
+    for (const { width, height } of CAPTURE_ENCODINGS) expect(screenBox(width, height)).toEqual({ x: 0, y: 0, w: width, h: height });
+    expect(screenBox(1366, 768)).toEqual({ x: 0, y: 0, w: 1366, h: 768 });
   });
 });
 

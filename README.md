@@ -425,7 +425,7 @@ Each stage screen shows the layout picked for it in the live panel's **Stage** t
 - **Source:** which audience screen.
 - **Save To:** Downloads, Documents, Desktop, Movies or another folder (desktop app). A browser downloads the file when the capture stops.
 - **Codec:** H.264 and H.265 where the computer can record them (H.264 on a Mac and in Chrome or Edge), or WebM. HAP and ProRes are listed, as in ProPresenter, but need encoders a web view doesn't have.
-- **Encoding:** ProPresenter's sizes, frame rates and bit rates, from 360p30 (4 Mbps) to 1080p60 (24 Mbps), or **Custom Encoding…**.
+- **Encoding:** ProPresenter's sizes, frame rates and bit rates, from 360p30 (4 Mbps) to 1080p60 (24 Mbps), or **Custom Encoding…**, where a size of another shape, such as an upright one for a phone, has the whole screen in the middle, on black.
 - **Audio ▸ Routing…:** which of Lumen's two channels goes to the recording's left and right (**Auto** is left to left, right to right).
 
 While it records, a red dot with the time shows in the toolbar; click it to stop. Files are named by the time they started ("Lumen Capture 2026-10-27 at 19.05.33.mp4") and never replace another file.

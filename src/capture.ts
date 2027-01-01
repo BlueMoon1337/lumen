@@ -208,10 +208,23 @@ const KEEP_WORDS = 4;
 const UNUSED_MS = 10_000;
 type LayerName = (typeof LAYERS)[number];
 
+/**
+ * Where the screen goes in a recording of this size, in its dots: as large as fits, whole and in the
+ * middle, as on a projector of another shape. One that's 16:9 but for a dot or two (854 × 480) is filled.
+ */
+export function screenBox(width: number, height: number) {
+  const wider = (width * CANVAS_H) / (height * CANVAS_W);
+  const near = Math.abs(wider - 1) < 0.01;
+  const w = near || wider < 1 ? width : Math.round((height * CANVAS_W) / CANVAS_H);
+  const h = near || wider > 1 ? height : Math.round((width * CANVAS_H) / CANVAS_W);
+  return { x: Math.floor((width - w) / 2), y: Math.floor((height - h) / 2), w, h };
+}
+
 /** Draws an audience screen at a size, frame after frame. */
 export class ScreenRenderer {
   readonly canvas: HTMLCanvasElement;
   private ctx: Ctx;
+  private box: ReturnType<typeof screenBox>;
   private faders = Object.fromEntries(LAYERS.map((l) => [l, new Fader(l === 'videoInput' || l === 'background')])) as Record<
     LayerName,
     Fader
@@ -235,6 +248,7 @@ export class ScreenRenderer {
     this.canvas = document.createElement('canvas');
     this.canvas.width = width;
     this.canvas.height = height;
+    this.box = screenBox(width, height);
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('No canvas to draw on.');
     this.ctx = ctx;
@@ -272,7 +286,7 @@ export class ScreenRenderer {
       } else {
         const blob = await getMediaBlob(mediaId);
         const image = blob ? await decodeImage(blob) : null;
-        this.media.set(mediaId, image && asPixels(image, this.width, this.height));
+        this.media.set(mediaId, image && asPixels(image, this.box.w, this.box.h));
       }
     };
     // One that can't be read is left out, and tried again once it's been off the screen a while.
@@ -355,11 +369,11 @@ export class ScreenRenderer {
         let pic = this.words.get(id);
         if (!pic) {
           pic = document.createElement('canvas');
-          pic.width = this.width;
-          pic.height = this.height;
+          pic.width = this.box.w;
+          pic.height = this.box.h;
           const c = pic.getContext('2d');
           if (!c) return;
-          c.scale(this.width / CANVAS_W, this.height / CANVAS_H);
+          c.scale(pic.width / CANVAS_W, pic.height / CANVAS_H);
           drawWords(c, theme, text, caption);
         }
         this.words.delete(id);
@@ -487,14 +501,19 @@ export class ScreenRenderer {
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, this.width, this.height);
-    ctx.scale(this.width / CANVAS_W, this.height / CANVAS_H);
-    const inset = MASKS.find((mk) => mk.id === look?.mask)?.inset;
-    if (inset) {
-      const [t, r, b, l] = inset;
-      ctx.beginPath();
-      ctx.rect((l / 100) * CANVAS_W, (t / 100) * CANVAS_H, ((100 - l - r) / 100) * CANVAS_W, ((100 - t - b) / 100) * CANVAS_H);
-      ctx.clip();
-    }
+    const { x, y, w, h } = this.box;
+    ctx.translate(x, y);
+    ctx.scale(w / CANVAS_W, h / CANVAS_H);
+    // Nothing is drawn beside the screen, such as what a picture filling it has more of than it shows.
+    const [top, right, bottom, left] = MASKS.find((mk) => mk.id === look?.mask)?.inset ?? [0, 0, 0, 0];
+    ctx.beginPath();
+    ctx.rect(
+      (left / 100) * CANVAS_W,
+      (top / 100) * CANVAS_H,
+      ((100 - left - right) / 100) * CANVAS_W,
+      ((100 - top - bottom) / 100) * CANVAS_H,
+    );
+    ctx.clip();
     ctx.fillStyle = screenColor;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
     for (const layer of LAYERS) f[layer].draw(ctx, now, visible[layer]);
