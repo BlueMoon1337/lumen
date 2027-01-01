@@ -415,6 +415,25 @@ describe('ProPresenter’s look of a box', () => {
     return shape.text!;
   };
 
+  it('keeps the empty lines between words, as between two languages, but not before or after them', () => {
+    const { slides } = song([
+      [{ words: '\\\nSanto, santo\\\nes el Se\\u241 ?or\\\n  \\\n\\\nHoly, holy\\\n\\\n' }],
+      [{ words: 'Digno eres\\par\\pard\\qc\\par\\pard\\qc You are worthy' }],
+      [{ words: 'Santo\\\n\\\n\\cf0\\fs60 Holy' }],
+      [{ words: '\\\n \\\n' }],
+    ]);
+    expect(slides.map((sl) => sl.text)).toEqual([
+      'Santo, santo\nes el Señor\n\n\nHoly, holy',
+      'Digno eres\n\nYou are worthy',
+      'Santo\n\nHoly',
+      '',
+    ]);
+    // In two sizes, it's kept laid out, the empty line in its place.
+    expect(slides.map((sl) => !!sl.deck)).toEqual([false, false, true, false]);
+    expect(looks(slides[2]).paragraphs.map((p) => p.runs.map((r) => r.text).join(''))).toEqual(['Santo', '', 'Holy']);
+    expect(rtfToText('{\\rtf1 \\\nFirst\\\n\\\nThen \\\n}')).toBe('First\n\nThen');
+  });
+
   it('keeps words where they are in their box: at the top, which the file leaves out, in the middle or at the bottom', () => {
     const { p, slides } = song([
       [{ words: 'Top' }],

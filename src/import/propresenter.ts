@@ -5,7 +5,7 @@ import { transitionFromPro } from '../transitions';
 import type { ColorLabel, SlideTransition, TextStyle } from '../types';
 import { newlines, raisedDigits, readingOrder } from '../util';
 import { PbMessage } from './protobuf';
-import { rtfParagraphs, rtfToText, trimmed, type RtfParagraph, type RtfRun } from './rtf';
+import { rtfParagraphs, rtfToText, tidyLines, trimmed, type RtfParagraph, type RtfRun } from './rtf';
 
 export interface ImportedSlide {
   /** The slide's words (all its boxes', top to bottom, for a slide kept as boxes). */
@@ -200,11 +200,7 @@ function inCapitals(paragraphs: RtfParagraph[], attributes: PbMessage | undefine
 const isRaisedNumber = (run: RtfRun) => (run.baseline ?? 0) > 0 && /^[\d\s,–-]+$/.test(run.text);
 
 const wordsIn = (paragraphs: RtfParagraph[]) =>
-  newlines(paragraphs.map((p) => p.runs.map((r) => (isRaisedNumber(r) ? raisedDigits(r.text) : r.text)).join('')).join('\n'))
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join('\n');
+  tidyLines(paragraphs.map((p) => p.runs.map((r) => (isRaisedNumber(r) ? raisedDigits(r.text) : r.text)).join('')).join('\n'));
 
 function readBox(element: PbMessage): ProBox | null {
   const text = element.message(ELEMENT.text);

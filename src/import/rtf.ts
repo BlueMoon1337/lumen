@@ -99,9 +99,17 @@ function byteRun(rtf: string, emit: (s: string) => void) {
 const isByte = (rtf: string, i: number) => rtf[i] === '\\' && rtf[i + 1] === "'";
 
 /**
- * Extracts the plain text from RTF, as written by macOS and ProPresenter.
- * Returns one line per paragraph with surrounding whitespace trimmed.
+ * Each line without the spaces around it. The empty lines inside stay (two languages on one slide can have
+ * one between them), not the ones before the first words or after the last.
  */
+export const tidyLines = (text: string) =>
+  newlines(text)
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
+    .trim();
+
+/** Extracts the plain text from RTF, as written by macOS and ProPresenter: one line per paragraph (see tidyLines). */
 export function rtfToText(rtf: string): string {
   let out = '';
   const stack: { skip: boolean; uc: number; font?: number }[] = [];
@@ -174,12 +182,7 @@ export function rtfToText(rtf: string): string {
   }
   bytes.flush();
 
-  return newlines(out)
-    .replace(/ /g, ' ')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .join('\n');
+  return tidyLines(out).replace(/\u00a0/g, ' ');
 }
 
 /** A stretch of RTF text in one format. Unset values weren't given (the box's own apply). */
