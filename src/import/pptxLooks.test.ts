@@ -262,6 +262,9 @@ describe('PowerPoint’s shapes', () => {
     expect(color('FF0000', '<a:hueOff val="7200000"/>')).toBe('rgba(0, 255, 0, 1)');
     expect(color('4472C4', '<a:alpha val="50000"/>')).toBe('rgba(68, 114, 196, 0.5)');
     expect(color('accent1', '<a:lumMod val="75000"/>')).toBe('rgba(47, 85, 151, 1)');
+    // More saturated than can be, as in its own themes: these are what Office itself says they come to.
+    expect(color('F79646', '<a:tint val="50000"/><a:satMod val="300000"/>')).toBe('rgba(255, 190, 134, 1)');
+    expect(color('FFC000', '<a:lumMod val="99000"/><a:satMod val="120000"/><a:shade val="78000"/>')).toBe('rgba(229, 182, 0, 1)');
   });
 
   it('that are lines have their dashes, ends and arrowheads', () => {

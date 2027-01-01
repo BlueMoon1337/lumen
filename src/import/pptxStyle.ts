@@ -211,7 +211,10 @@ function changed(rgb: Triple, name: string, val: number): Triple {
   // A hue is in 60,000ths of a degree, but a change of so much of it (hueMod) isn't.
   const by = name === 'comp' ? 0.5 : k === 0 && part[2] !== 'Mod' ? val / 216 : val;
   hsl[k] = part[2] === 'Mod' ? hsl[k] * by : part[2] === 'Off' ? hsl[k] + by : by;
-  return hslToRgb([((hsl[0] % 1) + 1) % 1, Math.max(0, Math.min(1, hsl[1])), Math.max(0, Math.min(1, hsl[2]))]);
+  // Themes ask for three times the saturation and more. PowerPoint goes past the most there is, and
+  // cuts off what each part of the color then has too much or too little.
+  const most = hslToRgb([((hsl[0] % 1) + 1) % 1, Math.max(0, hsl[1]), Math.max(0, Math.min(1, hsl[2]))]);
+  return most.map((c) => Math.max(0, Math.min(255, c))) as Triple;
 }
 
 /** A color element's color (srgbClr, schemeClr…) with its changes. `phClr` is the one a theme's style is used with. */
