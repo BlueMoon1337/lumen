@@ -310,9 +310,9 @@ describe('long verses', () => {
     // Removed: the other imported Bible takes its place rather than appearing twice.
     s.deleteBible('two-again');
     expect(reading()).toEqual(['one']);
-    // The last one removed: the online translation.
+    // The last one removed: the English one that comes with Lumen.
     s.deleteBible('one');
-    expect(reading()).toEqual(['web']);
+    expect(reading()).toEqual(['kjv']);
   });
 
   it('name the passage the new translation’s way when the main translation changes', () => {

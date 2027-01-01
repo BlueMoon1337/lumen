@@ -464,7 +464,7 @@ export type BibleSlot = 'none' | 'text' | 'caption';
 export type BibleReferences = 'verse' | 'passage-each' | 'passage-last' | 'none';
 
 export interface BibleTranslation {
-  /** An imported Bible's id, or an online one ("web", "kjv"…). */
+  /** The id of an imported Bible, of one that comes with Lumen ("kjv", "rv1909"), or of an online one ("web"…). */
   bibleId: string;
   verse: BibleSlot;
   reference: BibleSlot;

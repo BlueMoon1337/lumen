@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware';
-import { deleteBibleText, type BibleMeta } from './bible';
+import { deleteBibleText, KJV, type BibleMeta } from './bible';
 import { BIBLE_DRAFT_ID, BIBLE_LIVE_ID } from './bibleSlides';
 import {
   colorForGroup,
@@ -1896,8 +1896,8 @@ export const useStore = create<AppState>()(
           quietly(deleteBibleText(id));
           set((s) => {
             const bibles = s.bibles.filter((b) => b.id !== id);
-            // Bible mode reads another imported Bible instead, else the online one.
-            const settings = swapBibles(s.settings, [id], (used) => (bibles.find((b) => !used.includes(b.id)) ?? bibles[0])?.id ?? 'web');
+            // Bible mode reads another imported Bible instead, else the English one that comes with Lumen.
+            const settings = swapBibles(s.settings, [id], (used) => (bibles.find((b) => !used.includes(b.id)) ?? bibles[0] ?? KJV).id);
             return { bibles, settings: settings.lastBible === id ? { ...settings, lastBible: undefined } : settings };
           });
         },

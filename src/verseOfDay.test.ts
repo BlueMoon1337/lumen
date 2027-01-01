@@ -12,7 +12,7 @@ vi.mock('./idb', () => ({
     }).result,
 }));
 
-const { formatRange, parseReference, putBibleText, RV1909, STANDARD_BOOKS } = await import('./bible');
+const { formatRange, KJV, parseReference, putBibleText, RV1909, STANDARD_BOOKS } = await import('./bible');
 const { useNotices } = await import('./notices');
 const { useStore } = await import('./store');
 const verses = await import('./verseOfDay');
@@ -111,7 +111,7 @@ describe('The Bibles it’s read from', () => {
   it('are Bible mode’s until some are chosen', async () => {
     const [nlt, rvr] = [await bible('NLT'), await bible('RVR')];
     const settings = before.settings;
-    expect(verseBibles(settings, [])).toEqual(['web']);
+    expect(verseBibles(settings, [])).toEqual([KJV.id]);
     expect(verseBibles(settings, [nlt, rvr])).toEqual([nlt.id]);
     expect(verseBibles({ ...settings, lastBible: rvr.id }, [nlt, rvr])).toEqual([rvr.id]);
     const parallel = [nlt, rvr].map((b) => ({ ...bibleSettings(settings).translations[0], bibleId: b.id }));
@@ -121,13 +121,13 @@ describe('The Bibles it’s read from', () => {
 
   it('are the one or two chosen; one that’s been removed gives way', async () => {
     const [nlt, rvr] = [await bible('NLT'), await bible('RVR')];
-    const chosen = { ...before.settings, lastBible: nlt.id, verseBible: rvr.id, verseSecondBible: 'kjv' };
-    expect(verseBibles(chosen, [nlt, rvr])).toEqual([rvr.id, 'kjv']);
-    expect(verseBibles(chosen, [nlt])).toEqual([nlt.id, 'kjv']);
+    const chosen = { ...before.settings, lastBible: nlt.id, verseBible: rvr.id, verseSecondBible: 'web' };
+    expect(verseBibles(chosen, [nlt, rvr])).toEqual([rvr.id, 'web']);
+    expect(verseBibles(chosen, [nlt])).toEqual([nlt.id, 'web']);
     expect(verseBibles({ ...chosen, verseSecondBible: nlt.id }, [nlt])).toEqual([nlt.id]);
     expect(verseBibles({ ...chosen, verseSecondBible: rvr.id }, [nlt, rvr])).toEqual([rvr.id]);
-    // The one that comes with Lumen is always there, and needs nothing imported.
-    expect(verseBibles({ ...before.settings, verseSecondBible: RV1909.id }, [])).toEqual(['web', RV1909.id]);
+    // The ones that come with Lumen are always there, and need nothing imported.
+    expect(verseBibles({ ...before.settings, verseSecondBible: RV1909.id }, [])).toEqual([KJV.id, RV1909.id]);
     expect(verseBibles({ ...before.settings, verseBible: RV1909.id }, [])).toEqual([RV1909.id]);
     // A library from another computer, whose Bibles aren't here.
     const elsewhere = [{ ...bibleSettings(before.settings).translations[0], bibleId: 'elsewhere' }];
@@ -241,8 +241,8 @@ describe('Picking one', () => {
 
   it('reads an online Bible, not waiting for one that doesn’t answer', async () => {
     const nlt = await bible('NLT');
-    expect((await pickVerse(['kjv'], []))[0]).toMatchObject({ bible: 'KJV', text: 'Online words.' });
-    expect(asked[0]).toMatch(/ kjv$/);
+    expect((await pickVerse(['asv'], []))[0]).toMatchObject({ bible: 'ASV', text: 'Online words.' });
+    expect(asked[0]).toMatch(/ asv$/);
     online = 'gone';
     asked.length = 0;
     const offline = await pickVerse([nlt.id, 'web'], [nlt]);
@@ -297,15 +297,24 @@ describe('Showing one', () => {
     expect(isVerseShown()).toBe(true);
   });
 
-  it('says why there’s none, but not without the internet when no Bible was chosen', async () => {
+  it('needs nothing imported, nor the internet', async () => {
     online = 'gone';
+    await verseOnOpening();
+    expect(useVerse.getState().shown).toEqual([{ bible: 'KJV', reference: expect.any(String), text: expect.any(String) }]);
+    expect([notices(), asked]).toEqual([[], []]);
+  });
+
+  it('says why there’s none, but not without the internet when the online Bible wasn’t chosen for it', async () => {
+    online = 'gone';
+    const web = { ...bibleSettings(before.settings).translations[0], bibleId: 'web' };
+    useStore.getState().updateSettings({ bible: { translations: [web] } });
     await verseOnOpening();
     expect([isVerseShown(), notices()]).toEqual([false, []]);
     await showVerse();
     expect(notices()).toEqual([expect.stringMatching(/^No verse of the day: Could not reach the online Bible service/)]);
     // None was shown.
     expect(kept.has('lumen-verses-seen')).toBe(false);
-    useStore.getState().updateSettings({ verseBible: 'kjv' });
+    useStore.getState().updateSettings({ verseBible: 'asv' });
     session.clear();
     await verseOnOpening();
     expect(notices()).toHaveLength(2);

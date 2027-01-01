@@ -79,7 +79,8 @@ export const deleteBibleText = (id: string) => {
 export function loadBibleText(id: string): Promise<BibleText | undefined> {
   let p = cache.get(id);
   if (!p) {
-    p = id === RV1909.id ? loadRV1909() : idbRequest<BibleText | undefined>('bibles', 'readonly', (s) => s.get(id));
+    const ours = BUILT_IN.find((b) => b.id === id);
+    p = ours ? loadBuiltIn(ours) : idbRequest<BibleText | undefined>('bibles', 'readonly', (s) => s.get(id));
     cache.set(id, p);
     p.catch(() => cache.delete(id));
   }
@@ -327,10 +328,9 @@ export async function lookupRange(meta: BibleMeta, range: PassageRange): Promise
 
 // ---- Online translations and standard versification -----------------------------------
 
-/** Public-domain translations from the free bible-api.com service. */
+/** Public-domain translations from the free bible-api.com service, besides the one that comes with Lumen (KJV). */
 export const ONLINE_BIBLES = [
   { id: 'web', name: 'World English Bible', abbreviation: 'WEB' },
-  { id: 'kjv', name: 'King James Version', abbreviation: 'KJV' },
   { id: 'asv', name: 'American Standard Version (1901)', abbreviation: 'ASV' },
   { id: 'bbe', name: 'Bible in Basic English', abbreviation: 'BBE' },
   { id: 'ylt', name: "Young's Literal Translation", abbreviation: 'YLT' },
@@ -386,7 +386,26 @@ export const STANDARD_BOOKS: BibleBookMeta[] = VERSE_COUNTS.split('|').map((coun
   return { code, name, short: name, abbr, verses: counts.split(',').map(Number) };
 });
 
-// ---- The Bible that comes with Lumen --------------------------------------------------
+// ---- The Bibles that come with Lumen --------------------------------------------------
+
+/**
+ * The King James Version, in the public domain: an English Bible with nothing to import, and no need of
+ * the internet, so it's the one read until another is chosen. Its text (src/bibles/kjv.txt) is the usual
+ * one of 1769, every word, capital and mark of it as most of six copies have them, so a slip in one of
+ * them isn't here. As in Bibles that are imported, the Psalms' titles aren't in it, nor are the Hebrew
+ * letters in Psalm 119 and the notes the print has after Paul's letters.
+ *
+ * It has the id of the online one it took the place of, so whoever used that reads this.
+ */
+export const KJV: BibleMeta = {
+  id: 'kjv',
+  name: 'King James Version',
+  abbreviation: 'KJV',
+  language: 'en',
+  license:
+    'The King James Version is in the public domain (printing it in the United Kingdom takes the Crown’s permission). It comes with Lumen, and works without the internet.',
+  books: STANDARD_BOOKS,
+};
 
 /** The books in Spanish: each one's name, its usual abbreviation, and a shorter name if it has one. */
 const SPANISH =
@@ -414,8 +433,11 @@ export const RV1909: BibleMeta = {
   }),
 };
 
-/** The Bibles that are on this computer: those imported, then the one that comes with Lumen. */
-export const offlineBibles = (imported: BibleMeta[]) => [...imported, RV1909];
+/** They're listed after the ones imported. */
+export const BUILT_IN = [KJV, RV1909];
+
+/** The Bibles that are on this computer: those imported, then the ones that come with Lumen. */
+export const offlineBibles = (imported: BibleMeta[]) => [...imported, ...BUILT_IN];
 
 /**
  * The one to put beside those shown (Bible mode's +): another that's imported, else one in another
@@ -423,7 +445,7 @@ export const offlineBibles = (imported: BibleMeta[]) => [...imported, RV1909];
  */
 export function anotherBible(shown: string[], imported: BibleMeta[]): string {
   const spanish = offlineBibles(imported).some((b) => shown.includes(b.id) && bibleLanguage(b) === 'Spanish');
-  const others = spanish ? [...ONLINE_BIBLES, RV1909] : [RV1909, ...ONLINE_BIBLES];
+  const others = spanish ? [KJV, ...ONLINE_BIBLES, RV1909] : [RV1909, KJV, ...ONLINE_BIBLES];
   return [...imported, ...others].find((b) => !shown.includes(b.id))!.id;
 }
 
@@ -441,12 +463,13 @@ export function readPlainText(text: string): BibleText {
   };
 }
 
-/** Its text is a file of its own, read the first time it's needed. */
-async function loadRV1909(): Promise<BibleText> {
+/** The text of each is a file of its own, read the first time it's needed. */
+async function loadBuiltIn(bible: BibleMeta): Promise<BibleText> {
   try {
-    return readPlainText((await import('./bibles/rv1909.txt?raw')).default);
+    const { default: text } = await (bible === KJV ? import('./bibles/kjv.txt?raw') : import('./bibles/rv1909.txt?raw'));
+    return readPlainText(text);
   } catch {
-    throw new Error('The Reina-Valera 1909 couldn’t be opened. Restart Lumen to try again.');
+    throw new Error(`The ${bible.name} couldn’t be opened. Restart Lumen to try again.`);
   }
 }
 

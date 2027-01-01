@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { lookupOnline, lookupRange, offlineBibles, ONLINE_BIBLES, parseReference, STANDARD_BOOKS } from './bible';
+import { KJV, lookupOnline, lookupRange, offlineBibles, ONLINE_BIBLES, parseReference, STANDARD_BOOKS } from './bible';
 import type { BibleBookMeta, BibleMeta, Passage, PassageRange } from './bible';
 import { bibleSettings } from './bibleSlides';
 import { notify } from './notices';
@@ -99,7 +99,7 @@ export function verseBibles(settings: Settings, bibles: BibleMeta[]): string[] {
   const here = (id: string | undefined) => [...offlineBibles(bibles), ...ONLINE_BIBLES].some((b) => b.id === id);
   const [main, parallel] = bibleSettings(settings, bibles[0]?.id).translations.map((t) => t.bibleId);
   // A Bible removed since it was chosen gives way to Bible mode's, or any there is.
-  const first = [settings.verseBible, main, bibles[0]?.id, 'web'].find(here)!;
+  const first = [settings.verseBible, main, bibles[0]?.id, KJV.id].find(here)!;
   const second = settings.verseSecondBible ?? parallel;
   return here(second) && second !== first ? [first, second] : [first];
 }
@@ -192,7 +192,7 @@ export async function showVerse(asked = true): Promise<void> {
   const { settings, bibles } = useStore.getState();
   const parts = await pickVerse(verseBibles(settings, bibles), bibles);
   if (parts.some((p) => p.text)) return useVerse.setState({ shown: parts });
-  // With no Bible chosen or imported, an online one stands in: without the internet, Lumen just opens.
+  // With none chosen or imported, it's Bible mode's, which may be an online one: without the internet, Lumen just opens.
   if (asked || settings.verseBible || bibles.length)
     notify(`No verse of the day: ${parts[0]?.problem ?? 'none of its verses are in the Bibles chosen for it.'}`, 'error');
 }

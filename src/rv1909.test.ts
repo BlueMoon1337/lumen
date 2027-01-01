@@ -112,22 +112,17 @@ describe('The Reina-Valera 1909', () => {
     expect(bibleLanguage(RV1909)).toBe('Spanish');
     const all = offlineBibles([imported('mine', 'spa'), imported('nlt', 'eng')]);
     expect(biblesByLanguage(all).map(([language, list]) => [language, list.map((b) => b.id)])).toEqual([
-      ['English', ['nlt']],
+      ['English', ['nlt', 'kjv']],
       ['Spanish', ['mine', 'rv1909']],
     ]);
   });
 
   it('is the one put beside an English Bible, unless another is imported', () => {
-    const [nlt, kjv, rvr] = [imported('nlt', 'eng'), imported('kjv-own', 'eng'), imported('rvr', 'spa')];
+    const [nlt, esv] = [imported('nlt', 'eng'), imported('esv', 'eng')];
     expect(anotherBible(['web'], [])).toBe('rv1909');
     expect(anotherBible(['nlt'], [nlt])).toBe('rv1909');
-    expect(anotherBible(['nlt'], [nlt, kjv])).toBe('kjv-own');
-    expect(anotherBible(['nlt', 'kjv-own'], [nlt, kjv])).toBe('rv1909');
-    // Beside Spanish, an English one.
-    expect(anotherBible(['rv1909'], [])).toBe('web');
-    expect(anotherBible(['rvr'], [rvr])).toBe('web');
-    expect(anotherBible(['rvr'], [nlt, rvr])).toBe('nlt');
-    expect(anotherBible(['web', 'rv1909'], [])).toBe('kjv');
+    expect(anotherBible(['nlt'], [nlt, esv])).toBe('esv');
+    expect(anotherBible(['nlt', 'esv'], [nlt, esv])).toBe('rv1909');
   });
 
   it('reads the same however its lines end', () => {

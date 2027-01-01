@@ -14,7 +14,7 @@ export default defineConfig({
     // small-window rules in styles.css in a way only macOS 13.3 and later read.
     target: ['safari15.4', 'chrome111', 'edge111', 'firefox114'],
     // Each in a file of its own, loaded when it's needed: the HEIC decoder (libheif), about 3 MB, and
-    // the Spanish Bible that comes with Lumen, about 4.
-    chunkSizeWarningLimit: 4000,
+    // the two Bibles that come with Lumen, about 4 each.
+    chunkSizeWarningLimit: 4200,
   },
 });

@@ -1,4 +1,4 @@
-import type { Passage, Verse } from './bible';
+import { KJV, type Passage, type Verse } from './bible';
 import type { BibleSettings, BibleSlot, Group, Presentation, Settings, Slide, Theme } from './types';
 import { raisedDigits, uid } from './util';
 
@@ -12,7 +12,7 @@ const GROUP_COLOR = '#52525b';
 export function bibleSettings(settings: Settings, firstBibleId?: string): BibleSettings {
   return {
     reference: 'John 3:16',
-    translations: [{ bibleId: settings.lastBible ?? firstBibleId ?? 'web', verse: 'text', reference: 'caption' }],
+    translations: [{ bibleId: settings.lastBible ?? firstBibleId ?? KJV.id, verse: 'text', reference: 'caption' }],
     showVerseNumbers: false,
     breakOnNewVerse: true,
     displayTranslation: false,

@@ -78,7 +78,7 @@ describe('an online Bible', () => {
       signal = init.signal!;
       return new Promise(() => {});
     });
-    const late = expect(lookupOnline('kjv', range)).rejects.toThrow('The online Bible service took too long to answer.');
+    const late = expect(lookupOnline('web', range)).rejects.toThrow('The online Bible service took too long to answer.');
     await vi.advanceTimersByTimeAsync(7900);
     expect(signal!.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(200);
@@ -93,7 +93,7 @@ describe('an online Bible', () => {
       signal = init.signal!;
       return { ok: true, json: async () => ({ verses: [{ book_name: 'x', chapter: 3, verse: 16, text: 'Words.' }] }) };
     });
-    expect((await lookupOnline('kjv', range)).verses[0]).toMatchObject({ book_name: 'John', text: 'Words.' });
+    expect((await lookupOnline('web', range)).verses[0]).toMatchObject({ book_name: 'John', text: 'Words.' });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(signal!.aborted).toBe(false);
     expect(vi.getTimerCount()).toBe(0);

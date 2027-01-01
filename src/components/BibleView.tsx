@@ -5,7 +5,9 @@ import {
   bibleLanguage,
   biblesByLanguage,
   bookLabel,
+  BUILT_IN,
   formatRange,
+  KJV,
   lastJoined,
   loadBibleText,
   lookupOnline,
@@ -15,7 +17,6 @@ import {
   ONLINE_LANGUAGE,
   parseReference,
   referenceIn,
-  RV1909,
   STANDARD_BOOKS,
   type BibleBookMeta,
   type BibleMeta,
@@ -63,25 +64,26 @@ interface Source {
 }
 
 function sourceFor(id: string, bibles: BibleMeta[]): Source {
-  const local = offlineBibles(bibles).find((b) => b.id === id);
-  if (local)
+  const online = ONLINE_BIBLES.find((b) => b.id === id);
+  if (online)
     return {
       id,
-      name: local.name,
-      abbreviation: local.abbreviation,
-      books: local.books,
-      local,
-      license:
-        local.license ||
-        `${local.name} came from a ProPresenter Bible file that doesn't include its license. Check the publisher's terms before showing it in public.`,
+      name: online.name,
+      abbreviation: online.abbreviation,
+      books: STANDARD_BOOKS,
+      license: `${online.name} is in the public domain. Lumen looks it up online through bible-api.com.`,
     };
-  const online = ONLINE_BIBLES.find((b) => b.id === id) ?? ONLINE_BIBLES[0];
+  // One that isn't on this computer (the library came from another) gives way to one that always is.
+  const local = offlineBibles(bibles).find((b) => b.id === id) ?? KJV;
   return {
-    id: online.id,
-    name: online.name,
-    abbreviation: online.abbreviation,
-    books: STANDARD_BOOKS,
-    license: `${online.name} is in the public domain. Lumen looks it up online through bible-api.com.`,
+    id: local.id,
+    name: local.name,
+    abbreviation: local.abbreviation,
+    books: local.books,
+    local,
+    license:
+      local.license ||
+      `${local.name} came from a ProPresenter Bible file that doesn't include its license. Check the publisher's terms before showing it in public.`,
   };
 }
 
@@ -847,12 +849,14 @@ function BibleOptions({
               </button>
             </div>
           ))}
-          <div className="bible-row-item">
-            <span className="list-label">
-              <b>{RV1909.abbreviation}</b> {RV1909.name}
-            </span>
-            <span className="muted small-print">Comes with Lumen</span>
-          </div>
+          {BUILT_IN.map((m) => (
+            <div key={m.id} className="bible-row-item">
+              <span className="list-label">
+                <b>{m.abbreviation}</b> {m.name}
+              </span>
+              <span className="muted small-print">Comes with Lumen</span>
+            </div>
+          ))}
           {!bibles.length && <p className="muted small-print">No others imported yet. ProPresenter .rvbible files work offline too.</p>}
           <div className="button-row">
             <button className="btn" onClick={onImport}>
