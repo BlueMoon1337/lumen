@@ -4,6 +4,7 @@ import { COPPERPLATE, faceName, readFontInfo, splitFontCollection } from './font
 import { parseProPlaylist } from './import/proplaylist';
 import { parseProPresenter7, type ImportedPresentation } from './import/propresenter';
 import { parseRvBible } from './import/rvbible';
+import { baseName } from './import/zip';
 import { groupPresets, importedGroupColor } from './labels';
 import { getSequence, HEADER, readLyrics, songsIn } from './lyrics';
 import { undoBatch } from './history';
@@ -231,7 +232,7 @@ export async function importPlaylistFile(file: File, category: Category = 'song'
         // A song that can't be read is left out; the rest of the playlist still comes in.
         let data: ImportedPresentation;
         try {
-          data = parseProPresenter7(bundle.files.get(item.file)!, item.name, item.arrangementId);
+          data = parseProPresenter7(bundle.files.get(item.file)!, fileTitle(baseName(item.file)), item.arrangementId);
         } catch (e) {
           result.unreadable.push(`${item.name}: ${e instanceof Error ? e.message : String(e)}`);
           continue;

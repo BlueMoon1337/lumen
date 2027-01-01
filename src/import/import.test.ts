@@ -171,6 +171,22 @@ describe('ProPresenter 7 import', () => {
     ]);
     expect(said(bad)).toBe('The file is damaged or incomplete.');
   });
+
+  it('names a song as its file is, not as it was when it was made or before it was copied', () => {
+    const title = (inside: string, fileName?: string) =>
+      parseProPresenter7(
+        concat([...(inside ? [str(3, inside)] : []), group('G1', 'Verse 1', [0, 0, 1], ['C1']), cue('C1', ['a'])]),
+        fileName,
+      ).title;
+    expect(title('Psalm 39', 'Psalm 36')).toBe('Psalm 36');
+    expect(title('Untitled', 'Firm Foundation')).toBe('Firm Foundation');
+    expect(title('', 'Firm Foundation')).toBe('Firm Foundation');
+    // What a file's name can't have is only in the name inside.
+    expect(title('Who Am I?', 'Who Am I_')).toBe('Who Am I?');
+    expect(title('Psalm 23:1', 'Psalm 23_1')).toBe('Psalm 23:1');
+    expect(title('Who Am I?', 'Who Am I (Spanish)')).toBe('Who Am I (Spanish)');
+    expect(title('Inside')).toBe('Inside');
+  });
 });
 
 describe('ProPresenter fonts', () => {

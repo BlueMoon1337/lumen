@@ -318,6 +318,17 @@ function readSlide(cue: PbMessage): ImportedSlide {
   return { text: '' };
 }
 
+/**
+ * What a song is called: its file's name, as in ProPresenter's library. The name inside is the one
+ * it was made under, which it keeps when it's renamed or copied ("Psalm 36" has "Psalm 39" in it, or
+ * "Untitled"); but only that one can have what file names can't ("Who Am I?").
+ */
+function titleOf(inside: string, fileName: string | undefined): string {
+  const letters = (name: string) => name.replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+  if (!fileName?.trim() || (/[/\\:*?"<>|]/.test(inside) && letters(inside) === letters(fileName))) return inside;
+  return fileName.trim();
+}
+
 /** The style used by the most slides, so one odd slide doesn't set the look. */
 function commonStyle(styles: (TextStyle | undefined)[]): TextStyle | undefined {
   const counts = new Map<string, { style: TextStyle; n: number }>();
@@ -336,10 +347,10 @@ function commonStyle(styles: (TextStyle | undefined)[]): TextStyle | undefined {
  * slide with one box in one format becomes a Lumen text slide in that box's place and format
  * (the format most slides use is the presentation's); a slide with several boxes, or mixed
  * fonts, sizes or colors, is kept laid out as it was (`deck`). Backgrounds are left to the
- * Lumen theme. `arrangementId` picks an arrangement other than the
- * one saved as selected, as playlist items can.
+ * Lumen theme. `fileName` is the file's, without its extension. `arrangementId` picks an
+ * arrangement other than the one saved as selected, as playlist items can.
  */
-export function parseProPresenter7(bytes: Uint8Array, fallbackTitle = 'Imported', arrangementId?: string): ImportedPresentation {
+export function parseProPresenter7(bytes: Uint8Array, fileName?: string, arrangementId?: string): ImportedPresentation {
   const head = utf8.decode(bytes.subarray(0, 64)).trimStart();
   if (head.startsWith('<?xml') || head.startsWith('<RVPresentationDocument')) {
     throw new Error('This is a ProPresenter 6 file. Only ProPresenter 7 .pro files can be imported.');
@@ -416,7 +427,7 @@ export function parseProPresenter7(bytes: Uint8Array, fallbackTitle = 'Imported'
     .find((d) => d !== undefined);
 
   return {
-    title: root.string(PRESENTATION.name)?.trim() || str(CCLI.title) || fallbackTitle,
+    title: titleOf(root.string(PRESENTATION.name)?.trim() || str(CCLI.title) || 'Imported', fileName),
     groups,
     arrangement,
     author: str(CCLI.author),
