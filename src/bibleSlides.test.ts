@@ -421,6 +421,45 @@ describe('Bibles by language', () => {
   });
 });
 
+describe('verses apart', () => {
+  const some: Passage = {
+    reference: 'Juan 3:16,18-19',
+    translation_id: 'RV',
+    verses: [16, 18, 19].map((verse) => ({
+      book_name: 'Juan',
+      chapter: 3,
+      verse,
+      text: `Versículo ${verse}.`,
+      ...(verse === 18 ? { apart: true as const } : {}),
+    })),
+  };
+
+  it('are named with a comma where they don’t go on', () => {
+    expect(rangeLabel(some.verses)).toBe('Juan 3:16,18-19');
+    expect(rangeLabel(some.verses.slice(1))).toBe('Juan 3:18-19');
+    const row = [{ bibleId: 'a', verse: 'text' as const, reference: 'caption' as const }];
+    const each = buildBibleSlides([some], settings({ translations: row }), 400);
+    expect(each.map((s) => [s.label, s.caption])).toEqual(['16', '18', '19'].map((v) => [`Juan 3:${v}`, `Juan 3:${v}`]));
+    const [together] = buildBibleSlides([some], settings({ translations: row, breakOnNewVerse: false, showVerseNumbers: true }), 400);
+    expect(together).toEqual({
+      label: 'Juan 3:16,18-19',
+      text: '¹⁶ Versículo 16. ¹⁸ Versículo 18. ¹⁹ Versículo 19.',
+      caption: 'Juan 3:16,18-19',
+    });
+    // Saved, it's tagged and colored as other verses are.
+    const p = bibleGroups([together]);
+    expect(verseTag(p, p.groups[0].name, p.groups[0].slides[0])).toBe('16,18-19');
+    expect(verseTagColor(p, p.groups[0], p.groups[0].slides[0], ['#111111'])).toBe('#111111');
+  });
+
+  it('are named another translation’s way, without the name of the Bible they were copied from', () => {
+    const spanish = STANDARD_BOOKS.map((b) => (b.code === 'JHN' ? { ...b, name: 'Juan', short: 'Juan' } : b));
+    expect(referenceIn('Juan 3:16,18', spanish, STANDARD_BOOKS)).toBe('John 3:16,18');
+    expect(referenceIn('Juan 3:16 RVR1960', spanish, STANDARD_BOOKS)).toBe('John 3:16');
+    expect(referenceIn('Jn 3:16,18', spanish, STANDARD_BOOKS)).toBe('Jn 3:16,18');
+  });
+});
+
 describe('verses joined in one', () => {
   // A Bible whose translators joined Genesis 1:6-7, beside one that has them apart, and the slides of both.
   const verse = (n: number, text: string, end?: number) => ({ book_name: 'Génesis', chapter: 1, verse: n, ...(end ? { end } : {}), text });

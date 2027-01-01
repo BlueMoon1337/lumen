@@ -709,6 +709,7 @@ function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: s
   useEffect(() => {
     if (!meta || foldText(query).replace(/ /g, '').length < 3) {
       setResults([]);
+      setOpen(false);
       return;
     }
     let alive = true;

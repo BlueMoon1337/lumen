@@ -4,7 +4,7 @@ import { count } from './util';
 
 /** Books in canonical order with English names and common abbreviations, and Spanish ones SPANISH doesn't have and that aren't how its names start ("Flp"). */
 const ENGLISH =
-  `GEN Genesis,Gen,Ge,Gn|EXO Exodus,Exod,Ex|LEV Leviticus,Lev,Lv|NUM Numbers,Num,Nm|DEU Deuteronomy,Deut,Dt|JOS Joshua,Josh|JDG Judges,Judg,Jdg|RUT Ruth,Ru,Rt|1SA 1 Samuel,1 Sam|2SA 2 Samuel,2 Sam|1KI 1 Kings,1 Kgs|2KI 2 Kings,2 Kgs|1CH 1 Chronicles,1 Chr|2CH 2 Chronicles,2 Chr|EZR Ezra|NEH Nehemiah,Neh|EST Esther,Esth|JOB Job|PSA Psalms,Psalm,Ps,Psa,Pss,Psm,Pslm,Slm|PRO Proverbs,Prov,Pr|ECC Ecclesiastes,Eccl,Ecc|SNG Song of Songs,Song of Solomon,Song,SoS,Canticles,Cántico de los Cánticos|ISA Isaiah,Isa|JER Jeremiah,Jer,Jr|LAM Lamentations,Lam,Lm|EZK Ezekiel,Ezek,Ez|DAN Daniel,Dan,Dn|HOS Hosea,Hos|JOL Joel,Jl|AMO Amos|OBA Obadiah,Obad|JON Jonah|MIC Micah,Mic|NAM Nahum,Nah|HAB Habakkuk,Hab|ZEP Zephaniah,Zeph|HAG Haggai,Hag,Ageo|ZEC Zechariah,Zech|MAL Malachi,Mal|MAT Matthew,Matt,Mt|MRK Mark,Mk,Mrk,Mr,Mc|LUK Luke,Lk,Lc|JHN John,Jn,Jhn|ACT Acts,Hch|ROM Romans,Rom,Rm|1CO 1 Corinthians,1 Cor|2CO 2 Corinthians,2 Cor|GAL Galatians,Gal|EPH Ephesians,Eph|PHP Philippians,Phil,Php,Flp|COL Colossians,Col|1TH 1 Thessalonians,1 Thess,1 Ts|2TH 2 Thessalonians,2 Thess,2 Ts|1TI 1 Timothy,1 Tim|2TI 2 Timothy,2 Tim|TIT Titus|PHM Philemon,Phlm,Flm|HEB Hebrews,Heb,Hb|JAS James,Jas,Stg|1PE 1 Peter,1 Pet,1 Pt|2PE 2 Peter,2 Pet,2 Pt|1JN 1 John|2JN 2 John|3JN 3 John|JUD Jude|REV Revelation,Revelations,Rev`
+  `GEN Genesis,Gen,Ge,Gn|EXO Exodus,Exod,Ex|LEV Leviticus,Lev,Lv|NUM Numbers,Num,Nm,Nb|DEU Deuteronomy,Deut,Dt|JOS Joshua,Josh,Jsh|JDG Judges,Judg,Jdg,Jdgs,Jgs,Jg,Jc|RUT Ruth,Ru,Rt,Rth|1SA 1 Samuel,1 Sam,1 Sm|2SA 2 Samuel,2 Sam,2 Sm|1KI 1 Kings,1 Kgs|2KI 2 Kings,2 Kgs|1CH 1 Chronicles,1 Chr|2CH 2 Chronicles,2 Chr|EZR Ezra|NEH Nehemiah,Neh|EST Esther,Esth|JOB Job,Jb|PSA Psalms,Psalm,Ps,Psa,Pss,Psm,Pslm,Slm|PRO Proverbs,Prov,Pr,Prv|ECC Ecclesiastes,Eccl,Ecc,Qohelet|SNG Song of Songs,Song of Solomon,Song,SoS,Canticles,Cántico de los Cánticos,SS,Sg,Ct|ISA Isaiah,Isa|JER Jeremiah,Jer,Jr|LAM Lamentations,Lam,Lm|EZK Ezekiel,Ezek,Ez,Ezq|DAN Daniel,Dan,Dn|HOS Hosea,Hos|JOL Joel,Jl|AMO Amos|OBA Obadiah,Obad|JON Jonah,Jnh|MIC Micah,Mic|NAM Nahum,Nah|HAB Habakkuk,Hab|ZEP Zephaniah,Zeph,Zp|HAG Haggai,Hag,Ageo,Hg|ZEC Zechariah,Zech,Zc|MAL Malachi,Mal,Ml|MAT Matthew,Matt,Mt|MRK Mark,Mk,Mrk,Mr,Mc|LUK Luke,Lk,Lc|JHN John,Jn,Jhn|ACT Acts,Hch|ROM Romans,Rom,Rm|1CO 1 Corinthians,1 Cor|2CO 2 Corinthians,2 Cor|GAL Galatians,Gal,Gl|EPH Ephesians,Eph|PHP Philippians,Phil,Php,Flp,Pp,Fp|COL Colossians,Col,Cl|1TH 1 Thessalonians,1 Thess,1 Ts|2TH 2 Thessalonians,2 Thess,2 Ts|1TI 1 Timothy,1 Tim,1 Tm|2TI 2 Timothy,2 Tim,2 Tm|TIT Titus,Tt|PHM Philemon,Phlm,Flm,Pm,Film|HEB Hebrews,Heb,Hb|JAS James,Jas,Stg,Jm,Sgo|1PE 1 Peter,1 Pet,1 Pt,1 Pd|2PE 2 Peter,2 Pet,2 Pt,2 Pd|1JN 1 John,1 Jhn|2JN 2 John,2 Jhn|3JN 3 John,3 Jhn|JUD Jude,Jd,Jds|REV Revelation,Revelations,Rev,Rv,Apc`
     .split('|')
     .map((entry) => {
       const code = entry.slice(0, 3);
@@ -49,6 +49,8 @@ export interface Verse {
   book_name: string;
   chapter: number;
   verse: number;
+  /** In verses picked apart ("16,18"), one that doesn't go on from the verse before it: the 18. */
+  apart?: true;
   /** The last verse of several joined in one: 7 for "6-7". */
   end?: number;
   text: string;
@@ -177,11 +179,34 @@ export interface PassageRange {
   endVerse: number;
   /** True when the reference named whole chapters. */
   wholeChapters: boolean;
+  /** Only these of the chapter's verses, when they aren't one range: the first and last of each run ("16,18-20"). */
+  only?: [number, number][];
 }
 
-// Book, chapter and verse ("John 3:16", "Jn 3.16", "John 3 16"), and where the range ends ("-18",
-// "-4:2"). A verse's part ("16a", "18b") reads as the whole verse.
-const REF = /^(.*?[\p{L}\p{M}.])\s*(\d+)(?:(?:\s*[:.,]\s*|\s+)(\d+)[a-c]?)?\s*(?:[-–—]\s*(\d+)[a-c]?\s*(?:[:.]\s*(\d+)[a-c]?)?)?\s*$/u;
+/** A chapter's verses, as the runs they were asked for in: put in order, and one range where they meet ("8, 9"). */
+function verseRuns(runs: [number, number][]): Pick<PassageRange, 'verse' | 'endVerse' | 'only'> {
+  const only: [number, number][] = [];
+  for (const [from, to] of [...runs].sort((a, b) => a[0] - b[0])) {
+    const last = only[only.length - 1];
+    if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+    else only.push([from, to]);
+  }
+  return { verse: only[0][0], endVerse: only[only.length - 1][1], only: only.length > 1 ? only : undefined };
+}
+
+/** Marks where a passage's verses don't go on from the one before, for the name of a slide that has both. */
+function markApart(verses: Verse[], { only }: PassageRange): Verse[] {
+  if (!only) return verses;
+  const run = (v: Verse) => only.findIndex(([, to]) => v.verse <= to);
+  return verses.map((v, i) => (i && run(v) !== run(verses[i - 1]) ? { ...v, apart: true } : v));
+}
+
+// Book, chapter and verse ("John 3:16", "Jn 3.16", "John 3 16", and "John 3;16", a colon without Shift), and
+// where the range ends ("-18", "-4:2"). A verse's part ("16a", "18b") reads as the whole verse.
+const REF = /^(.*?[\p{L}\p{M}.])\s*(\d+)(?:(?:\s*[:;.,]\s*|\s+)(\d+)[a-c]?)?\s*(?:[-–—]\s*(\d+)[a-c]?\s*(?:[:.]\s*(\d+)[a-c]?)?)?\s*$/u;
+/** The same with more of the chapter's verses after it, apart from the first: "John 3:16,18-20", "Juan 3:16 y 18". */
+const APART =
+  /^(.*?[\p{L}\p{M}.]\s*\d+(?:\s*[:;.,]\s*|\s+)\d+[a-c]?(?:\s*[-–—]\s*\d+[a-c]?)?)((?:\s*(?:[,;&]|\by\b|\band\b)\s*\d+[a-c]?(?:\s*[-–—]\s*\d+[a-c]?)?)+)\s*$/iu;
 
 export const MAX_VERSES = 300;
 
@@ -201,6 +226,8 @@ const asWritten = (input: string) =>
     .replace(/(\p{L}\.?),?\s+(?:cap(?:[ií]tulos?)?|chap(?:ters?)?|ch)\.?\s*(?=\d)/iu, '$1 ')
     .replace(/(\d),?\s*(?:vers[ií]culos?|verses?|vers|ver|vv|vs|v)\.?\s*(?=\d)/iu, '$1:')
     .replace(/(\d)\s+(?:al?|hasta|to|through)\s+(?:la\s+|el\s+)?(?=\d)/iu, '$1-')
+    // "16ss" and "16ff": and those after it, to the chapter's end.
+    .replace(/(\d)\s*(?:y\s+)?(?:ss|ff)$/iu, '$1-999')
     .replace(/(\d+)(\s*[-–—]\s*\d+)?\s*(?:,|\by\b|\band\b|&)\s*(\d+)\s*$/iu, (all, from: string, to: string | undefined, next: string) => {
       const last = Number(to?.replace(/\D/g, '') ?? from);
       return Number(next) === last + 1 ? `${from}-${next}` : all;
@@ -209,8 +236,13 @@ const asWritten = (input: string) =>
 export function parseReference(input: string, books: BibleBookMeta[]): PassageRange | { error: string } {
   const range = readReference(input, books);
   if (!('error' in range)) return range;
-  const other = readReference(asWritten(input), books);
-  return 'error' in other ? range : other;
+  const tidy = asWritten(input);
+  const other = readReference(tidy, books);
+  if (!('error' in other)) return other;
+  // Copied with a Bible's name after it, or the verse itself: "Juan 3:16 RVR1960", "John 3:16 (NIV)". Another passage isn't either.
+  const [, reference, more] = tidy.match(/^(.*\d[a-c]?)[\s"'”’»),([-]+(\p{L}.*)$/u) ?? [];
+  const another = more && (/\d\s*[:.]\s*\d/.test(more) || !('error' in readReference(more.replace(/^(?:y|and)\s+/i, ''), books)));
+  return reference && !another ? parseReference(reference, books) : range;
 }
 
 /** A book as a Bible calls it, for an example of a reference in its language. */
@@ -218,6 +250,19 @@ const called = (code: string, books: BibleBookMeta[]) =>
   bookLabel(books.find((b) => b.code === code) ?? STANDARD_BOOKS.find((b) => b.code === code)!);
 
 function readReference(input: string, books: BibleBookMeta[]): PassageRange | { error: string } {
+  const list = input.match(APART);
+  if (list) {
+    const first = readReference(list[1], books);
+    if ('error' in first) return first;
+    const runs: [number, number][] = [[first.verse, first.endVerse]];
+    const last = first.book.verses[first.chapter - 1];
+    for (const [, from, to = from] of list[2].matchAll(/(\d+)[a-c]?(?:\s*[-–—]\s*(\d+))?/giu))
+      runs.push([Number(from), Math.min(Number(to), last)]);
+    if (runs.some(([from]) => from < 1 || from > last))
+      return { error: `${bookLabel(first.book)} ${first.chapter} has ${count(last, 'verse')}.` };
+    if (runs.some(([from, to]) => to < from)) return { error: 'The end of the range comes before the start.' };
+    return { ...first, ...verseRuns(runs) };
+  }
   const m = input.trim().match(REF);
   if (!m) return { error: `Type a reference like “${called('JHN', books)} 3:16-18” or “${called('PSA', books)} 23”.` };
   const [, bookPart, number, afterColon, x, y] = m;
@@ -258,7 +303,8 @@ export function formatRange(r: PassageRange): string {
   const name = bookLabel(r.book);
   if (r.wholeChapters) return r.endChapter === r.chapter ? `${name} ${r.chapter}` : `${name} ${r.chapter}-${r.endChapter}`;
   if (r.endChapter !== r.chapter) return `${name} ${r.chapter}:${r.verse}-${r.endChapter}:${r.endVerse}`;
-  return r.endVerse === r.verse ? `${name} ${r.chapter}:${r.verse}` : `${name} ${r.chapter}:${r.verse}-${r.endVerse}`;
+  const runs = (r.only ?? [[r.verse, r.endVerse]]).map(([from, to]) => (from === to ? `${from}` : `${from}-${to}`));
+  return `${name} ${r.chapter}:${runs.join(',')}`;
 }
 
 /** A reference as another translation names its book ("Juan 3:16" → "John 3:16"); one typed some other way ("Jn 3:16") stays, as it reads that too. */
@@ -266,7 +312,7 @@ export function referenceIn(reference: string, from: BibleBookMeta[], to: BibleB
   const range = parseReference(reference, from);
   if ('error' in range) return reference;
   const book = to.find((b) => b.code === range.book.code);
-  const typed = reference.trim().match(REF)?.[1] ?? '';
+  const typed = reference.trim().match(/^(.*?[\p{L}\p{M}.])\s*\d/u)?.[1] ?? '';
   return book && norm(typed) === norm(bookLabel(range.book)) ? formatRange({ ...range, book }) : reference;
 }
 
@@ -309,21 +355,34 @@ export async function lookupRange(meta: BibleMeta, range: PassageRange): Promise
     while (first > 1 && !chapters[c - 1]?.[first - 1]) first--;
     return chapters[c - 1]?.[first - 1] && lastJoined(text, book.code, c, first) >= v ? first : v;
   };
-  const found = { ...range, book, verse: start(range.chapter, range.verse) };
+  const found: PassageRange = { ...range, book };
+  const runs: [number, number][] = [];
   for (let c = range.chapter; c <= range.endChapter; c++) {
-    const from = c === range.chapter ? found.verse : 1;
-    const to = c === range.endChapter ? range.endVerse : (chapters[c - 1]?.length ?? 0);
-    for (let v = from; v <= to; v++) {
-      const t = chapters[c - 1]?.[v - 1];
-      if (!t) continue;
-      const end = lastJoined(text, book.code, c, v);
-      verses.push({ book_name: name, chapter: c, verse: v, ...(end > v ? { end } : {}), text: t });
-      if (c === range.endChapter) found.endVerse = Math.max(found.endVerse, end);
-      if (verses.length > MAX_VERSES) throw new Error(`That passage is over ${MAX_VERSES} verses. Pick a shorter range.`);
+    const all: [number, number] = [
+      c === range.chapter ? range.verse : 1,
+      c === range.endChapter ? range.endVerse : (chapters[c - 1]?.length ?? 0),
+    ];
+    for (const [first, last] of range.only ?? [all]) {
+      const from = start(c, first);
+      let to = last;
+      for (let v = from; v <= last; v++) {
+        const t = chapters[c - 1]?.[v - 1];
+        if (!t) continue;
+        const end = lastJoined(text, book.code, c, v);
+        to = Math.max(to, end);
+        // Joined with one of the verses picked before it, it's there already.
+        const before = verses[verses.length - 1];
+        if (before?.chapter === c && before.verse >= v) continue;
+        verses.push({ book_name: name, chapter: c, verse: v, ...(end > v ? { end } : {}), text: t });
+        if (verses.length > MAX_VERSES) throw new Error(`That passage is over ${MAX_VERSES} verses. Pick a shorter range.`);
+      }
+      runs.push([from, to]);
     }
   }
+  if (range.only) Object.assign(found, verseRuns(runs));
+  else [found.verse, found.endVerse] = [runs[0][0], runs[runs.length - 1][1]];
   if (!verses.length) throw new Error(`${meta.abbreviation} doesn’t have ${formatRange(found)}. Some Bibles leave it out.`);
-  return { reference: formatRange(found), verses, translation_id: meta.abbreviation, range: found };
+  return { reference: formatRange(found), verses: markApart(verses, found), translation_id: meta.abbreviation, range: found };
 }
 
 // ---- Online translations and standard versification -----------------------------------
@@ -509,7 +568,10 @@ export async function lookupOnline(id: string, range: PassageRange, patience = P
   if (!data.verses?.length) throw new Error('No verses came back for that reference.');
   return {
     reference,
-    verses: data.verses.map((v) => ({ ...v, book_name: english.name })),
+    verses: markApart(
+      data.verses.map((v) => ({ ...v, book_name: english.name })),
+      range,
+    ),
     translation_id: ONLINE_BIBLES.find((b) => b.id === id)?.abbreviation ?? id.toUpperCase(),
   };
 }

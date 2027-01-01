@@ -11,7 +11,7 @@ vi.mock('./idb', () => ({
     }).result,
 }));
 
-const { lookupLocal, lookupOnline, parseReference, putBibleText, STANDARD_BOOKS } = await import('./bible');
+const { findBook, formatRange, lookupLocal, lookupOnline, parseReference, putBibleText, RV1909, STANDARD_BOOKS } = await import('./bible');
 type BibleMeta = import('./bible').BibleMeta;
 type BibleText = import('./bible').BibleText;
 type PassageRange = import('./bible').PassageRange;
@@ -64,6 +64,81 @@ describe('a Bible that joins verses in one', () => {
   });
 });
 
+describe('a reference', () => {
+  const read = (reference: string, books = RV1909.books) => {
+    const r = parseReference(reference, books);
+    return 'error' in r ? `No: ${r.error}` : formatRange(r);
+  };
+  const all = (references: string[], is: string) => {
+    for (const r of references) expect(read(r), r).toBe(is);
+  };
+
+  it('may have verses apart, which are in order and a range where they meet', () => {
+    all(
+      ['Juan 3:16,18', 'Juan 3:16, 18', 'Jn 3.16 y 18', 'Juan 3,16,18', 'Juan 3 16;18', 'John 3:16 and 18', 'Juan 3:18 & 16'],
+      'Juan 3:16,18',
+    );
+    all(['Juan 3:16-18,20-21', 'Juan 3:16-18a, 20 - 21b', 'Juan 3:20,21,16-17,18'], 'Juan 3:16-18,20-21');
+    all(['Juan 3:16,17', 'Juan 3:17, 16', 'Juan 3:16-17,17'], 'Juan 3:16-17');
+    all(['1 Juan 1:7,9', 'I Juan capítulo 1, versículos 7 y 9'], '1 Juan 1:7,9');
+    expect(read('Juan 3:16,30-99')).toBe('Juan 3:16,30-36');
+    expect(read('Juan 3:16,37')).toBe('No: Juan 3 has 36 verses.');
+    expect(read('Juan 3:16,20-18')).toBe('No: The end of the range comes before the start.');
+    // Chapters are still chapters.
+    expect(read('Salmos 23 y 24')).toBe('Salmos 23-24');
+    expect(read('Salmos 1, 2')).toBe('Salmos 1:2');
+  });
+
+  it('may have the name of a Bible after it, or the verse’s own words, as it’s copied', () => {
+    all(
+      ['Juan 3:16 RVR1960', 'juan 3:16 nvi', 'Juan 3:16 (RVR 60)', 'Juan 3:16 [NVI]', 'Juan 3:16 – RV1909', '“Juan 3:16” (NTV)'].concat([
+        'Juan 3:16 Reina-Valera 1960 (RVR1960)',
+        'John 3:16 King James Version',
+        'Juan 3:16 Palabras del versículo, 12 de ellas.',
+      ]),
+      'Juan 3:16',
+    );
+    all(['1 Juan 3 NVI', 'Primera de Juan 3 (RVR1960)'], '1 Juan 3');
+    expect(read('Juan 3:16,18 RVR1960')).toBe('Juan 3:16,18');
+    // What's wrong with it is said without the name; and another passage isn't a name.
+    expect(read('Jaun 3:16 RVR1960')).toBe('No: No book matches “Jaun”.');
+    expect(read('Juan 22:1 NVI')).toBe('No: Juan has 21 chapters.');
+    for (const two of ['Juan 3:16 Romanos 8:28', 'Juan 3:16 y Romanos 8', 'Salmos 23, Salmos 24'])
+      expect(read(two), two).toMatch(/^No: No book/);
+  });
+
+  it('may end in “ss” or “ff”, for the rest of the chapter, and have a semicolon for its colon', () => {
+    all(['Juan 3:16ss', 'Juan 3:16 ss.', 'Juan 3:16 y ss', 'John 3:16ff'], 'Juan 3:16-36');
+    all(['Juan 3;16-18', 'Juan 3; 16-18'], 'Juan 3:16-18');
+  });
+
+  it('finds books by the short names of any Bible', () => {
+    const short =
+      'JDG Jc,Jg,Jgs,Jue|1SA 1 Sm|JOB Jb|PRO Prv|ECC Qo,Qoh,Qohélet|SNG Ct,Cnt,Sg|EZK Ez,Ezq|HAG Ag,Hg|MAL Ml|GAL Ga,Gl|PHP Fp,Flp,Fil,Php|COL Cl|1TI 1 Tm,1Ti|TIT Tt,Tit|PHM Flm,Phm|JAS St,Stg,Jm|2PE 2 Pd,2 P|JUD Jds,Jd,Jud|REV Ap,Apc,Rv';
+    for (const books of [RV1909.books, STANDARD_BOOKS])
+      for (const entry of short.split('|'))
+        for (const name of entry.slice(4).split(',')) expect(findBook(name, books)?.code, name).toBe(entry.slice(0, 3));
+  });
+});
+
+describe('verses apart', () => {
+  it('are all that’s looked up, with those joined with them', async () => {
+    const meta = await bible('apart', { books, joined });
+    expect(await found(meta, 'Mateo 17:1,4')).toEqual(['Matthew 17:1,4', '1', '4']);
+    expect(await found(meta, 'Génesis 1:1,4')).toEqual(['Genesis 1:1,3-5', '1', '3-5']);
+    expect(await found(meta, 'Génesis 1:4,5')).toEqual(['Genesis 1:3-5', '3-5']);
+    // Joined with one before it, it's there once.
+    expect(await found(meta, 'Génesis 1:3,5')).toEqual(['Genesis 1:3-5', '3-5']);
+    expect(await found(meta, 'Génesis 1:5-6,8')).toEqual(['Genesis 1:3-8', '3-5', '6', '7-8']);
+    const { verses } = await lookupLocal(meta, 'Mateo 17:1-2,4');
+    expect(verses.map((v) => [v.verse, v.apart])).toEqual([
+      [1, undefined],
+      [2, undefined],
+      [4, true],
+    ]);
+  });
+});
+
 describe('an online Bible', () => {
   const range = parseReference('John 3:16', STANDARD_BOOKS) as PassageRange;
   afterEach(() => {
@@ -84,6 +159,21 @@ describe('an online Bible', () => {
     await vi.advanceTimersByTimeAsync(200);
     await late;
     expect(signal!.aborted).toBe(true);
+  });
+
+  it('is asked for verses apart', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(decodeURIComponent(url));
+      return {
+        ok: true,
+        json: async () => ({ verses: [16, 18, 19].map((verse) => ({ book_name: 'x', chapter: 3, verse, text: 'Words.' })) }),
+      };
+    });
+    const { reference, verses } = await lookupOnline('web', parseReference('Juan 3:16,18-19', RV1909.books) as PassageRange);
+    expect(asked).toEqual(['https://bible-api.com/John 3:16,18-19?translation=web']);
+    expect(reference).toBe('John 3:16,18-19');
+    expect(verses.map((v) => !!v.apart)).toEqual([false, true, false]);
   });
 
   it('that answers isn’t given up later', async () => {

@@ -27,14 +27,21 @@ export function bibleSettings(settings: Settings, firstBibleId?: string): BibleS
 const numbered = (v: Verse) => `${raisedDigits(v.end ? `${v.verse}-${v.end}` : String(v.verse))} `;
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** "Genesis 25:30", "Genesis 25:30-31" or "Genesis 25:34-26:2"; also "Genesis 1:6-7" for verses joined in one. */
+/** "Genesis 25:30", "Genesis 25:30-31" or "Genesis 25:34-26:2"; also "Genesis 1:6-7" for verses joined in one, and "Genesis 25:30,34" for verses apart. */
 export function rangeLabel(verses: Verse[]): string {
   const first = verses[0];
-  const last = verses[verses.length - 1];
   if (!first) return '';
-  const end = last.end ?? last.verse;
-  const to = first.chapter !== last.chapter ? `-${last.chapter}:${end}` : end !== first.verse ? `-${end}` : '';
-  return `${first.book_name} ${first.chapter}:${first.verse}${to}`;
+  const runs: Verse[][] = [];
+  for (const v of verses) {
+    if (v.apart || !runs.length) runs.push([v]);
+    else runs[runs.length - 1].push(v);
+  }
+  const numbers = runs.map((run) => {
+    const [from, last] = [run[0], run[run.length - 1]];
+    const end = last.end ?? last.verse;
+    return `${from.verse}${from.chapter !== last.chapter ? `-${last.chapter}:${end}` : end !== from.verse ? `-${end}` : ''}`;
+  });
+  return `${first.book_name} ${first.chapter}:${numbers.join(',')}`;
 }
 
 /** Each number a verse goes by, as "chapter:verse": "1:6" and "1:7" for "6-7". */
@@ -46,8 +53,8 @@ export function verseNumbers(label: string, oneChapter: boolean): string {
   return oneChapter ? verses.replace(/^\d+:/, '') : verses;
 }
 
-/** A slide label that's a verse reference, as Bible mode names its slides: "Juan 3:16", "Genesis 25:34-26:2". */
-const VERSE_LABEL = /\s\d+:\d+(?:-\d+(?::\d+)?)?$/;
+/** A slide label that's a verse reference, as Bible mode names its slides: "Juan 3:16", "Juan 3:16,18", "Genesis 25:34-26:2". */
+const VERSE_LABEL = /\s\d+:\d+(?:-\d+(?::\d+)?)?(?:,\d+(?:-\d+)?)*$/;
 
 /**
  * A Bible passage's slide, saved in the library, tagged with its verse number as in Bible mode
@@ -89,7 +96,7 @@ interface SavedPassage {
   chapter: string | null;
   /** Each verse group's place among them, by group id. */
   verses: Map<string, number>;
-  /** More than one verse: several groups, or one that's a run ("Juan 3:16-18"). */
+  /** More than one verse: several groups, or one of several verses ("Juan 3:16-18"). */
   several: boolean;
 }
 const passages = new WeakMap<Group[], SavedPassage>();
@@ -102,7 +109,7 @@ function passageOf(groups: Group[]): SavedPassage {
     found = {
       chapter: all.size === 1 ? [...all][0] : null,
       verses: new Map(verses.map((g, i) => [g.id, i])),
-      several: verses.length > 1 || (verses.length === 1 && verses[0].name.slice(verses[0].name.lastIndexOf(' ')).includes('-')),
+      several: verses.length > 1 || (verses.length === 1 && /[-,]/.test(verses[0].name.slice(verses[0].name.lastIndexOf(' ')))),
     };
     passages.set(groups, found);
   }

@@ -709,7 +709,7 @@ describe('Bible references', () => {
     expect(ref('Juan 2 y 3')).toBe('San Juan 2-3');
     // A comma after the chapter is a colon, as Germans write it; verses apart aren't a range.
     expect(ref('Juan 3, 4')).toBe('San Juan 3:4');
-    expect(ref('Juan 3:16, 18')).toMatch(/Type a reference/);
+    expect(ref('Juan 3:16, 18')).toBe('San Juan 3:16,18');
     // What's wrong with one that says more than there is, is what's said.
     expect(ref('Juan 9')).toBe('San Juan has 4 chapters.');
   });
