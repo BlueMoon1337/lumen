@@ -4,7 +4,7 @@ import { findBook, formatRange, parseReference, RV1909, STANDARD_BOOKS, type Bib
 import { importFiles, importPlaylistFile } from '../commands';
 import { useStore } from '../store';
 import { parseProPlaylist } from './proplaylist';
-import { parseProPresenter7 } from './propresenter';
+import { parseProPresenter7, type ImportedSlide } from './propresenter';
 import { rtfToParagraphs, rtfToText } from './rtf';
 import { parseRvBible } from './rvbible';
 import { parseUsx } from './usx';
@@ -142,10 +142,12 @@ describe('ProPresenter 7 import', () => {
     const wipe = msg(18, double(1, 0.78), msg(3, str(3, 'Wipe'), msg(7, str(1, 'Direction'), msg(6, num(1, 8), num(2, 2), num(3, 495)))));
     const withWipe = parseProPresenter7(concat([str(3, 'Song'), group('G1', 'Verse 1', [0, 0, 1], ['C1']), cue('C1', ['a']), wipe]));
     expect(withWipe.transition).toEqual({ kind: 'wipe', ms: 780, direction: 'down' });
-    const cut = parseProPresenter7(
-      concat([str(3, 'Song'), group('G1', 'Verse 1', [0, 0, 1], ['C1']), cue('C1', ['a']), msg(18, double(1, 0))]),
-    );
-    expect(cut.transition).toEqual({ kind: 'cut', ms: 0 });
+    const withCut = (...t: Uint8Array[]) =>
+      parseProPresenter7(concat([str(3, 'Song'), group('G1', 'Verse 1', [0, 0, 1], ['C1']), cue('C1', ['a']), msg(18, ...t)])).transition;
+    expect(withCut(double(1, 0))).toEqual({ kind: 'cut', ms: 0 });
+    // As ProPresenter saves it: with no length at all.
+    expect(withCut(msg(3, str(3, 'Cut')))).toEqual({ kind: 'cut', ms: 0 });
+    expect(withCut()).toBeUndefined();
   });
 
   it('rejects other files with a clear message', () => {
@@ -244,6 +246,7 @@ describe('ProPresenter fonts', () => {
       fontSize: 140,
       color: '#ffffff',
       textAlign: 'center',
+      verticalAlign: 'top',
     });
   });
 });
@@ -265,6 +268,39 @@ describe('RTF', () => {
       { align: 'center', runs: [{ text: 'Domingo', font: 'Helvetica', size: 69, color: '#ffffff', bold: false, italic: false }] },
       { align: 'center', runs: [] },
       { align: 'right', runs: [{ text: 'No faltes', font: 'Helvetica-Bold', size: 99, color: '#ff0007', bold: true, italic: false }] },
+    ]);
+  });
+
+  it('takes colors as they are on screen from a Mac’s second table of them', () => {
+    const colors = (table: string, exact: string) =>
+      rtfToParagraphs(
+        `{\\rtf1\\ansi{\\fonttbl\\f0\\fnil Arial;}{\\colortbl;${table}}{\\*\\expandedcolortbl;${exact}}\\f0\\fs48 \\cf1 one \\cf2 two}`,
+      )[0].runs.map((r) => r.color);
+    expect(colors('\\red128\\green64\\blue3;\\red51\\green51\\blue51;', '\\cssrgb\\c58039\\c32157\\c0;\\csgray\\c25882\\c50000;')).toEqual([
+      '#945200',
+      '#424242',
+    ]);
+    expect(
+      colors(
+        '\\red189\\green183\\blue107;\\red0\\green0\\blue0;',
+        '\\csgenericrgb\\c74118\\c71765\\c41961;\\cssrgb\\c0\\c0\\c0\\c84706\\cname labelColor;',
+      ),
+    ).toEqual(['#bdb76b', '#000000']);
+  });
+
+  it('tells raised and lowered letters, and capitals', () => {
+    const [p] = rtfToParagraphs(
+      '{\\rtf1\\ansi\\super 4\\nosupersub Hear H\\sub 2\\nosupersub O {\\caps Lord} {\\scaps God}\\super\\super0  one}',
+    );
+    expect(p.runs.map((r) => [r.text, r.baseline, r.caps])).toEqual([
+      ['4', 0.3, undefined],
+      ['Hear H', undefined, undefined],
+      ['2', -0.25, undefined],
+      ['O ', undefined, undefined],
+      ['Lord', undefined, 'upper'],
+      [' ', undefined, undefined],
+      ['God', undefined, 'smallCaps'],
+      [' one', undefined, undefined],
     ]);
   });
 
@@ -329,6 +365,138 @@ describe('ProPresenter text boxes', () => {
     if (pastor.kind !== 'shape') throw new Error('not a shape');
     expect(pastor.text!.paragraphs[0]).toMatchObject({ align: 'center', runs: [{ text: 'Pastor', size: 67, color: '#ffff54' }] });
     expect(pastor.text!.paragraphs[0].runs[0].font).toMatch(/^Copperplate/);
+  });
+});
+
+describe('ProPresenter’s look of a box', () => {
+  interface Box {
+    words: string;
+    at?: number[];
+    /** 0 top, 1 middle, 2 bottom: as ProPresenter does, 0 isn't written. */
+    valign?: number;
+    size?: number;
+    /** Its words' attributes, beside the font: capitals (2), and stretches (13) from (1) to (2) in capitals (2). */
+    attributes?: Uint8Array[];
+  }
+  const box = ({ words, at = [0, 0, 1920, 1080], valign = 0, size = 100, attributes = [] }: Box) =>
+    msg(
+      1,
+      msg(
+        1,
+        msg(3, msg(1, double(1, at[0]), double(2, at[1])), msg(2, double(1, at[2]), double(2, at[3]))),
+        msg(
+          13,
+          msg(3, msg(1, str(1, 'Arial'), double(2, size), str(9, 'Arial')), ...attributes),
+          str(
+            5,
+            `{\\rtf1\\ansi{\\fonttbl\\f0\\fnil Arial;}{\\colortbl;\\red255\\green255\\blue255;}\\pard\\qc\\f0\\fs${size * 2} \\cf1 ${words}}`,
+          ),
+          ...(valign ? [num(6, valign)] : []),
+        ),
+      ),
+    );
+  const song = (slides: Box[][], size?: [number, number]) => {
+    const ids = slides.map((_, i) => `S${i}`);
+    const cues = slides.map((boxes, i) =>
+      msg(
+        13,
+        uuid(1, ids[i]),
+        msg(10, msg(23, msg(2, msg(1, ...boxes.map(box), ...(size ? [msg(6, double(1, size[0]), double(2, size[1]))] : []))))),
+      ),
+    );
+    const p = parseProPresenter7(concat([str(3, 'Song'), group('G', 'Verse 1', [0, 0, 1], ids), ...cues]));
+    return { p, slides: p.groups[0].slides };
+  };
+  const range = (from: number, to: number, capitals: number) =>
+    msg(13, msg(1, ...(from ? [num(1, from)] : []), num(2, to)), num(2, capitals));
+  const looks = (slide: ImportedSlide) => {
+    const [shape] = slide.deck!.slide.elements;
+    if (shape.kind !== 'shape') throw new Error('not a shape');
+    return shape.text!;
+  };
+
+  it('keeps words where they are in their box: at the top, which the file leaves out, in the middle or at the bottom', () => {
+    const { p, slides } = song([
+      [{ words: 'Top' }],
+      [{ words: 'Top too' }],
+      [{ words: 'Low', valign: 2 }],
+      [{ words: 'A' }, { words: 'B', valign: 1 }],
+    ]);
+    expect(p.style?.verticalAlign).toBe('top');
+    expect(slides[2].style?.verticalAlign).toBe('bottom');
+    expect(slides[3].deck!.slide.elements.map((e) => e.kind === 'shape' && e.text!.anchor)).toEqual(['top', 'middle']);
+  });
+
+  it('shows All Caps as such, for all the words or for a stretch of them', () => {
+    const upper = [num(2, 1), range(0, 11, 1)];
+    const { p, slides } = song([
+      [{ words: 'Holy is he\\\nforever', attributes: [num(2, 1), range(0, 11, 1), range(11, 18, 1)] }],
+      [{ words: 'Holy is he', attributes: upper }],
+      [{ words: 'In small letters' }],
+      // "Holy" alone, and then the second line alone (a line break counts as a character, as spaces at the end do).
+      [{ words: 'Holy is he', attributes: [num(2, 1), range(0, 4, 1)] }],
+      [{ words: 'Holy is he  \\\nforever', attributes: [range(13, 20, 1)] }],
+      [
+        { words: 'the lord\\u8217 ?s day', attributes: [num(2, 3), range(0, 14, 3)] },
+        { words: 'small', attributes: [num(2, 2)] },
+      ],
+    ]);
+    expect(p.style?.capitalization).toBe('upper');
+    expect(slides.slice(0, 2).map((s) => [s.text, s.style])).toEqual([
+      ['Holy is he\nforever', undefined],
+      ['Holy is he', undefined],
+    ]);
+    // The presentation's would apply to a slide that says nothing.
+    expect(slides[2].style).toMatchObject({ capitalization: 'none' });
+    const caps = (slide: ImportedSlide) => looks(slide).paragraphs.map((q) => q.runs.map((r) => [r.text, r.caps]));
+    expect(caps(slides[3])).toEqual([
+      [
+        ['Holy', true],
+        [' is he', false],
+      ],
+    ]);
+    expect(caps(slides[4])).toEqual([[['Holy is he', false]], [['forever', true]]]);
+    expect(slides[4].text).toBe('Holy is he\nforever');
+    expect(caps(slides[5])).toEqual([[['The Lord’s Day', false]]]);
+    expect(slides[5].deck!.slide.elements[1]).toMatchObject({ text: { paragraphs: [{ runs: [{ text: 'small', smallCaps: true }] }] } });
+  });
+
+  it('keeps words as big on the screen as they were, whatever the slide’s size', () => {
+    const words = (size: [number, number]) => song([[{ words: 'One', size: 60, at: [0, 0, ...size] }]], size).p.style;
+    expect(words([1280, 720])).toMatchObject({ fontSize: 90, inset: { top: 0, left: 0, bottom: 0, right: 0 } });
+    expect(words([3840, 2160])?.fontSize).toBe(30);
+    expect(words([1024, 768])?.fontSize).toBe(84);
+    expect(words([1920, 1080])?.fontSize).toBe(60);
+  });
+
+  it('raises verse numbers as Lumen’s own are, and other raised letters as a picture of them', () => {
+    const { slides } = song([
+      [{ words: '\\super 14\\nosupersub For God so loved' }],
+      [{ words: '\\super 6-7\\u160 ?\\nosupersub And God' }],
+      [{ words: 'The 2\\super nd\\nosupersub  day' }],
+      [{ words: '\\super 3\\nosupersub Every place' }, { words: 'Joshua 1:3' }],
+    ]);
+    expect(slides.map((s) => s.text)).toEqual(['¹⁴For God so loved', '⁶⁻⁷ And God', 'The 2nd day', '³Every place\nJoshua 1:3']);
+    expect(slides.map((s) => !!s.deck)).toEqual([false, false, true, true]);
+    expect(looks(slides[2]).paragraphs[0].runs.map((r) => [r.text, r.baseline])).toEqual([
+      ['The 2', 0],
+      ['nd', 0.3],
+      [' day', 0],
+    ]);
+    expect(looks(slides[3]).paragraphs[0].runs.map((r) => [r.text, r.baseline])).toEqual([
+      ['3', 0.3],
+      ['Every place', 0],
+    ]);
+  });
+
+  it('reads the boxes’ words from the top down, and columns from the left', () => {
+    const text = (...boxes: Box[]) => song([boxes]).slides[0].text;
+    // In the file, the box added last is last.
+    expect(text({ words: 'Body', at: [100, 300, 1700, 700] }, { words: 'Title', at: [100, 50, 1700, 200] })).toBe('Title\nBody');
+    // A box over the whole slide, with its words at the bottom of it.
+    expect(text({ words: 'Words', valign: 2 }, { words: 'Title', at: [100, 50, 1700, 200] })).toBe('Title\nWords');
+    const right = { words: 'One\\\nTwo\\\nThree', valign: 1, at: [980, 0, 900, 1080] };
+    expect(text(right, { words: 'Left', valign: 1, at: [20, 4, 900, 1080] })).toBe('Left\nOne\nTwo\nThree');
   });
 });
 

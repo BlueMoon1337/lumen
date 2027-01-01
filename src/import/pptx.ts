@@ -23,6 +23,7 @@ import {
 } from '../deck';
 import { moveElement, placeElement } from '../deckEdit';
 import { shapeIn, type ShapeDef } from '../deckShapes';
+import { readingOrder } from '../util';
 import {
   type Ctx,
   type Files,
@@ -391,20 +392,11 @@ function wordsOf(ctx: Ctx, slide: Part, inherit: Inherit): string {
       const { drawing } = diagramOf(ctx, slide, el);
       return drawing ? bodies(child(drawing.xml, 'spTree')) : descendants(el, 'txBody');
     });
-  const placed = shapesIn(path(slide.xml, 'cSld', 'spTree'))
-    .map((el) => {
-      const off = first(sourcesOf(slide, el, inherit), (s) => path(child(s.el, 'spPr') ?? child(s.el, 'grpSpPr') ?? s.el, 'xfrm', 'off'));
-      return { el, y: numAttr(off, 'y') ?? 0, x: numAttr(off, 'x') ?? 0, row: 0 };
-    })
-    .sort((a, b) => a.y - b.y);
-  // Shapes a little apart in height count as level, read left to right.
-  let top = 0;
-  placed.forEach((p, i) => {
-    if (!i || p.y - top > 100000) top = p.y;
-    p.row = top;
+  const placed = shapesIn(path(slide.xml, 'cSld', 'spTree')).map((el) => {
+    const off = first(sourcesOf(slide, el, inherit), (s) => path(child(s.el, 'spPr') ?? child(s.el, 'grpSpPr') ?? s.el, 'xfrm', 'off'));
+    return { el, y: numAttr(off, 'y') ?? 0, x: numAttr(off, 'x') ?? 0 };
   });
-  return placed
-    .sort((a, b) => a.row - b.row || a.x - b.x)
+  return readingOrder(placed, 100000)
     .flatMap(({ el }) => bodies({ ...el, children: [el] }))
     .map(plainText)
     .filter(Boolean)

@@ -1,6 +1,6 @@
 import type { Passage, Verse } from './bible';
 import type { BibleSettings, BibleSlot, Group, Presentation, Settings, Slide, Theme } from './types';
-import { uid } from './util';
+import { raisedDigits, uid } from './util';
 
 /** Bible mode's slides as they're being put together, kept out of the library. */
 export const BIBLE_DRAFT_ID = 'bible-draft';
@@ -23,10 +23,8 @@ export function bibleSettings(settings: Settings, firstBibleId?: string): BibleS
   };
 }
 
-const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
-const superscript = (n: number) => String(n).replace(/\d/g, (d) => SUPERSCRIPT[Number(d)]);
 /** A verse's number before its words: "¹⁶ ", or "⁶⁻⁷ " for verses joined in one. */
-const numbered = (v: Verse) => `${superscript(v.verse)}${v.end ? `⁻${superscript(v.end)}` : ''} `;
+const numbered = (v: Verse) => `${raisedDigits(v.end ? `${v.verse}-${v.end}` : String(v.verse))} `;
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 
 /** "Genesis 25:30", "Genesis 25:30-31" or "Genesis 25:34-26:2"; also "Genesis 1:6-7" for verses joined in one. */

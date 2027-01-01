@@ -140,6 +140,25 @@ const visible = (text: string) =>
  */
 export const newlines = (text: string) => visible(composed(text.replace(/\r\n?|[\v\f\u2028\u2029]/g, '\n')));
 
+/** Digits raised above the line, as verse numbers are ("¹²"), and a dash between two of them. */
+export const raisedDigits = (text: string) => text.replace(/\d/g, (d) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[Number(d)]).replace(/[-–]/g, '⁻');
+
+/**
+ * What's on a slide in the order it's read: from the top down, and from the left where things are
+ * level (their tops no more than `near` apart).
+ */
+export function readingOrder<T extends { x: number; y: number }>(items: T[], near: number): T[] {
+  let top = -Infinity;
+  return [...items]
+    .sort((a, b) => a.y - b.y)
+    .map((item) => {
+      if (item.y - top > near) top = item.y;
+      return { item, row: top };
+    })
+    .sort((a, b) => a.row - b.row || a.item.x - b.item.x)
+    .map(({ item }) => item);
+}
+
 /** A number as it's typed in a field: its decimals after a point or, as on a Spanish keyboard, a comma. */
 export const typedNumber = (text: string) => parseFloat(text.replace(',', '.'));
 

@@ -193,6 +193,10 @@ export interface RtfRun {
   color?: string;
   bold: boolean;
   italic: boolean;
+  /** Raised or lowered, as a slide's are (src/deck.ts): 0.3 for a verse number above the line. */
+  baseline?: number;
+  /** The capitals its letters are shown in, whatever case they're typed in. */
+  caps?: 'upper' | 'smallCaps' | 'title';
 }
 
 export interface RtfParagraph {
@@ -227,29 +231,44 @@ function fontTable(rtf: string): Map<number, string> {
 }
 
 function colorTable(rtf: string): string[] {
-  const hex = (v: string | undefined) =>
-    Number(v ?? 0)
-      .toString(16)
-      .padStart(2, '0');
+  const hex = (...rgb: number[]) => `#${rgb.map((v) => Math.min(255, Math.round(v)).toString(16).padStart(2, '0')).join('')}`;
+  // macOS writes each color twice: in the table every program reads, a little darker than it is
+  // (for the screens of old Macs), and as it is, in hundred-thousandths, in a table of its own.
+  const exact = groupText(rtf, '*\\expandedcolortbl').split(';');
   return groupText(rtf, 'colortbl')
     .split(';')
     .slice(0, -1)
-    .map((entry) => {
-      const r = entry.match(/\\red(\d+)/)?.[1];
-      const g = entry.match(/\\green(\d+)/)?.[1];
-      const b = entry.match(/\\blue(\d+)/)?.[1];
-      return r === undefined && g === undefined && b === undefined ? '' : `#${hex(r)}${hex(g)}${hex(b)}`;
+    .map((entry, i) => {
+      const [r, g, b] = ['red', 'green', 'blue'].map((name) => entry.match(new RegExp(`\\\\${name}(\\d+)`))?.[1]);
+      if (r === undefined && g === undefined && b === undefined) return '';
+      const c = [...(exact[i] ?? '').matchAll(/\\c(\d+)/g)].map((m) => Number(m[1]) / (100000 / 255));
+      if (/\\cssrgb\b/.test(exact[i] ?? '') && c.length >= 3) return hex(c[0], c[1], c[2]);
+      if (/\\csgray\b/.test(exact[i] ?? '') && c.length) return hex(c[0], c[0], c[0]);
+      return hex(Number(r ?? 0), Number(g ?? 0), Number(b ?? 0));
     });
 }
 
 /**
  * RTF as paragraphs of formatted runs, as macOS and ProPresenter write it: each run's font,
- * size, color, bold and italic, and each paragraph's alignment. Empty paragraphs are kept.
+ * size, color, bold, italic and raising, and each paragraph's alignment. Empty paragraphs are kept.
  */
-export function rtfToParagraphs(rtf: string): RtfParagraph[] {
+export const rtfToParagraphs = (rtf: string): RtfParagraph[] => trimmed(rtfParagraphs(rtf));
+
+/** Without what isn't shown: the spaces at the end of a paragraph, and the empty paragraphs at the end. */
+export function trimmed(paragraphs: RtfParagraph[]): RtfParagraph[] {
+  const out = paragraphs.map((p) => {
+    const runs = p.runs.map((r, i) => (i === p.runs.length - 1 ? { ...r, text: r.text.replace(/\s+$/, '') } : r));
+    return { ...p, runs: runs.filter((r) => r.text) };
+  });
+  while (out.length && !out.at(-1)!.runs.length) out.pop();
+  return out;
+}
+
+/** The paragraphs with every character they have, for what counts them from the first. */
+export function rtfParagraphs(rtf: string): RtfParagraph[] {
   const fonts = fontTable(rtf);
   const colors = colorTable(rtf);
-  type Fmt = { font?: number; size?: number; color?: number; bold: boolean; italic: boolean };
+  type Fmt = { font?: number; size?: number; color?: number; bold: boolean; italic: boolean; baseline?: number; caps?: RtfRun['caps'] };
   const paragraphs: RtfParagraph[] = [];
   let align: RtfParagraph['align'] = 'left';
   let runs: RtfRun[] = [];
@@ -274,6 +293,8 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
       color: f.color !== undefined ? colors[f.color] || undefined : undefined,
       bold: f.bold,
       italic: f.italic,
+      ...(f.baseline ? { baseline: f.baseline } : {}),
+      ...(f.caps ? { caps: f.caps } : {}),
     };
     const last = runs.at(-1);
     if (
@@ -282,7 +303,9 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
       last.size === run.size &&
       last.color === run.color &&
       last.bold === run.bold &&
-      last.italic === run.italic
+      last.italic === run.italic &&
+      last.baseline === run.baseline &&
+      last.caps === run.caps
     )
       last.text += run.text;
     else runs.push(run);
@@ -331,6 +354,11 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
         else if (word === 'cf' && param != null) state.fmt.color = param;
         else if (word === 'b') state.fmt.bold = param !== 0;
         else if (word === 'i') state.fmt.italic = param !== 0;
+        else if (word === 'super') state.fmt.baseline = param === 0 ? 0 : 0.3;
+        else if (word === 'sub') state.fmt.baseline = param === 0 ? 0 : -0.25;
+        else if (word === 'nosupersub') state.fmt.baseline = 0;
+        else if (word === 'caps') state.fmt.caps = param === 0 ? undefined : 'upper';
+        else if (word === 'scaps') state.fmt.caps = param === 0 ? undefined : 'smallCaps';
         else if (word === 'plain') state.fmt = { bold: false, italic: false };
         else if (word === 'pard') align = 'left';
         else if (word === 'ql') align = 'left';
@@ -359,12 +387,5 @@ export function rtfToParagraphs(rtf: string): RtfParagraph[] {
   }
   bytes.flush();
   if (runs.length) paragraphs.push({ align, runs });
-  // Trailing spaces, and empty paragraphs at the end, aren't shown.
-  for (const p of paragraphs) {
-    const last = p.runs.at(-1);
-    if (last) last.text = last.text.replace(/\s+$/, '');
-    p.runs = p.runs.filter((r) => r.text);
-  }
-  while (paragraphs.length && !paragraphs.at(-1)!.runs.length) paragraphs.pop();
   return paragraphs;
 }

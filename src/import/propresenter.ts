@@ -1,10 +1,11 @@
 import type { DeckElement, DeckParagraph, DeckRun, EditableSlide } from '../deck';
 import { cssFamilyFor, styleFromName } from '../fonts';
+import { caseRuns } from '../textEffects';
 import { transitionFromPro } from '../transitions';
 import type { ColorLabel, SlideTransition, TextStyle } from '../types';
-import { newlines } from '../util';
+import { newlines, raisedDigits, readingOrder } from '../util';
 import { PbMessage } from './protobuf';
-import { rtfToParagraphs, rtfToText, type RtfParagraph } from './rtf';
+import { rtfParagraphs, rtfToText, trimmed, type RtfParagraph, type RtfRun } from './rtf';
 
 export interface ImportedSlide {
   /** The slide's words (all its boxes', top to bottom, for a slide kept as boxes). */
@@ -45,7 +46,8 @@ export interface ImportedPresentation {
   style?: TextStyle;
 }
 
-// Field numbers from ProPresenter 7's (unofficial) protobuf schema.
+// Field numbers from ProPresenter 7's (unofficial) protobuf schema. A value of 0 (or no) isn't
+// written in the file: one that's missing is 0, where the message it belongs to is there.
 const PRESENTATION = { name: 3, selectedArrangement: 10, arrangements: 11, cueGroups: 12, cues: 13, ccli: 14, transition: 18 };
 const ARRANGEMENT = { uuid: 1, groupIds: 3 };
 const CUE_GROUP = { group: 1, cueIds: 2 };
@@ -68,7 +70,11 @@ const EFFECT = { name: 3, variables: 7 };
 const EFFECT_VARIABLE = { direction: 6 };
 const CCLI = { author: 1, artist: 2, title: 3, publisher: 4, year: 5, songNumber: 6, display: 7, album: 8 };
 // Graphics element → text (13) → attributes (3) → font (1) / color (3) / paragraph (6).
-const TEXT_ATTRIBUTES = { font: 1, color: 3, paragraph: 6 };
+const TEXT_ATTRIBUTES = { font: 1, capitals: 2, color: 3, paragraph: 6, ranges: 13 };
+/** How letters are shown: in small capitals, or each word with a capital (two ways of it)… */
+const CAPITALS: Record<number, RtfRun['caps']> = { 1: 'upper', 2: 'smallCaps', 3: 'title', 4: 'title' };
+// …for the characters from (1) to (2) of a range (1), which has one such setting of its own.
+const TEXT_RANGE = { range: 1, capitals: 2 };
 const FONT = { name: 1, size: 2, family: 9 };
 /** ProPresenter paragraph alignment values. */
 const ALIGN: Record<number, TextStyle['textAlign']> = { 0: 'left', 1: 'right', 2: 'center' };
@@ -152,13 +158,53 @@ interface ProBox {
   rotation: number;
   valign?: TextStyle['verticalAlign'];
   paragraphs: RtfParagraph[];
+  /** Its words, a line for each of its lines. */
+  words: string;
   /** The box's own formatting (ProPresenter's text attributes), for what the text doesn't say. */
   base?: TextStyle;
   /** The PostScript name of the box's font, and its family. */
   postscript?: string;
   family?: string;
-  rtf: string;
 }
+
+/**
+ * A box's words with the capitals they're shown in, which ProPresenter keeps beside them: for
+ * stretches of them, counted in characters from the first (a line break is one), or for them all.
+ */
+function inCapitals(paragraphs: RtfParagraph[], attributes: PbMessage | undefined): RtfParagraph[] {
+  const all = CAPITALS[attributes?.number(TEXT_ATTRIBUTES.capitals) ?? 0];
+  const ranges = (attributes?.messages(TEXT_ATTRIBUTES.ranges) ?? []).flatMap((r) => {
+    const capitals = r.number(TEXT_RANGE.capitals);
+    const range = r.message(TEXT_RANGE.range);
+    return capitals === undefined ? [] : [{ from: range?.number(1) ?? 0, to: range?.number(2) ?? 0, caps: CAPITALS[capitals] }];
+  });
+  if (!all && !ranges.length) return paragraphs;
+  const edges = ranges.flatMap((r) => [r.from, r.to]).sort((a, b) => a - b);
+  let at = 0;
+  return paragraphs.map((p) => {
+    const runs = p.runs.flatMap((run) => {
+      const start = at;
+      at += run.text.length;
+      const cuts = [start, ...edges.filter((edge) => edge > start && edge < at), at];
+      return cuts.slice(1).map((end, i) => {
+        const caps = ranges.length ? ranges.find((r) => r.from <= cuts[i] && r.to >= end)?.caps : all;
+        return { ...run, text: run.text.slice(cuts[i] - start, end - start), ...(caps ? { caps } : {}) };
+      });
+    });
+    at++;
+    return { ...p, runs };
+  });
+}
+
+/** A raised number, as verses have: it can be letters of its own ("¹²"), as on Lumen's Bible slides. */
+const isRaisedNumber = (run: RtfRun) => (run.baseline ?? 0) > 0 && /^[\d\s,–-]+$/.test(run.text);
+
+const wordsIn = (paragraphs: RtfParagraph[]) =>
+  newlines(paragraphs.map((p) => p.runs.map((r) => (isRaisedNumber(r) ? raisedDigits(r.text) : r.text)).join('')).join('\n'))
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
 
 function readBox(element: PbMessage): ProBox | null {
   const text = element.message(ELEMENT.text);
@@ -166,42 +212,46 @@ function readBox(element: PbMessage): ProBox | null {
   if (!text || !bytes?.length || element.number(ELEMENT.hidden)) return null;
   const raw = utf8.decode(bytes);
   const isRtf = raw.trimStart().startsWith('{\\rtf');
-  const paragraphs: RtfParagraph[] = isRtf
-    ? rtfToParagraphs(raw)
+  const attributes = text.message(TEXT.attributes);
+  const written: RtfParagraph[] = isRtf
+    ? rtfParagraphs(raw)
     : newlines(raw)
         .trim()
         .split('\n')
         .map((line) => ({ align: 'left' as const, runs: line ? [{ text: line, bold: false, italic: false }] : [] }));
+  const paragraphs = trimmed(inCapitals(written, attributes));
   if (!paragraphs.some((p) => p.runs.length)) return null;
   const bounds = element.message(ELEMENT.bounds);
   const origin = bounds?.message(1);
   const size = bounds?.message(2);
-  const font = text.message(TEXT.attributes)?.message(TEXT_ATTRIBUTES.font);
-  const valign = text.number(TEXT.verticalAlign);
+  const font = attributes?.message(TEXT_ATTRIBUTES.font);
   return {
     x: origin?.number(1) ?? 0,
     y: origin?.number(2) ?? 0,
     w: size?.number(1) ?? 0,
     h: size?.number(2) ?? 0,
     rotation: element.number(ELEMENT.rotation) ?? 0,
-    valign: valign !== undefined ? VALIGN[valign] : undefined,
+    valign: VALIGN[text.number(TEXT.verticalAlign) ?? 0],
     paragraphs,
+    words: wordsIn(paragraphs),
     base: readStyle(text),
     postscript: font?.string(FONT.name)?.trim(),
     family: font?.string(FONT.family)?.trim(),
-    rtf: isRtf ? rtfToText(raw) : newlines(raw).trim(),
   };
 }
 
 /** One box in one format throughout: it can be a Lumen text slide. */
 function isPlain(box: ProBox): boolean {
   const runs = box.paragraphs.flatMap((p) => p.runs);
-  const key = (r: (typeof runs)[number]) => `${r.font}|${r.size}|${r.color}|${r.bold}|${r.italic}`;
+  const key = (r: RtfRun) => `${r.font}|${r.size}|${r.color}|${r.bold}|${r.italic}|${r.caps}|${isRaisedNumber(r) ? 0 : (r.baseline ?? 0)}`;
   const aligns = new Set(box.paragraphs.filter((p) => p.runs.length).map((p) => p.align));
   return new Set(runs.map(key)).size <= 1 && aligns.size <= 1;
 }
 
-/** A plain box's formatting and place, as Lumen text style (insets in % of the slide). */
+/**
+ * A plain box's formatting and place, as Lumen text style: its insets in % of the slide, and its
+ * size as it is on Lumen's slide (1920 × 1080), whatever the size of the slide it was made on.
+ */
 function boxStyle(box: ProBox, slideW: number, slideH: number): TextStyle | undefined {
   const style: TextStyle = { ...box.base };
   const run = box.paragraphs.flatMap((p) => p.runs)[0];
@@ -213,8 +263,10 @@ function boxStyle(box: ProBox, slideW: number, slideH: number): TextStyle | unde
   }
   if (run?.bold && (style.fontWeight ?? 400) < 600) style.fontWeight = 700;
   if (run?.italic) style.italic = true;
-  if (run?.size) style.fontSize = Math.round(run.size);
+  const size = run?.size ?? box.base?.fontSize;
+  if (size) style.fontSize = Math.max(1, Math.round(size * Math.min(1920 / slideW, 1080 / slideH)));
   if (run?.color) style.color = run.color;
+  if (run?.caps) style.capitalization = run.caps;
   const align = box.paragraphs.find((p) => p.runs.length)?.align;
   if (align && align !== 'justify' && (run?.font || run?.size || run?.color || !style.textAlign)) style.textAlign = align;
   if (box.valign) style.verticalAlign = box.valign;
@@ -245,8 +297,9 @@ function deckRun(run: RtfParagraph['runs'][number], box: ProBox): DeckRun {
     underline: false,
     strike: false,
     color: run.color ?? box.base?.color ?? '#ffffff',
-    caps: false,
-    baseline: 0,
+    caps: run.caps === 'upper',
+    ...(run.caps === 'smallCaps' ? { smallCaps: true } : {}),
+    baseline: run.baseline ?? 0,
   };
 }
 
@@ -255,7 +308,9 @@ function deckSlide(boxes: ProBox[], width: number, height: number, text: string,
   const elements: DeckElement[] = boxes.map((box) => {
     let size = box.base?.fontSize ?? 72;
     const paragraphs: DeckParagraph[] = box.paragraphs.map((p) => {
-      const runs = p.runs.map((r) => deckRun(r, box));
+      // (A slide's words have no Title Case: they're written with the capitals.)
+      const titled = p.runs.some((r) => r.caps === 'title') ? caseRuns(p.runs, 'title') : p.runs;
+      const runs = p.runs.map((r, i) => deckRun(r.caps === 'title' ? titled[i] : r, box));
       if (runs.length) size = runs.at(-1)!.size;
       return { align: p.align, marginLeft: 0, indent: 0, lineSpacing: { factor: 1 }, spaceBefore: 0, spaceAfter: 0, runs, emptySize: size };
     });
@@ -284,6 +339,30 @@ function deckSlide(boxes: ProBox[], width: number, height: number, text: string,
   return { width, height, transparent: true, slide: { background: null, elements, text, notes: notes ?? '', hidden: false } };
 }
 
+/** About where a box's words start: a big box's can be in the middle of it, or at the bottom. */
+function topOfWords(box: ProBox): number {
+  const sizes = box.paragraphs.map((p) => Math.max(0, ...p.runs.map((r) => r.size ?? box.base?.fontSize ?? 72)));
+  const free = Math.max(0, box.h - sizes.reduce((sum, size) => sum + size * 1.2, 0));
+  return box.y + (box.valign === 'bottom' ? free : box.valign === 'middle' ? free / 2 : 0);
+}
+
+/** The words of a slide's boxes, in the order they're read. */
+function wordsOf(boxes: ProBox[], slideH: number): string {
+  const near = slideH * 0.015;
+  // Columns are read from the left, whichever has the more lines (which start higher, in the middle).
+  const beside = (a: ProBox, b: ProBox) =>
+    Math.abs(a.y - b.y) <= near && Math.abs(a.h - b.h) <= near && (a.x + a.w <= b.x + near || b.x + b.w <= a.x + near);
+  const placed = boxes.map((b) => ({
+    words: b.words,
+    x: b.x,
+    y: Math.min(...boxes.filter((other) => other === b || beside(other, b)).map(topOfWords)),
+  }));
+  return readingOrder(placed, near)
+    .map((b) => b.words)
+    .filter(Boolean)
+    .join('\n');
+}
+
 function readSlide(cue: PbMessage): ImportedSlide {
   for (const action of cue.messages(CUE.actions)) {
     // Action → slide (23) → presentation slide (2).
@@ -305,13 +384,10 @@ function readSlide(cue: PbMessage): ImportedSlide {
       const texts = findRtf(base ?? presentationSlide).filter(Boolean);
       return { text: texts.join('\n'), notes, label };
     }
-    const text = boxes
-      .map((b) => b.rtf)
-      .filter(Boolean)
-      .join('\n');
     const size = base?.message(SLIDE.size);
     const width = size?.number(1) || 1920;
     const height = size?.number(2) || 1080;
+    const text = wordsOf(boxes, height);
     if (boxes.length === 1 && isPlain(boxes[0])) return { text, notes, label, style: boxStyle(boxes[0], width, height) };
     return { text, notes, label, deck: deckSlide(boxes, width, height, text, notes) };
   }
@@ -396,6 +472,11 @@ export function parseProPresenter7(bytes: Uint8Array, fileName?: string, arrange
   for (const g of groups)
     for (const sl of g.slides) {
       if (!sl.style || JSON.stringify(sl.style) === shared) delete sl.style;
+      else {
+        // What it doesn't have of the presentation's, it has to say, or it would take it from there.
+        if (style?.italic) sl.style.italic ??= false;
+        if (style?.capitalization) sl.style.capitalization ??= 'none';
+      }
       if (!sl.notes) delete sl.notes;
       if (!sl.deck) delete sl.deck;
       if (!sl.label) delete sl.label;
@@ -419,7 +500,7 @@ export function parseProPresenter7(bytes: Uint8Array, fileName?: string, arrange
   const year = ccli?.number(CCLI.year);
   const songNumber = ccli?.number(CCLI.songNumber);
   const transition = root.message(PRESENTATION.transition);
-  const seconds = transition?.number(TRANSITION.duration);
+  const seconds = transition?.fields.length ? (transition.number(TRANSITION.duration) ?? 0) : undefined;
   const effect = transition?.message(TRANSITION.effect);
   const direction = effect
     ?.messages(EFFECT.variables)
@@ -437,7 +518,7 @@ export function parseProPresenter7(bytes: Uint8Array, fileName?: string, arrange
     year: year ? String(year) : undefined,
     ccli: songNumber ? String(songNumber) : undefined,
     showCopyright: ccli?.number(CCLI.display) === 1 || undefined,
-    transition: seconds != null && seconds >= 0 ? transitionFromPro(effect?.string(EFFECT.name), seconds, direction) : undefined,
+    transition: seconds !== undefined ? transitionFromPro(effect?.string(EFFECT.name), seconds, direction) : undefined,
     style,
   };
 }
