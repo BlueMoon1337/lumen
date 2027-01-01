@@ -8,6 +8,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type WheelEvent as ReactWheelEvent,
 } from 'react';
 import { notify } from '../notices';
 import { composed, followPointer } from '../util';
@@ -253,6 +254,12 @@ export function NameInput({
 }
 
 /**
+ * For a number box: on Windows, the mouse wheel over the one in use changed its number instead of scrolling
+ * the panel it's in.
+ */
+export const leaveToScroll = (e: ReactWheelEvent<HTMLInputElement>) => e.currentTarget.blur();
+
+/**
  * A number field a new value can be typed into. What's typed stays as typed; it goes in as soon as
  * it's a number in range (so the arrows and a finished value apply at once), and on leaving the
  * field at the nearest allowed value. Clearing the field and leaving it puts the value back.
@@ -298,6 +305,7 @@ export function NumberField({
         if (e.key === 'Enter') e.currentTarget.blur();
         onKeyDown?.(e);
       }}
+      onWheel={leaveToScroll}
     />
   );
 }

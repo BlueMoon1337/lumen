@@ -81,7 +81,7 @@ import {
 } from './EditView';
 import { FontSelect } from './FontSelect';
 import { Stepper } from './TextTab';
-import { Icon, pickFiles, Popover, shortcut } from './ui';
+import { Icon, leaveToScroll, pickFiles, Popover, shortcut } from './ui';
 import { useFreed } from './useFreed';
 
 const DIRS: Record<Exclude<Handle, 'move'>, HandleDir> = {
@@ -923,6 +923,7 @@ function NumberField({ label, value, onCommit, step = 1 }: { label: string; valu
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && commit()}
+        onWheel={leaveToScroll}
         aria-label={label}
       />
     </label>
