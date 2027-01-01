@@ -46,6 +46,8 @@ export interface Ctx {
   undrawn?: { count: number };
   /** That slide's number. */
   number?: number;
+  /** In SmartArt, the color of each shape's words (see wordColorsOf). */
+  wordColors?: Map<string, XmlElement>;
 }
 
 const utf8 = new TextDecoder('utf-8');

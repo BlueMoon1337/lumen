@@ -582,7 +582,6 @@ function bulletFont(para: DeckParagraph, scale: number) {
   const size = (run?.size ?? para.emptySize) * scale * para.bullet!.scale;
   const font = para.bullet!.font ?? run?.font ?? 'sans-serif';
   return {
-    size,
     font: fontOf({ bold: !!run?.bold, italic: !!run?.italic, font }, size),
     color: para.bullet!.color ?? run?.color ?? '#000',
   };
@@ -609,9 +608,9 @@ function layoutText(ctx: Ctx, text: DeckText, w: number, h: number) {
   text.paragraphs.forEach((para, i) => {
     let firstX = para.marginLeft + para.indent;
     if (para.bullet && hasText(para)) {
-      const { font, size } = bulletFont(para, scale);
-      ctx.font = font;
-      firstX = Math.max(para.marginLeft, firstX + ctx.measureText(para.bullet.text).width + size * 0.3);
+      // Words right after a bullet wider than its indent, as in PowerPoint.
+      ctx.font = bulletFont(para, scale).font;
+      firstX = Math.max(para.marginLeft, firstX + ctx.measureText(para.bullet.text).width);
     }
     if (i) y += (text.paragraphs[i - 1].spaceAfter + para.spaceBefore) * scale;
     const lines = layoutParagraph(ctx, para, width, Math.max(0, firstX), Math.max(0, para.marginLeft), scale, text.wrap);

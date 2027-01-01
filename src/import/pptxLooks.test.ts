@@ -391,13 +391,16 @@ describe('PowerPoint’s tables', () => {
 });
 
 describe('SmartArt', () => {
-  const frame = `<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="${px(100)}" y="${px(200)}"/><a:ext cx="${px(600)}" cy="${px(300)}"/></p:xfrm><a:graphic><a:graphicData><dgm:relIds xmlns:dgm="d" r:dm="rId6"/></a:graphicData></a:graphic></p:graphicFrame>`;
-  const data = (rel: string) =>
-    `<dgm:dataModel xmlns:dgm="d" ${NS}><dgm:extLst><a:ext><dsp:dataModelExt xmlns:dsp="s" relId="${rel}"/></a:ext></dgm:extLst></dgm:dataModel>`;
-  const drawing = `<dsp:drawing xmlns:dsp="s" ${NS}><dsp:spTree>${shape(xfrm(10, 20, 200, 100) + solid('4472C4'), body(para(words('Paso uno')))).replace(/p:/g, 'dsp:')}</dsp:spTree></dsp:drawing>`;
+  const frame = `<p:graphicFrame><p:nvGraphicFramePr/><p:xfrm><a:off x="${px(100)}" y="${px(200)}"/><a:ext cx="${px(600)}" cy="${px(300)}"/></p:xfrm><a:graphic><a:graphicData><dgm:relIds xmlns:dgm="d" r:dm="rId6" r:cs="rId8"/></a:graphicData></a:graphic></p:graphicFrame>`;
+  const data = (rel: string, points = '') =>
+    `<dgm:dataModel xmlns:dgm="d" ${NS}><dgm:ptLst>${points}</dgm:ptLst><dgm:extLst><a:ext><dsp:dataModelExt xmlns:dsp="s" relId="${rel}"/></a:ext></dgm:extLst></dgm:dataModel>`;
+  const picture = (shapes: string) =>
+    `<dsp:drawing xmlns:dsp="s" ${NS}><dsp:spTree>${shapes.replace(/<p:/g, '<dsp:').replace(/<\/p:/g, '</dsp:')}</dsp:spTree></dsp:drawing>`;
+  const drawing = picture(shape(xfrm(10, 20, 200, 100) + solid('4472C4'), body(para(words('Paso uno')))));
   const rels: [string, string, string][] = [
     ['rId6', 'diagramData', '../diagrams/data1.xml'],
     ['rId7', 'diagramDrawing', '../diagrams/drawing1.xml'],
+    ['rId8', 'diagramColors', '../diagrams/colors1.xml'],
   ];
 
   it('is drawn from the picture of it in the file, its words among the slide’s', () => {
@@ -405,6 +408,98 @@ describe('SmartArt', () => {
     expect(slide.elements[0]).toMatchObject({ kind: 'group', children: [{ x: 110, y: 220, w: 200, h: 100 }] });
     expect(slide.text).toBe('Paso uno');
     expect(slide.undrawn).toBeUndefined();
+  });
+
+  it('has the words’ colors its own colors say, not its style’s white', () => {
+    /** One shape of it, with what it is there for and its words. */
+    const one = (id: string, rPr = '') =>
+      shape(xfrm(0, 0, 200, 100) + solid('FFFFFF'), styled(1, 1, 0) + body(para(words(id, rPr)))).replace(
+        '<p:sp>',
+        `<p:sp modelId="{${id}}">`,
+      );
+    const point = (id: string, label: string, n = 0) =>
+      `<dgm:pt modelId="{${id}}"><dgm:prSet presStyleLbl="${label}" presStyleIdx="${n}"/></dgm:pt>`;
+    const colors = `<dgm:colorsDef xmlns:dgm="d" ${NS}>${Object.entries({
+      box: '<a:schemeClr val="dk1"/>',
+      turns: '<a:schemeClr val="dk2"/><a:schemeClr val="accent2"/>',
+      filled: '',
+    })
+      .map(
+        ([name, list]) =>
+          `<dgm:styleLbl name="${name}"><dgm:fillClrLst><a:srgbClr val="00FF00"/></dgm:fillClrLst><dgm:txFillClrLst>${list}</dgm:txFillClrLst></dgm:styleLbl>`,
+      )
+      .join('')}</dgm:colorsDef>`;
+    const points = [
+      point('a', 'box'),
+      point('b', 'box'),
+      point('c', 'turns', 1),
+      point('d', 'turns', 2),
+      point('e', 'filled'),
+      point('f', 'other'),
+    ].join('');
+    const look = (files: Record<string, string>) => {
+      const slide = slideOf(frame, { files: { 'ppt/diagrams/data1.xml': data('rId7', points), ...files }, rels });
+      const made = (slide.elements[0] as DeckGroup).children as DeckShape[];
+      return made.map((s) => [s.text!.paragraphs[0].runs[0].text, s.text!.paragraphs[0].runs[0].color]);
+    };
+    const drawn = {
+      'ppt/diagrams/drawing1.xml': picture([one('a'), one('b', solid('FF0000')), one('c'), one('d'), one('e'), one('f')].join('')),
+    };
+    const white = 'rgba(255, 255, 255, 1)';
+    expect(look({ ...drawn, 'ppt/diagrams/colors1.xml': colors })).toEqual([
+      ['a', 'rgba(0, 0, 0, 1)'],
+      ['b', 'rgba(255, 0, 0, 1)'],
+      ['c', 'rgba(237, 125, 49, 1)'],
+      ['d', 'rgba(31, 41, 55, 1)'],
+      ['e', white],
+      ['f', white],
+    ]);
+    // A file without that part goes by the style.
+    expect(look(drawn).map(([, color]) => color)).toEqual([white, 'rgba(255, 0, 0, 1)', white, white, white, white]);
+  });
+
+  it('turns its words with their shape, and back as they say', () => {
+    const turned = (shapeRot: string, wordsRot: string) => {
+      const s = shape(
+        xfrm(0, 0, 100, 300, shapeRot) + solid('4472C4'),
+        `${body(para(words('Paso')))}<p:txXfrm ${wordsRot}><a:off x="0" y="0"/><a:ext cx="${px(300)}" cy="${px(100)}"/></p:txXfrm>`,
+      );
+      const slide = slideOf(frame, { files: { 'ppt/diagrams/data1.xml': data('rId7'), 'ppt/diagrams/drawing1.xml': picture(s) }, rels });
+      return (slide.elements[0] as DeckGroup).children.map((e) => [e.w, e.rotation]);
+    };
+    expect(turned('rot="5400000"', 'rot="-5400000"')).toEqual([
+      [100, 90],
+      [300, 0],
+    ]);
+    expect(turned('rot="10800000"', 'rot="10800000"')).toEqual([
+      [100, 180],
+      [300, 0],
+    ]);
+    expect(turned('rot="5400000"', '')).toEqual([
+      [100, 90],
+      [300, 90],
+    ]);
+    expect(turned('', 'rot="16200000"')).toEqual([
+      [100, 0],
+      [300, 270],
+    ]);
+  });
+
+  it('with two characters for a bullet shows one', () => {
+    const bullets = (char: string, font: string) => {
+      const s = shape(
+        box,
+        body(para(words('Paso'), `<a:pPr marL="0" indent="0"><a:buFont typeface="${font}"/><a:buChar char="${char}"/></a:pPr>`)),
+      );
+      return only(s).text!.paragraphs[0].bullet!.text;
+    };
+    expect([
+      bullets('••', 'Arial'),
+      bullets('•', 'Arial'),
+      bullets('ll', 'Wingdings'),
+      bullets('😀😀', 'Arial'),
+      bullets('', 'Arial'),
+    ]).toEqual(['•', '•', '●', '😀', '•']);
   });
 
   it('without one is counted as not drawn', () => {

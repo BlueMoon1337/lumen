@@ -44,7 +44,7 @@ import {
 } from './pptxStyle';
 import { tableOf } from './pptxTable';
 import { hasWords, plainText, textOf } from './pptxText';
-import { attrOf, child, children, descendants, local, numAttr, path, type XmlElement } from './xml';
+import { attrOf, child, children, descendants, element, local, numAttr, path, type XmlElement } from './xml';
 
 // ---- Shapes -----------------------------------------------------------------------------------
 
@@ -218,6 +218,8 @@ function shapeOf(ctx: Ctx, part: Part, sp: XmlElement, inherit: Inherit): DeckSh
     const styles = path(inherit.master?.xml, 'txStyles');
     const kind = !ph ? 'otherStyle' : /itle$/.test(ph.type) && ph.type !== 'subTitle' ? 'titleStyle' : 'bodyStyle';
     const known = !ph || ['title', 'ctrTitle', 'body', 'subTitle', 'obj'].includes(ph.type);
+    const fontRef = first(from, (s) => ref(s, 'fontRef'));
+    const wordColor = ctx.wordColors?.get(sp.attrs.modelId ?? '');
     const above = from.slice(1).reverse();
     text = textOf(ctx, txBody, {
       part,
@@ -228,7 +230,7 @@ function shapeOf(ctx: Ctx, part: Part, sp: XmlElement, inherit: Inherit): DeckSh
         ...above.map((s) => path(s.el, 'txBody', 'lstStyle')),
       ],
       bodyPrs: above.map((s) => path(s.el, 'txBody', 'bodyPr')),
-      fontRef: first(from, (s) => ref(s, 'fontRef')),
+      fontRef: wordColor ? element('a:fontRef', fontRef?.attrs ?? {}, [wordColor]) : fontRef,
       rotation: box.rotation,
     });
   }
@@ -273,12 +275,21 @@ function elementsOf(ctx: Ctx, part: Part, tree: XmlElement | undefined, inherit:
     let made: DeckElement | undefined;
     if (n === 'sp' || n === 'cxnSp') {
       made = shapeOf(ctx, part, el, inherit);
-      // SmartArt's words can have a box of their own, away from their shape's.
+      // SmartArt's words can have a box of their own, away from their shape's. It's turned along with
+      // the shape, so that the words in a shape on its side are turned back to stand upright.
       const words = made?.kind === 'shape' && made.text && xfrmBox(ctx, child(el, 'txXfrm'));
       if (made && words) {
         const { text, ...shape } = made as DeckShape;
         if (shape.fill || shape.stroke) out.push(shape);
-        made = { kind: 'shape', ...words, geometry: RECT, fill: null, stroke: null, text };
+        made = {
+          kind: 'shape',
+          ...words,
+          rotation: (words.rotation + shape.rotation) % 360,
+          geometry: RECT,
+          fill: null,
+          stroke: null,
+          text,
+        };
       }
     } else if (n === 'pic') made = pictureOf(ctx, part, el, inherit);
     else if (n === 'grpSp') made = groupOf(ctx, part, el, inherit, skipPlaceholders);
@@ -319,7 +330,8 @@ function frameOf(ctx: Ctx, part: Part, frame: XmlElement, inherit: Inherit): Dec
   if (table) return tableOf(ctx, part, table, box, [path(inherit.master?.xml, 'txStyles', 'otherStyle'), inherit.defaultTextStyle]);
   const { data, drawing } = diagramOf(ctx, part, frame);
   if (drawing) {
-    const kids = elementsOf(ctx, drawing, child(drawing.xml, 'spTree'), inherit, false).map((e) => moveElement(e, box.x, box.y));
+    const own = { ...ctx, wordColors: wordColorsOf(ctx, part, frame, data) };
+    const kids = elementsOf(own, drawing, child(drawing.xml, 'spTree'), inherit, false).map((e) => moveElement(e, box.x, box.y));
     // SmartArt can have a background and an outline of its own.
     const model = { part: data, ln: path(data?.xml, 'whole', 'ln') };
     const [fill, stroke] = [fillOf(ctx, data, child(data?.xml, 'bg')) ?? null, strokeOf(ctx, [model])];
@@ -360,6 +372,27 @@ function olderPictureOf(ctx: Ctx, part: Part, object: XmlElement | undefined, bo
 function diagramOf(ctx: Ctx, part: Part, frame: XmlElement): { data?: Part; drawing?: Part } {
   const data = loadPart(ctx, part.rels.get(attrOf(descendants(frame, 'relIds')[0], 'dm') ?? ''));
   return { data, drawing: loadPart(ctx, part.rels.get(descendants(data?.xml, 'dataModelExt')[0]?.attrs.relId ?? '')) };
+}
+
+/**
+ * The colors of the words in a piece of SmartArt's shapes, by shape, where the colors chosen for it
+ * give them one: black in white boxes with an outline, say. The picture of it in the file has only
+ * what its style says, which is white.
+ */
+function wordColorsOf(ctx: Ctx, part: Part, frame: XmlElement, data: Part | undefined): Map<string, XmlElement> {
+  const colors = loadPart(ctx, part.rels.get(attrOf(descendants(frame, 'relIds')[0], 'cs') ?? ''));
+  const labels = new Map(
+    children(colors?.xml, 'styleLbl').map((label) => [label.attrs.name, child(label, 'txFillClrLst')?.children ?? []] as const),
+  );
+  return new Map(
+    descendants(data?.xml, 'pt').flatMap((point) => {
+      const role = child(point, 'prSet')?.attrs;
+      const list = labels.get(role?.presStyleLbl ?? '') ?? [];
+      return list.length && point.attrs.modelId
+        ? [[point.attrs.modelId, list[(Number(role?.presStyleIdx) || 0) % list.length]] as const]
+        : [];
+    }),
+  );
 }
 
 // ---- Slides -----------------------------------------------------------------------------------

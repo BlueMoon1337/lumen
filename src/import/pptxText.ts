@@ -230,9 +230,11 @@ export function textOf(ctx: Ctx, txBody: XmlElement, { part, chain, bodyPrs, fon
       const color = colorOf(ctx, props.buClr);
       const look = { ...(color ? { color } : {}), scale };
       if (local(bu.name) === 'buChar') {
-        const symbol = symbolBullet(props.buFont, bu.attrs.char ?? '•');
+        // (Some of SmartArt's have two, of which PowerPoint shows one.)
+        const char = [...(bu.attrs.char ?? '')][0] ?? '•';
+        const symbol = symbolBullet(props.buFont, char);
         const font = !symbol && props.buFont && !props.buFont.startsWith('+') ? { font: fontStack(props.buFont) } : {};
-        bullet = { text: symbol ?? bu.attrs.char ?? '•', ...font, ...look };
+        bullet = { text: symbol ?? char, ...font, ...look };
       } else bullet = { text: '', ...look, auto: { type: bu.attrs.type ?? 'arabicPeriod', start: numAttr(bu, 'startAt') ?? 1 } };
     }
 

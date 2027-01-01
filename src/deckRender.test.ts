@@ -215,6 +215,22 @@ describe('the words on a slide', () => {
     expect(context.texts.map((t) => t.text)).toEqual(['•', 'Alone', 'Together']);
   });
 
+  it('come right after a bullet wider than its indent, and at their margin after another', () => {
+    /** Where the words start, from the bullet on. */
+    const from = (bullet: string, marginLeft: number) => {
+      const shape = words([run('Alone')], { text: bullet, scale: 1 });
+      Object.assign(shape.text!.paragraphs[0], { marginLeft, indent: -marginLeft });
+      const { context } = new TestCanvas();
+      drawDeckSlide(context as unknown as CanvasRenderingContext2D, { width: 400, height: 200 }, slideOf([shape]), new Map());
+      expect(context.texts.map((t) => t.text)).toEqual([bullet, 'Alone']);
+      return context.texts[1].x - context.texts[0].x;
+    };
+    const { context } = new TestCanvas();
+    context.font = '40px Cinzel, serif';
+    const { width } = context.measureText('10.');
+    expect([from('10.', 0), from('10.', width - 10), from('10.', width + 30)]).toEqual([width, width, width + 30]);
+  });
+
   it('make a table’s rows as tall as they are in their font, once it has loaded', async () => {
     let narrow = true;
     const context = browser(() => (narrow = false));
