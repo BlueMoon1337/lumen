@@ -212,10 +212,11 @@ export interface BibleSlide {
 
 /**
  * Turns a passage (and the same verses in any further translations) into slides:
- * each translation's verse text and reference go to the box its row picked.
+ * each translation's verse text and reference go to the box its row picked. One that isn't
+ * there (null) is left out; the first that is says where a slide ends.
  */
 export function buildBibleSlides(passages: (Passage | null)[], settings: BibleSettings, capacity: number): BibleSlide[] {
-  const primary = passages[0];
+  const primary = passages.find((p) => p);
   if (!primary) return [];
   const chunks = chunkVerses(primary.verses, settings.breakOnNewVerse, capacity);
   const byVerse = passages.map((p) => new Map((p?.verses ?? []).map((v) => [`${v.chapter}:${v.verse}`, v])));

@@ -393,8 +393,11 @@ async function loadRV1909(): Promise<BibleText> {
   }
 }
 
-/** Looks a passage up online (bible-api.com), by its English reference. */
-export async function lookupOnline(id: string, range: PassageRange): Promise<Passage> {
+/** How long an online Bible has to answer, in ms. Connected to a network with no internet, the computer would wait for a minute or more. */
+const PATIENCE = 8000;
+
+/** Looks a passage up online (bible-api.com), by its English reference, waiting `patience` ms at most. */
+export async function lookupOnline(id: string, range: PassageRange, patience = PATIENCE): Promise<Passage> {
   const english = STANDARD_BOOKS.find((b) => b.code === range.book.code) ?? range.book;
   const reference = formatRange({ ...range, book: english });
   // The same limit as an imported Bible, before asking the service for a whole book.
@@ -404,14 +407,25 @@ export async function lookupOnline(id: string, range: PassageRange): Promise<Pas
     count += Math.max(0, (c === range.endChapter ? Math.min(range.endVerse, last) : last) - (c === range.chapter ? range.verse : 1) + 1);
   }
   if (count > MAX_VERSES) throw new Error(`That passage is over ${MAX_VERSES} verses. Pick a shorter range.`);
-  let res: Response;
-  try {
-    res = await fetch(`https://bible-api.com/${encodeURIComponent(reference)}?translation=${id}`);
-  } catch {
-    throw new Error('Could not reach the online Bible service. Check the internet connection, or import a Bible to work offline.');
-  }
-  if (!res.ok) throw new Error(res.status === 404 ? `${reference} wasn't found online.` : `The online lookup failed (${res.status}).`);
-  const data = (await res.json()) as { reference: string; verses: Verse[] };
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => {
+    timer = setTimeout(() => {
+      no(new Error('The online Bible service took too long to answer. Check the internet connection, or use a Bible on this computer.'));
+      stop.abort();
+    }, patience);
+  });
+  const ask = async () => {
+    let res: Response;
+    try {
+      res = await fetch(`https://bible-api.com/${encodeURIComponent(reference)}?translation=${id}`, { signal: stop.signal });
+    } catch {
+      throw new Error('Could not reach the online Bible service. Check the internet connection, or use a Bible on this computer.');
+    }
+    if (!res.ok) throw new Error(res.status === 404 ? `${reference} wasn't found online.` : `The online lookup failed (${res.status}).`);
+    return (await res.json()) as { reference: string; verses: Verse[] };
+  };
+  const data = await Promise.race([ask(), late]).finally(() => clearTimeout(timer));
   if (!data.verses?.length) throw new Error('No verses came back for that reference.');
   return {
     reference,

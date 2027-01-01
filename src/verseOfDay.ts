@@ -135,12 +135,7 @@ const PATIENCE = 6000;
 async function readFrom(id: string, range: PassageRange, bibles: BibleMeta[]): Promise<VersePart> {
   const own = offlineBibles(bibles).find((b) => b.id === id);
   try {
-    const passage = await (own
-      ? lookupRange(own, range)
-      : Promise.race([
-          lookupOnline(id, range),
-          new Promise<never>((_, no) => setTimeout(() => no(new Error('The online Bible service took too long to answer.')), PATIENCE)),
-        ]));
+    const passage = await (own ? lookupRange(own, range) : lookupOnline(id, range, PATIENCE));
     // A Bible that runs verses together has this one's words with the verse before.
     if (passage.verses[0].verse !== range.verse) throw new Error(`${passage.reference} starts partway through a verse there.`);
     return { bible: passage.translation_id, reference: passage.reference, text: quoted(passage) };

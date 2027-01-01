@@ -86,6 +86,9 @@ function sourceFor(id: string, bibles: BibleMeta[]): Source {
 
 const fetchPassage = (src: Source, range: PassageRange) => (src.local ? lookupRange(src.local, range) : lookupOnline(src.id, range));
 
+/** How long the Bibles on this computer wait for an online one beside them, in ms, before they're shown without it. */
+const SOON = 600;
+
 /** The verse just after (or before) a passage, moving into the next chapter or book. */
 function neighbourVerse(range: PassageRange, books: BibleBookMeta[], delta: 1 | -1): string | null {
   const index = books.findIndex((b) => b.code === range.book.code);
@@ -197,9 +200,9 @@ export function BibleView() {
   const primary = sources[0];
 
   const [input, setInput] = useState(b.reference);
-  // With the translations they were looked up in, so a changed list doesn't mix them up.
-  const [passages, setPassages] = useState<{ sources: string; found: (Passage | null)[] } | null>(null);
-  const [status, setStatus] = useState<{ loading?: boolean; error?: string }>({});
+  // With the translations they were looked up in, so a changed list doesn't mix them up, and what was asked for.
+  const [passages, setPassages] = useState<{ sources: string; asked: string; found: (Passage | null)[] } | null>(null);
+  const [status, setStatus] = useState<{ loading?: string; error?: string }>({});
   const [pop, setPop] = useState<'options' | 'license' | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -230,21 +233,45 @@ export function BibleView() {
       return;
     }
     let alive = true;
-    setStatus({ loading: !primary.local });
-    // A missing passage in a parallel translation leaves that translation out, not the slides.
-    Promise.all(sources.map((src, i) => fetchPassage(src, range).catch((e: Error) => (i === 0 ? Promise.reject(e) : null))))
-      .then((found) => {
-        if (!alive) return;
-        setPassages({ sources: sourceKey, found });
-        setStatus({});
-      })
-      .catch((e: Error) => {
-        if (!alive) return;
+    if (!primary.local) setStatus({ loading: 'Looking up…' });
+    // A passage that can't be had in one translation leaves that one out, not the slides. An online
+    // one may take a while, or never answer: those on this computer are shown without it meanwhile.
+    const found: (Passage | null)[] = sources.map(() => null);
+    const problems: (string | undefined)[] = [];
+    const show = () => {
+      if (!alive) return;
+      const waiting = sources.filter((_, i) => !found[i] && !problems[i]).map((src) => src.abbreviation);
+      if (found.some(Boolean)) {
+        setPassages({ sources: sourceKey, asked: fetchKey, found: [...found] });
+        const out = sources.flatMap((src, i) => (problems[i] ? [`${src.abbreviation} isn’t shown. ${problems[i]}`] : []));
+        setStatus(waiting.length ? { loading: `Looking up ${waiting.join(' and ')}…` } : { error: out.join(' ') || undefined });
+      } else if (waiting.length) setStatus({ loading: 'Looking up…' });
+      else {
         setPassages(null);
-        setStatus({ error: e.message });
-      });
+        setStatus({ error: problems[0] });
+      }
+    };
+    let soon: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+      soon = undefined;
+      show();
+    }, SOON);
+    void Promise.all(
+      sources.map(async (src, i) => {
+        try {
+          found[i] = await fetchPassage(src, range);
+        } catch (e) {
+          problems[i] = e instanceof Error ? e.message : String(e);
+        }
+        if (!soon) show();
+      }),
+    ).then(() => {
+      if (!soon) return;
+      clearTimeout(soon);
+      show();
+    });
     return () => {
       alive = false;
+      clearTimeout(soon);
     };
   }, [fetchKey, attempt]);
   /** Return in the passage field: looks it up, again if it (or a translation beside it) couldn't be found. */
@@ -260,7 +287,7 @@ export function BibleView() {
   const content = useMemo(() => {
     // Until the new list's lookup is back, the old passages aren't shown under the new translations.
     const found = passages?.sources === sourceKey ? passages.found : null;
-    const first = found?.[0];
+    const first = found?.find((p) => p);
     if (!found || !first) return null;
     const { verses } = first;
     return {
@@ -528,7 +555,7 @@ export function BibleView() {
         ))}
       </div>
       {status.error || status.loading ? (
-        <div className={`bible-status ${status.error ? 'error' : ''}`}>{status.error ?? 'Looking up…'}</div>
+        <div className={`bible-status ${status.error ? 'error' : ''}`}>{status.error ?? status.loading}</div>
       ) : null}
       {seq.length ? (
         view === 'list' ? (
