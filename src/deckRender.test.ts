@@ -132,6 +132,37 @@ describe('clip art on a slide', () => {
   });
 });
 
+describe('a shape on a slide', () => {
+  /** A white slide of 400 × 200 with the shape on it. */
+  function drawn(e: Partial<DeckShape>) {
+    const canvas = new TestCanvas();
+    [canvas.width, canvas.height] = [400, 200];
+    const shape: DeckShape = { ...box, kind: 'shape', fill: null, ...e };
+    drawDeckSlide(canvas.context as unknown as CanvasRenderingContext2D, { width: 400, height: 200 }, slideOf([shape]), new Map());
+    return canvas;
+  }
+
+  it('has a gradient from corner to corner, its middle going along with the shape if it’s to', () => {
+    const fill = (scaled?: boolean): DeckFill => ({
+      kind: 'gradient',
+      angle: 45,
+      radial: false,
+      ...(scaled ? { scaled } : {}),
+      stops: [
+        { pos: 0, color: 'rgba(255, 0, 0, 1)' },
+        { pos: 1, color: 'rgba(0, 0, 255, 1)' },
+      ],
+    });
+    const corners = (fill: DeckFill) => {
+      const canvas = drawn({ fill });
+      return [canvas.dot(100, 50), canvas.dot(299, 50), canvas.dot(100, 149), canvas.dot(299, 149)].map(([r]) => Math.round(r / 10));
+    };
+    // At 45° the middle is a third across from the lower left corner, or it's between that and the upper right.
+    expect(corners(fill())).toEqual([25, 9, 17, 0]);
+    expect(corners(fill(true))).toEqual([25, 13, 13, 0]);
+  });
+});
+
 describe('a slide', () => {
   /** A slide of 400 × 200 with a red box in the middle, on a canvas that's blue. */
   function drawn(deck: { transparent?: boolean }, background: DeckFill | null = null) {

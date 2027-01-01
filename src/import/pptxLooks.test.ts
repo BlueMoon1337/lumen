@@ -1,6 +1,6 @@
 import { strToU8 } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import type { DeckElement, DeckGroup, DeckPicture, DeckShape } from '../deck';
+import type { DeckElement, DeckFill, DeckGroup, DeckPicture, DeckShape } from '../deck';
 import { parsePptx } from './pptx';
 
 // One slide with the shapes a test is about, and a theme for them: 960 pt across, so a pixel is half a point (6350 EMU).
@@ -125,7 +125,7 @@ describe('PowerPoint’s words', () => {
     // No fill leaves only the outline; a gradient is shown as its middle.
     expect(run('<a:noFill/>').color).toBe('rgba(0, 0, 0, 0)');
     const stops = '<a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs>';
-    expect(run(`<a:gradFill><a:gsLst>${stops}</a:gsLst></a:gradFill>`).color).toBe('rgba(128, 0, 128, 1)');
+    expect(run(`<a:gradFill><a:gsLst>${stops}</a:gsLst></a:gradFill>`).color).toBe('rgba(188, 0, 188, 1)');
   });
 
   it('that are links are the theme’s color for them, underlined', () => {
@@ -193,11 +193,9 @@ describe('PowerPoint’s shapes', () => {
       stroke: { color: blue, width: 4 },
       shadow: { color: 'rgba(0, 0, 0, 0.4)', blur: 10, dx: expect.closeTo(0), dy: 5 },
     });
-    expect(look('', styled(2, 0, 0)).fill).toMatchObject({
-      kind: 'gradient',
-      angle: 90,
-      stops: [{ color: blue }, { color: 'rgba(32, 56, 100, 1)' }],
-    });
+    const shaded = look('', styled(2, 0, 0)).fill as DeckFill & { kind: 'gradient' };
+    expect(shaded).toMatchObject({ kind: 'gradient', angle: 90 });
+    expect([shaded.stops[0].color, shaded.stops.at(-1)!.color]).toEqual([blue, 'rgba(32, 56, 100, 1)']);
     expect(look('', styled(2, 0, 0)).stroke).toBeNull();
     // Its own line has another color, and the style's width; its own nothing is nothing.
     expect(look(`<a:ln>${solid('FF0000')}</a:ln>`, styled(1, 1, 0)).stroke).toEqual({ color: 'rgba(255, 0, 0, 1)', width: 4 });
@@ -206,6 +204,55 @@ describe('PowerPoint’s shapes', () => {
       stroke: null,
     });
     expect(look('<a:effectLst/>', styled(1, 1, 1)).shadow).toBeUndefined();
+  });
+
+  it('have gradients mixed as PowerPoint mixes them', () => {
+    const fill = (colors: [pos: number, color: string, alpha?: number][], lin = '<a:lin ang="2700000"/>') =>
+      only(
+        shape(
+          `${box}<a:gradFill><a:gsLst>${colors
+            .map(
+              ([pos, color, alpha = 100]) =>
+                `<a:gs pos="${pos * 1000}"><a:srgbClr val="${color}"><a:alpha val="${alpha * 1000}"/></a:srgbClr></a:gs>`,
+            )
+            .join('')}</a:gsLst>${lin}</a:gradFill>`,
+        ),
+      ).fill as DeckFill & { kind: 'gradient' };
+    const at = ({ stops }: { stops: { pos: number; color: string }[] }, pos: number) => stops.find((s) => s.pos === pos)?.color;
+    // Two colors are mixed as light: between red and green is yellow. It starts and ends slowly.
+    const two = fill([
+      [0, 'FF0000'],
+      [100, '00FF00', 50],
+    ]);
+    expect([0, 0.5, 1].map((pos) => at(two, pos))).toEqual(['rgba(255, 0, 0, 1)', 'rgba(188, 188, 0, 0.75)', 'rgba(0, 255, 0, 0.5)']);
+    expect(at(two, 0.125)).toBe('rgba(250, 58, 0, 0.979)');
+    // So is one color that goes over into another and back again, wherever that is.
+    const there = fill([
+      [0, 'FF0000'],
+      [25, '00FF00'],
+      [100, 'FF0000'],
+    ]);
+    expect([0.125, 0.25, 0.625].map((pos) => at(there, pos))).toEqual([
+      'rgba(188, 188, 0, 1)',
+      'rgba(0, 255, 0, 1)',
+      'rgba(188, 188, 0, 1)',
+    ]);
+    // Others are as they are.
+    const colors: [number, string][] = [
+      [0, 'FF0000'],
+      [50, '00FF00'],
+      [100, '0000FF'],
+    ];
+    expect(fill(colors).stops.map((s) => s.pos)).toEqual([0, 0.5, 1]);
+    expect(
+      fill([
+        [50, 'FF0000'],
+        [50, '00FF00'],
+      ]).stops,
+    ).toHaveLength(2);
+    // Its direction may be meant for a square that's stretched to the shape.
+    expect(fill(colors)).not.toHaveProperty('scaled');
+    expect(fill(colors, '<a:lin ang="2700000" scaled="1"/>')).toMatchObject({ angle: 45, scaled: true });
   });
 
   it('have colors as light or dark as PowerPoint makes them', () => {

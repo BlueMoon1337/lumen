@@ -18,6 +18,8 @@ export type DeckFill =
   | {
       kind: 'gradient';
       angle: number;
+      /** That's its angle in a square, which is then stretched to the box. */
+      scaled?: boolean;
       radial: boolean;
       /** Where a radial one starts, as fractions of the box; its middle if not given. */
       center?: { x: number; y: number };

@@ -253,7 +253,8 @@ function applyFill(ctx: Ctx, fill: DeckFill, w: number, h: number, scene: Scene,
         const y = (fill.center?.y ?? 0.5) * h;
         g = ctx.createRadialGradient(x, y, 0, x, y, Math.hypot(Math.max(x, w - x), Math.max(y, h - y)));
       } else {
-        const a = (fill.angle * Math.PI) / 180;
+        const turn = (fill.angle * Math.PI) / 180;
+        const a = fill.scaled ? Math.atan2(w * Math.sin(turn), h * Math.cos(turn)) : turn;
         const half = (Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) / 2;
         const dx = Math.cos(a) * half;
         const dy = Math.sin(a) * half;

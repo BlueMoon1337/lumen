@@ -286,6 +286,31 @@ export function plainColor(fill: DeckFill | null | undefined): DeckColor | undef
 
 // ---- Fills ------------------------------------------------------------------------------------
 
+type Stop = { pos: number; color: DeckColor };
+
+/**
+ * A gradient's colors, with those on the way from one to the next where PowerPoint mixes them
+ * otherwise than a canvas. Two colors, or one that goes over into another and back, it mixes as light
+ * (red and green make yellow, not brown), slowly at either end. Three or more it mixes as a canvas does.
+ */
+function mixed(stops: Stop[]): Stop[] {
+  const [first, last] = [stops[0], stops[stops.length - 1]];
+  const two = stops.length === 2 || (stops.length === 3 && first.color === last.color);
+  if (!two || first.pos !== 0 || last.pos !== 1) return stops;
+  const STEPS = 16;
+  return stops.flatMap((to, i) => {
+    if (!i || to.color === stops[i - 1].color) return [to];
+    const from = stops[i - 1];
+    const [a, b] = [numbersOf(from.color), numbersOf(to.color)];
+    return Array.from({ length: STEPS }, (_, n): Stop => {
+      const t = (n + 1) / STEPS;
+      const share = t * t * (3 - 2 * t);
+      const rgb = [0, 1, 2].map((k) => fromLight(toLight(a[k]) + (toLight(b[k]) - toLight(a[k])) * share));
+      return { pos: from.pos + (to.pos - from.pos) * t, color: rgba(rgb, a[3] + (b[3] - a[3]) * share) };
+    });
+  });
+}
+
 /** A fill from an element holding one (spPr, bgPr…): undefined when it names none, null for noFill. */
 export function fillOf(ctx: Ctx, part: Part | undefined, holder: XmlElement | undefined, phClr?: string): DeckFill | null | undefined {
   for (const c of holder?.children ?? []) {
@@ -301,16 +326,17 @@ export function fillOf(ctx: Ctx, part: Part | undefined, holder: XmlElement | un
           .map((gs) => ({ pos: (numAttr(gs, 'pos') ?? 0) / 100000, color: colorOf(ctx, gs, phClr) ?? 'rgba(0, 0, 0, 1)' }))
           .sort((a, b) => a.pos - b.pos);
         if (!stops.length) return undefined;
-        const radial = child(c, 'path');
+        const [line, radial] = [child(c, 'lin'), child(c, 'path')];
         const from = child(radial, 'fillToRect');
         const at = (a: string, b: string) => (1 + (numAttr(from, a) ?? 0) / 100000 - (numAttr(from, b) ?? 0) / 100000) / 2;
         const center = { x: at('l', 'r'), y: at('t', 'b') };
         return {
           kind: 'gradient',
-          angle: (numAttr(child(c, 'lin'), 'ang') ?? 0) / 60000,
+          angle: (numAttr(line, 'ang') ?? 0) / 60000,
+          ...(isOn(line?.attrs.scaled) ? { scaled: true } : {}),
           radial: !!radial,
           ...(center.x !== 0.5 || center.y !== 0.5 ? { center } : {}),
-          stops,
+          stops: mixed(stops),
         };
       }
       case 'blipFill': {
