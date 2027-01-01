@@ -769,6 +769,15 @@ export interface LiveState {
    * the live one, until the next slide goes live or the slide layer is cleared.
    */
   stageSlide?: LiveSlideRef | null;
+  /**
+   * The places the keys go on from: the slide each layer had up before it was cleared, and (`lastSlide`
+   * and `lastVerse`) before a Bible passage and a presentation took the slide layer from one another.
+   * Anything else shown there is a new start, and there's no place to go on from.
+   */
+  lastSlide?: LiveSlideRef | null;
+  lastAnnouncement?: LiveSlideRef | null;
+  /** Bible mode's passage. */
+  lastVerse?: LiveSlideRef | null;
 }
 
 /** One slide of a presentation in performance order. */

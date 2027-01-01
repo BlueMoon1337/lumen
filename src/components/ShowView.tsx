@@ -4,7 +4,7 @@ import { splitVerseColors, verseTag, verseTagColor } from '../bibleSlides';
 import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
-import { layerOf, shownSelection, useStore } from '../store';
+import { placeOf, shownSelection, useStore } from '../store';
 import { count } from '../util';
 import { inkFor, resolveTheme, slideTheme } from '../theme';
 import type { ColorLabel, Group, Playlist, Presentation, Slide, Theme } from '../types';
@@ -417,7 +417,9 @@ function useMarquee(presentationId: string, playlistItemId: string | null, conti
     select: (ids) => useStore.getState().setUI({ selectedSlideIds: ids }),
     onStart: () => {
       const s = useStore.getState();
-      if (s.selectedPresentationId !== presentationId) s.select(presentationId, continuous ? playlistItemId : s.selectedPlaylistItemId);
+      if (s.selectedPresentationId === presentationId) return;
+      s.select(presentationId, continuous ? playlistItemId : s.selectedPlaylistItemId);
+      s.setUI({ selectedSlideIds: [] });
     },
     scroller: (el) => (el.scrollHeight > el.clientHeight ? el : el.closest<HTMLElement>('.continuous-playlist')),
   });
@@ -433,21 +435,22 @@ function clickToShow(
   continuous: boolean,
 ) {
   const s = useStore.getState();
-  if (continuous && (s.selectedPresentationId !== presentationId || s.selectedPlaylistItemId !== playlistItemId))
+  if (continuous && (s.selectedPresentationId !== presentationId || s.selectedPlaylistItemId !== playlistItemId)) {
+    const here = s.selectedPresentationId === presentationId;
     s.select(presentationId, playlistItemId);
+    // A ⌘-click in another presentation selects that slide, not with the one it was at.
+    if (!here) s.setUI({ selectedSlideIds: [] });
+  }
   if (clickSlide(e, presentationId, slideId)) useStore.getState().goLive(presentationId, index, playlistItemId);
 }
 
 function useSlides(p: Presentation, playlistItemId?: string) {
   const base = useStore((s) => resolveTheme(s, p));
   const seq = useMemo(() => getSequence(p), [p]);
-  const liveIndex = useStore((s) => {
-    // An announcements presentation is live on the Announcements layer.
-    const live = s.live[layerOf(p)];
-    // A playlist can have the same song in it twice: only the item it was shown from is live (and the arrows go on from it).
-    const here = live?.presentationId === p.id && (!playlistItemId || !live.playlistItemId || live.playlistItemId === playlistItemId);
-    return here ? live.index : -1;
-  });
+  // A playlist can have the same song in it twice: only the item it was shown from is live (and the arrows go on from it).
+  const index = useStore((s) => placeOf(s, p.id, playlistItemId)?.ref.index ?? -1);
+  const live = useStore((s) => !!placeOf(s, p.id, playlistItemId)?.live);
+  const liveIndex = live ? index : -1;
   const liveId = seq[liveIndex]?.slide.id;
   useEffect(() => {
     // The selection follows the slide on screen as it changes, unless several are selected.
@@ -455,13 +458,14 @@ function useSlides(p: Presentation, playlistItemId?: string) {
     if (liveId && s.selectedPresentationId === p.id && s.selectedSlideIds.length <= 1 && s.selectedSlideIds[0] !== liveId)
       s.setUI({ selectedSlideIds: [liveId] });
   }, [liveId, p.id]);
-  return { base, seq, liveIndex };
+  // `lastIndex`: the slide that was on screen until a clear, which the arrow keys go on from.
+  return { base, seq, liveIndex, lastIndex: live ? -1 : index };
 }
 
 function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentation: Presentation; playlistItemId?: string; easy: boolean }) {
   const gridSize = useStore((s) => s.settings.gridSize);
   const playlistItemId = useItemId(own);
-  const { base, seq, liveIndex } = useSlides(p, playlistItemId ?? undefined);
+  const { base, seq, liveIndex, lastIndex } = useSlides(p, playlistItemId ?? undefined);
   const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
   const { lineAt, handlers: gapDrop } = useSlideGapDrop(p.id);
@@ -491,6 +495,7 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
           index={i}
           theme={slideTheme(base, p, entry.slide)}
           live={i === liveIndex}
+          last={i === lastIndex}
           presentationId={p.id}
           playlistItemId={playlistItemId}
           continuous={!!own}
@@ -528,6 +533,7 @@ const SlideThumb = memo(function SlideThumb({
   index,
   theme,
   live,
+  last,
   presentationId,
   playlistItemId,
   continuous,
@@ -542,6 +548,8 @@ const SlideThumb = memo(function SlideThumb({
   index: number;
   theme: Theme;
   live: boolean;
+  /** On screen until the slide was cleared: the arrow keys go on from it. */
+  last: boolean;
   presentationId: string;
   playlistItemId: string | null;
   continuous: boolean;
@@ -563,6 +571,7 @@ const SlideThumb = memo(function SlideThumb({
       role="button"
       tabIndex={-1}
       data-slide-id={slide.id}
+      data-last={last || undefined}
       className={`slide-thumb ${live ? 'live' : ''} ${selected ? 'selected' : ''} ${over ? 'drop-media' : ''} ${moveAt ? `move-${moveAt}` : ''}`}
       {...drop}
       onClick={(e) => clickToShow(e, presentationId, slide.id, index, playlistItemId, continuous)}
@@ -597,7 +606,7 @@ const SlideThumb = memo(function SlideThumb({
 
 function SlideList({ presentation: p, playlistItemId: own }: { presentation: Presentation; playlistItemId?: string }) {
   const playlistItemId = useItemId(own);
-  const { base, seq, liveIndex } = useSlides(p, playlistItemId ?? undefined);
+  const { base, seq, liveIndex, lastIndex } = useSlides(p, playlistItemId ?? undefined);
   const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
   const { lineAt, handlers: gapDrop } = useSlideGapDrop(p.id);
@@ -622,6 +631,7 @@ function SlideList({ presentation: p, playlistItemId: own }: { presentation: Pre
           index={i}
           theme={slideTheme(base, p, entry.slide)}
           live={i === liveIndex}
+          last={i === lastIndex}
           playlistItemId={playlistItemId}
           continuous={!!own}
           gapLine={lineAt(entry.slide.id)}
@@ -639,6 +649,7 @@ const SlideRow = memo(function SlideRow({
   index,
   theme,
   live,
+  last,
   playlistItemId,
   continuous,
   gapLine,
@@ -652,6 +663,8 @@ const SlideRow = memo(function SlideRow({
   index: number;
   theme: Theme;
   live: boolean;
+  /** On screen until the slide was cleared: the arrow keys go on from it. */
+  last: boolean;
   playlistItemId: string | null;
   continuous: boolean;
   /** Slides dragged into the open space beside this one would land on this side of it. */
@@ -669,6 +682,7 @@ const SlideRow = memo(function SlideRow({
       role="button"
       tabIndex={-1}
       data-slide-id={slide.id}
+      data-last={last || undefined}
       className={`slide-row ${live ? 'live' : ''} ${selected ? 'selected' : ''} ${over ? 'drop-media' : ''} ${moveAt ? `move-${moveAt}` : ''}`}
       {...drop}
       onClick={(e) => clickToShow(e, presentationId, slide.id, index, playlistItemId, continuous)}

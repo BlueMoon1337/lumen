@@ -204,7 +204,7 @@ function moveInList(by: 1 | -1): boolean {
 }
 
 /**
- * Down (or up) from the slide on screen, or the one selected, to the slide directly below (or
+ * Down (or up) from the slide on screen (or there until a clear, or the one selected) to the slide directly below (or
  * above) it in the grid, shown as clicking it would. In a one-column view (Table) that's simply
  * the next slide. Past the last row (or before the first) it carries on as the next (previous)
  * slide would, so a playlist still moves on to its next item.
@@ -213,7 +213,10 @@ function moveToSlideBelow(by: 1 | -1) {
   const s = useStore.getState();
   const view = document.querySelector('main.center') ?? document;
   const slides = [...view.querySelectorAll<HTMLElement>('.slide-thumb[data-slide-id], .slide-row[data-slide-id]')];
-  const from = slides.find((el) => el.classList.contains('live')) ?? slides.find((el) => el.classList.contains('selected'));
+  const from =
+    slides.find((el) => el.classList.contains('live')) ??
+    slides.find((el) => el.dataset.last) ??
+    slides.find((el) => el.classList.contains('selected'));
   if (!from) return by > 0 ? s.next() : s.prev();
   const r = from.getBoundingClientRect();
   const middle = r.left + r.width / 2;

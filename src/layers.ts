@@ -2,6 +2,7 @@
  * The layers of the picture (and audio), as in ProPresenter's clear column, top to bottom:
  * Audio, Messages, Logo (where ProPresenter has Props), Announcements, Slide, Media, Video Input.
  */
+import { BIBLE_LIVE_ID } from './bibleSlides';
 import type { IconName } from './components/ui';
 import type { ClearGroup, ClearLayer, LiveState, Settings } from './types';
 
@@ -63,6 +64,12 @@ export function isLayerLive(live: LiveState, layer: ClearLayer): boolean {
   }
 }
 
+/** The places to go on from once what's on the slide layer is off it: see LiveState. */
+export function slideOff({ slide, lastSlide, lastVerse }: LiveState): Pick<LiveState, 'lastSlide' | 'lastVerse'> {
+  if (!slide) return { lastSlide, lastVerse };
+  return slide.presentationId === BIBLE_LIVE_ID ? { lastSlide, lastVerse: slide } : { lastSlide: slide, lastVerse };
+}
+
 /** The live state with some layers cleared. */
 export function clearLive(live: LiveState, layers: ClearLayer[]): LiveState {
   const next = { ...live };
@@ -79,8 +86,9 @@ export function clearLive(live: LiveState, layers: ClearLayer[]): LiveState {
       });
     if (layer === 'messages') next.messageId = null;
     if (layer === 'logo') next.logo = false;
-    if (layer === 'announcements') next.announcement = null;
-    if (layer === 'slide') Object.assign(next, { slide: null, stageSlide: null });
+    if (layer === 'announcements')
+      Object.assign(next, { announcement: null, lastAnnouncement: next.announcement ?? next.lastAnnouncement });
+    if (layer === 'slide') Object.assign(next, { ...slideOff(next), slide: null, stageSlide: null });
     if (layer === 'media') Object.assign(next, { mediaId: null, mediaPaused: false });
     if (layer === 'videoInput') next.videoInput = null;
   }

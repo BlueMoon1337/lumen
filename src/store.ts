@@ -23,7 +23,7 @@ import type { SlideScope } from './slideOps';
 import { effectsOf } from './textEffects';
 import { applyStyles, resolveTheme, withoutMedia } from './theme';
 import { DEFAULT_TRANSITION, fromMs } from './transitions';
-import { ALL_LAYERS, clearLive } from './layers';
+import { ALL_LAYERS, clearLive, slideOff } from './layers';
 import { DEFAULT_LOOK, lookScreen } from './looks';
 import { DEFAULT_STAGE_LAYOUTS } from './stageLayouts';
 import { deckFileOf, isSlideshow, SLIDESHOW_LIBRARY_ID, SLIDESHOW_LIBRARY_NAME } from './slideshows';
@@ -537,12 +537,60 @@ function swapBibles(settings: Settings, gone: string[], next: (used: string[]) =
 }
 
 /**
- * Whether what is live is the presentation the operator has selected: the same song twice in a
- * playlist is two items, and selecting the other one starts it afresh.
+ * Whether a slide that's live (or was) is this presentation's: the same song twice in a playlist is
+ * two items, and selecting the other one starts it afresh.
  */
-function isSelected(s: { selectedPresentationId: string | null; selectedPlaylistItemId: string | null }, ref: LiveSlideRef) {
-  if (ref.presentationId !== s.selectedPresentationId) return false;
-  return !s.selectedPlaylistItemId || !ref.playlistItemId || ref.playlistItemId === s.selectedPlaylistItemId;
+function isOf(ref: LiveSlideRef | null | undefined, presentationId: string, playlistItemId?: string | null): ref is LiveSlideRef {
+  if (ref?.presentationId !== presentationId) return false;
+  return !playlistItemId || !ref.playlistItemId || ref.playlistItemId === playlistItemId;
+}
+
+/**
+ * Where a presentation is: its slide on screen or, once that's been cleared (or a Bible passage came
+ * up in its place), the one that was (`live` is false then). The arrow keys go on from there; with
+ * neither, they start it from the top.
+ */
+export function placeOf(
+  s: Pick<AppState, 'live' | 'presentations'>,
+  presentationId: string,
+  playlistItemId?: string | null,
+): { ref: LiveSlideRef; live: boolean } | null {
+  const layer = layerOf(s.presentations[presentationId]);
+  const last = layer === 'slide' ? s.live.lastSlide : s.live.lastAnnouncement;
+  if (isOf(s.live[layer], presentationId, playlistItemId)) return { ref: s.live[layer], live: true };
+  return isOf(last, presentationId, playlistItemId) ? { ref: last, live: false } : null;
+}
+
+/** What the arrow keys go on from: the presentation on view in the operator window, or with none there, the one on screen. */
+const steppedFrom = (s: AppState, selected: string | null) =>
+  selected ? placeOf(s, selected, s.selectedPlaylistItemId) : s.live.slide && { ref: s.live.slide, live: true };
+
+/** The slide to highlight in a presentation as it's opened: where it is, if it has been on screen. */
+function slideAt(s: Pick<AppState, 'live' | 'presentations'>, presentationId: string | null, playlistItemId: string | null): string[] {
+  const at = presentationId ? placeOf(s, presentationId, playlistItemId) : null;
+  const slide = at && getSequence(s.presentations[at.ref.presentationId])[at.ref.index]?.slide;
+  return slide ? [slide.id] : [];
+}
+
+/** The live slides, and the ones that were before a clear: each keeps to its slide as its presentation is edited. */
+const ON_SCREEN = ['slide', 'announcement', 'stageSlide'] as const;
+const LAST_ON_SCREEN = ['lastSlide', 'lastAnnouncement'] as const;
+
+/**
+ * Where the passage in Bible mode is, as placeOf is for a presentation. Looked up again with more verses
+ * or in another translation, or made again as one of its translations came in, it's `remade`: its place
+ * is where it has the verse on screen.
+ */
+export function versePlace(s: Pick<AppState, 'live' | 'presentations'>): { index: number; live: boolean; remade: boolean } | null {
+  const passage = s.presentations[BIBLE_DRAFT_ID];
+  const shown = s.presentations[BIBLE_LIVE_ID];
+  const live = isOf(s.live.slide, BIBLE_LIVE_ID);
+  const ref = live ? s.live.slide : s.live.lastVerse;
+  const verse = ref && shown && getSequence(shown)[ref.index];
+  if (!passage || !verse) return null;
+  if (passage.updatedAt === shown.updatedAt) return { index: ref.index, live, remade: false };
+  const index = getSequence(passage).findIndex((e) => e.group.name === verse.group.name && e.indexInGroup === verse.indexInGroup);
+  return index < 0 ? null : { index, live, remade: true };
 }
 
 /**
@@ -1168,7 +1216,8 @@ export const useStore = create<AppState>()(
           set((s) => ({
             selectedPresentationId: presentationId,
             selectedPlaylistItemId: playlistItemId,
-            selectedSlideIds: s.selectedPresentationId === presentationId ? s.selectedSlideIds : [],
+            // Opened again, it has the highlight where it is: that's the slide the arrow keys go on from.
+            selectedSlideIds: s.selectedPresentationId === presentationId ? s.selectedSlideIds : slideAt(s, presentationId, playlistItemId),
           })),
         setUI: (patch) => set(patch),
 
@@ -1422,13 +1471,15 @@ export const useStore = create<AppState>()(
               .map((g) => (g.slides.some((sl) => all.has(sl.id)) ? { ...g, slides: g.slides.filter((sl) => !all.has(sl.id)) } : g))
               .filter((g) => g.slides.length);
             const arrangement = p.arrangement.filter((id) => groups.some((g) => g.id === id));
-            // What's on screen keeps its place among the slides left. If it's gone itself, the next one shows there.
+            // What's on screen keeps its place among the slides left. If it's gone itself, the next one shows there
+            // (and after a clear, the one before is where the keys go on from, so the next one still comes next).
             const before = getSequence(p).map((e) => e.slide.id);
             let live = s.live;
-            for (const layer of ['slide', 'announcement', 'stageSlide'] as const) {
+            for (const layer of [...ON_SCREEN, ...LAST_ON_SCREEN]) {
               const ref = live[layer];
               if (ref?.presentationId !== pid || ref.index >= before.length) continue;
-              const gone = before.slice(0, ref.index).filter((id) => all.has(id)).length;
+              const upTo = LAST_ON_SCREEN.some((l) => l === layer) ? ref.index + 1 : ref.index;
+              const gone = before.slice(0, upTo).filter((id) => all.has(id)).length;
               if (gone) live = { ...live, [layer]: { ...ref, index: ref.index - gone } };
             }
             return {
@@ -1967,8 +2018,11 @@ export const useStore = create<AppState>()(
           set((s) => {
             const p = s.presentations[presentationId];
             const ref = { presentationId, index, playlistItemId: playlistItemId ?? undefined };
-            let live =
-              layerOf(p) === 'announcement' ? { ...s.live, announcement: ref } : { ...s.live, logo: false, slide: ref, stageSlide: null };
+            const last = presentationId === BIBLE_LIVE_ID ? { lastVerse: null } : { lastSlide: null };
+            let live: LiveState =
+              layerOf(p) === 'announcement'
+                ? { ...s.live, announcement: ref, lastAnnouncement: null }
+                : { ...s.live, ...slideOff(s.live), ...last, logo: false, slide: ref, stageSlide: null };
             // A slide with a media cue starts its media on the Media layer (unless it's already playing).
             const cue = p ? getSequence(p)[index]?.slide.media : undefined;
             if (cue && cue !== s.live.mediaId && s.media.some((m) => m.id === cue))
@@ -2146,34 +2200,37 @@ export const useStore = create<AppState>()(
         next: () => {
           const s = get();
           const selected = shownSelection(s);
-          // An announcements presentation steps the Announcements layer.
-          const ref = s.live[layerOf(selected ? s.presentations[selected] : undefined)];
-          // Arrow keys drive the presentation on screen in the operator view,
-          // starting it from the top if it is not the one that is live.
-          if (selected && !(ref && isSelected(s, ref))) {
-            // One with no slides leaves the screen as it is.
-            const chosen = s.presentations[selected];
-            if (chosen && getSequence(chosen).length) s.goLive(selected, 0, s.selectedPlaylistItemId);
-            return;
-          }
-          if (!ref) return;
-          const p = s.presentations[ref.presentationId];
+          const chosen = selected ? s.presentations[selected] : undefined;
+          // Arrow keys drive the presentation on view in the operator window (an announcements one on its own
+          // layer), starting it from the top if it's not on screen, nor was before a clear. With none on view
+          // there, they drive the one that is live.
+          const at = steppedFrom(s, selected);
+          const ref = at?.ref;
+          const p = ref && s.presentations[ref.presentationId];
           if (p && ref.index + 1 < getSequence(p).length) {
             s.goLive(ref.presentationId, ref.index + 1, ref.playlistItemId);
             return;
           }
-          if (!s.settings.advanceAcrossItems) return;
-          const nextItem = adjacentPlaylistItem(s, ref.playlistItemId, 1);
+          const nextItem = ref && s.settings.advanceAcrossItems ? adjacentPlaylistItem(s, ref.playlistItemId, 1) : null;
           if (nextItem) {
             s.select(nextItem.presentationId, nextItem.id);
             s.goLive(nextItem.presentationId, 0, nextItem.id);
+            return;
           }
+          // Cleared after its last slide, it starts again too. One with no slides leaves the screen as it is.
+          if (!at?.live && chosen && getSequence(chosen).length) s.goLive(chosen.id, 0, s.selectedPlaylistItemId);
         },
         prev: () => {
           const s = get();
-          const selected = shownSelection(s);
-          const ref = s.live[layerOf(selected ? s.presentations[selected] : undefined)];
-          if (!ref || (selected && !isSelected(s, ref))) return;
+          const at = steppedFrom(s, shownSelection(s));
+          if (!at) return;
+          const { ref } = at;
+          if (!at.live) {
+            // The slide that was up before the clear comes back (or the last one, if there aren't as many any more).
+            const index = Math.min(ref.index, getSequence(s.presentations[ref.presentationId]).length - 1);
+            if (index >= 0) s.goLive(ref.presentationId, index, ref.playlistItemId);
+            return;
+          }
           if (ref.index > 0) {
             s.goLive(ref.presentationId, ref.index - 1, ref.playlistItemId);
             return;
@@ -2191,13 +2248,13 @@ export const useStore = create<AppState>()(
           // view, or, with none picked there, in the one that's live (as the arrow keys do).
           const s = get();
           const selected = shownSelection(s);
-          const pid = selected ?? s.live.slide?.presentationId;
+          const ref = steppedFrom(s, selected)?.ref;
+          const pid = selected ?? ref?.presentationId;
           const p = pid ? s.presentations[pid] : undefined;
           if (!p || p.hidden) return;
           const seq = getSequence(p);
-          const live = selected ? s.live[layerOf(p)] : s.live.slide;
-          const from = live && (!selected || isSelected(s, live)) ? live.index : -1;
-          const item = selected ? s.selectedPlaylistItemId : live?.playlistItemId;
+          const from = ref?.index ?? -1;
+          const item = selected ? s.selectedPlaylistItemId : ref?.playlistItemId;
           const matches = (i: number) => seq[i].indexInGroup === 0 && seq[i].group.name.toLowerCase().startsWith(letter.toLowerCase());
           for (let step = 1; step <= seq.length; step++) {
             const i = (from + step) % seq.length;
@@ -2221,6 +2278,9 @@ export const useStore = create<AppState>()(
                 mediaFrom: id ? from : null,
                 mediaSeek: { to: 0, n: s.live.mediaSeek.n },
                 logo: id ? false : s.live.logo,
+                // The service starts after a countdown, and ends with an outro: no song shown before, to try the
+                // screens, say, is gone on with. It starts from the top.
+                ...((item?.countdown || item?.outro) && { lastSlide: null, lastAnnouncement: null, lastVerse: null }),
               },
             };
           }),
@@ -2476,7 +2536,7 @@ export function followSlide(before: Presentation, now: Presentation, index: numb
 useStore.subscribe((s, before) => {
   if (s.presentations === before.presentations) return;
   let live = s.live;
-  for (const layer of ['slide', 'announcement', 'stageSlide'] as const) {
+  for (const layer of [...ON_SCREEN, ...LAST_ON_SCREEN]) {
     const ref = s.live[layer];
     // Unless it was just put up (with the presentation, as a Bible passage is).
     if (!ref || ref !== before.live[layer]) continue;

@@ -332,6 +332,8 @@ A video's own sound (a video from the media bin, an outro, a countdown, a slide'
 
 The column on the right of the preview clears one layer each, top to bottom as in ProPresenter (there's no Props layer; Lumen's logo sits in its place). A layer's button lights up while it has something on it, and **✕** clears them all (F1).
 
+Clearing a slide keeps your place, marked with a blue ring: → (or Space, or a clicker) goes on with the next slide, and ← brings the one that was up back. The same goes for a presentation left for a Bible passage. Click a slide to start anywhere else. A song starts from the top once another one, a countdown or an outro has been shown.
+
 | Layer         | What's on it                                                                                      | Clear |
 | ------------- | ------------------------------------------------------------------------------------------------- | ----- |
 | Audio         | A track from the **Audio** tab, playing from this computer. Clearing fades it out.                | F5    |
@@ -576,8 +578,8 @@ Lyrics pasted into Reflow from SongSelect or a song site have their section name
 
 | Key                            | Action                                                                                                                                                                                                           |
 | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `→` `Space` `PgDn`             | Next slide                                                                                                                                                                                                       |
-| `←` `PgUp`                     | Previous slide                                                                                                                                                                                                   |
+| `→` `Space` `PgDn`             | Next slide (after a clear, the one after the slide that was up)                                                                                                                                                  |
+| `←` `PgUp`                     | Previous slide (after a clear, the slide that was up)                                                                                                                                                            |
 | `↓` / `↑`                      | The slide directly below / above the one on screen in the grid (the next / previous in Table View). With a library or playlist list clicked (its selection is pink then, grey otherwise), the item below / above |
 | `C`, `V`, `B`, …               | Jump to the next group starting with that letter                                                                                                                                                                 |
 | `F1`                           | Clear all                                                                                                                                                                                                        |
