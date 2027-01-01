@@ -367,7 +367,7 @@ function LibraryItems() {
 
   const list = useMemo(() => {
     // By title only (the toolbar's Search finds words in the slides too).
-    const q = foldText(filter.trim());
+    const q = foldText(filter);
     return Object.values(presentations)
       .filter((p) => p.category === category && !p.hidden)
       .filter((p) => !q || foldText(p.title).includes(q))
@@ -510,7 +510,7 @@ function PlaylistItems() {
   const highlighted = usePlaylistSelection((st) => st.ids);
 
   const items = playlist?.items ?? [];
-  const q = foldText(filter.trim());
+  const q = foldText(filter);
   const visible = (index: number) => {
     if (!q) return true;
     const it = items[index];

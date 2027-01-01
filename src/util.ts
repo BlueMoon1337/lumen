@@ -58,12 +58,27 @@ export const byName = (a: string, b: string) => names.compare(a, b);
 /** "1 slide", "3 slides". */
 export const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** Text for matching a search: lowercase and without accents, so "cancion" finds "Canción". */
-export const foldText = (text: string) =>
+/**
+ * Letters for matching a search: lowercase, and without accents, apostrophes (there are several: "’" and "'")
+ * or the characters nobody sees that pasted words may have in them.
+ */
+export const foldLetters = (text: string) =>
   text
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u0300-\u036f'’‘ʼʻ´`′\xad\u200b-\u200d\u2060\ufeff]/g, '')
     .toLowerCase();
+
+/** Everything that's no letter or digit, where songs are written (asking \p{L} about each letter takes three times as long). */
+const PUNCTUATION = /[\0-\x09\x0b-\x2f\x3a-\x60\x7b-\xbf\xd7\xf7\u060c\u061b\u061f\u2000-\u209f\u3000-\u303f\uff01-\uff0f\uff1a-\uff20]+/g;
+/**
+ * Text for matching a search: its words, in lowercase and without accents or punctuation, so "cancion" finds
+ * "Canción", "santo santo" finds "Santo, santo" and "10000" finds "10,000". Each line stays a line.
+ */
+export const foldText = (text: string) =>
+  foldLetters(text)
+    .replace(PUNCTUATION, ' ')
+    .replace(/(\d) (?=\d)/g, '$1')
+    .replace(/^ | $/gm, '');
 
 /**
  * Whether a key press with Ctrl and Alt is AltGr typing a character. On Windows AltGr is Ctrl+Alt,

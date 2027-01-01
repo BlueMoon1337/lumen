@@ -5,6 +5,7 @@ import {
   count,
   diskFileName,
   fileTitle,
+  foldText,
   isComposing,
   localDay,
   newlines,
@@ -13,6 +14,26 @@ import {
   windowsSafeName,
   typedNumber,
 } from './util';
+
+describe('text as a search sees it', () => {
+  it('is its words, without capitals, accents or punctuation', () => {
+    expect(foldText('¡Santo, santo,\n “SANTO” — es el Señor!')).toBe('santo santo\nsanto es el senor');
+    expect(foldText('  Here’s my heart… (x2)  ')).toBe('heres my heart x2');
+    expect(foldText('10,000 – 3:16, 17')).toBe('1000031617');
+    expect(foldText('Ale\u00adlu\u200bya')).toBe('aleluya');
+    expect(foldText('…')).toBe('');
+  });
+
+  it('keeps each line, empty or not', () => {
+    expect(foldText('Uno,\n\n—\n dos.').split('\n')).toEqual(['uno', '', '', 'dos']);
+  });
+
+  it('keeps the letters of other alphabets', () => {
+    expect(foldText('Свят, свят!')).toBe('свят свят');
+    expect(foldText('거룩, 거룩').normalize('NFC')).toBe('거룩 거룩');
+    expect(foldText('「聖なる」、聖なる')).toBe('聖なる 聖なる');
+  });
+});
 
 describe('names and counts', () => {
   it('lists names as a person would: numbers by value, letter case aside', () => {

@@ -799,7 +799,7 @@ export function AudioLibraryDialog({ onClose }: { onClose: () => void }) {
   const [dropping, setDropping] = useDropMark(false);
   const onLength = useMemo(() => (id: string, seconds: number) => setLengths((l) => (l[id] === seconds ? l : { ...l, [id]: seconds })), []);
   const shown = useMemo(() => {
-    const q = foldText(query.trim());
+    const q = foldText(query);
     const found = q ? audio.filter((m) => foldText(m.name).includes(q)) : audio;
     if (sort === 'name') return [...found].sort(byMediaName);
     if (sort === 'length') return [...found].sort((a, b) => (lengths[a.id] ?? 0) - (lengths[b.id] ?? 0));

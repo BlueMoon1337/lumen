@@ -119,7 +119,7 @@ npm run format       # Prettier
 
 ## Features
 
-- **Library** of songs, scripture and announcements, with search across titles and lyrics (a phrase is found where it runs on to the next line, too). Drop `.txt` lyric files on it to import them.
+- **Library** of songs, scripture and announcements, with search across titles and lyrics (a phrase is found where it runs on to the next line, too, and capitals, accents and punctuation don't matter: `10000` finds “10,000 Reasons”). Drop `.txt` lyric files on it to import them.
 - **Playlists** for each service, with headers and drag-and-drop ordering. Advancing past the last slide continues into the next item.
 - **Slide grid** or list with group colors (Verse, Chorus, Bridge…). Click a slide to put it live.
 - **Edit mode** to move and resize the text box, type directly on the slide, and give a slide its own background, formatting, caption and stage notes. Words still being typed when Lumen quits are on their slide when it opens again.
@@ -515,7 +515,7 @@ Keynote slides are edited from Keynote's PowerPoint copy, so a slide may look sl
 
 Click **Bible** in the toolbar. The slides area turns into ProPresenter's Bible view; the library, playlist and live panel stay where they are.
 
-- **Passage:** type a reference (`Génesis 25:30-34`, `Jn 3:16`, `Psalm 23`), or pick **Book › Chapter › Verse** from the menu beside it. **Whole chapter** is at the top of each chapter's verses. **Search** finds verses containing every word you type, with or without accents (in the Bibles on this computer, not the online ones).
+- **Passage:** type a reference (`Génesis 25:30-34`, `Jn 3:16`, `Psalm 23`), or pick **Book › Chapter › Verse** from the menu beside it. **Whole chapter** is at the top of each chapter's verses. **Search** finds verses containing every word you type, with or without accents, commas and apostrophes (in the Bibles on this computer, not the online ones).
 - **Translation, Verse, Reference:** the first menu picks the translation. **Verse** and **Reference** pick which box of the template each goes into (each option shows a thumbnail of where that box sits), or **None**. **+** adds a second or third translation, lined up verse by verse, for bilingual services. **License** shows the translation's terms. Verses that a Bible joins in one (`6-7`) come up for any of their numbers, and are shown beside each of the same verses in a Bible that has them apart.
 - **Slides:** one per verse, in the template, labelled like `Génesis 25:30`. Click one to show it, or press <kbd>→</kbd> or <kbd>Space</kbd> (right after <kbd>Return</kbd> in the passage field, too); <kbd>→</kbd> and <kbd>←</kbd> then step through the verses. Typing the next reference doesn't change what's on screen until you show one of its slides. Looked up again with more verses, a passage goes on from the verse that's on screen. **‹ Verse** and **Verse ›** move to the verse before or after the passage.
 - **Options › Slide Options:** **Show Verse Numbers** (as small superscripts), **Break on New Verse** (off: fill each slide with as many verses as fit), **Display Translation** (add the abbreviation to references), and where references go: **Verse References** (each slide its own verses), **Passage Each** (the whole passage on every slide), **Passage Last** or **No Reference**. **Theme** picks the template, **Edit…** opens it, and **Save Library** is where saved passages go. **Options › Bibles** imports and removes Bibles.

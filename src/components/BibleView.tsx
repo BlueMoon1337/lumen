@@ -8,7 +8,6 @@ import {
   BUILT_IN,
   formatRange,
   KJV,
-  lastJoined,
   loadBibleText,
   lookupOnline,
   lookupRange,
@@ -23,7 +22,8 @@ import {
   type Passage,
   type PassageRange,
 } from '../bible';
-import { count } from '../util';
+import { searchBible } from '../search';
+import { count, foldText } from '../util';
 import {
   BIBLE_DRAFT_ID,
   BIBLE_LIVE_ID,
@@ -137,8 +137,6 @@ function neighbourVerse(range: PassageRange, books: BibleBookMeta[], delta: 1 | 
   }
   return `${bookLabel(book)} ${chapter}:${verse}`;
 }
-
-const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** The template with the chosen box highlighted, like the thumbnails in ProPresenter's Verse and Reference menus. */
 function SlotThumb({ theme, slot }: { theme: Theme; slot: 'text' | 'caption' }) {
@@ -709,8 +707,7 @@ function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: s
   const meta = source.local;
 
   useEffect(() => {
-    const words = fold(query).split(/\s+/).filter(Boolean);
-    if (!meta || !words.length || words.join('').length < 3) {
+    if (!meta || foldText(query).replace(/ /g, '').length < 3) {
       setResults([]);
       return;
     }
@@ -718,23 +715,7 @@ function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: s
     const t = setTimeout(() => {
       void loadBibleText(meta.id).then((text) => {
         if (!alive || !text) return;
-        const found: { reference: string; text: string }[] = [];
-        for (const book of meta.books) {
-          const chapters = text.books[book.code] ?? [];
-          for (let c = 0; c < chapters.length && found.length < 60; c++)
-            for (let v = 0; v < chapters[c].length && found.length < 60; v++) {
-              const verse = chapters[c][v];
-              const folded = fold(verse);
-              if (!verse || !words.every((w) => folded.includes(w))) continue;
-              const end = lastJoined(text, book.code, c + 1, v + 1);
-              found.push({
-                reference: rangeLabel([{ book_name: bookLabel(book), chapter: c + 1, verse: v + 1, end, text: verse }]),
-                text: verse,
-              });
-            }
-          if (found.length >= 60) break;
-        }
-        setResults(found);
+        setResults(searchBible(meta, text, query));
         setOpen(true);
       });
     }, 250);

@@ -447,7 +447,7 @@ function TabPicker({ tab }: { tab: SpecialTab }) {
   const media = useStore((s) => s.media);
   const [query, setQuery] = useState('');
   const s = useStore.getState();
-  const q = foldText(query.trim());
+  const q = foldText(query);
   const choices = media.filter((m) => fitsTab(m, tab) && !m[tab] && (!q || foldText(m.name).includes(q)));
   const kinds = tab === 'countdown' || tab === 'outro' ? 'videos' : 'images and videos';
   return (
@@ -693,7 +693,7 @@ function MediaGrid() {
   });
 
   const items = useMemo(() => {
-    const q = foldText(query.trim());
+    const q = foldText(query);
     const shown = playlist
       ? playlist.items.map((id) => media.find((m) => m.id === id)).filter((m): m is MediaItem => !!m)
       : media.filter((m) => inFilter(m, filter));
