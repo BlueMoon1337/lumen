@@ -13,6 +13,9 @@ export interface PbField {
 
 const utf8 = new TextDecoder('utf-8');
 
+/** What doesn't read as a message: another kind of file, one cut short, or one with a part gone bad. */
+const damaged = () => new Error('The file is damaged or incomplete.');
+
 export class PbMessage {
   private constructor(readonly fields: PbField[]) {}
 
@@ -24,7 +27,7 @@ export class PbMessage {
       let result = 0;
       let scale = 1;
       for (;;) {
-        if (i >= bytes.length) throw new Error('Truncated varint');
+        if (i >= bytes.length) throw damaged();
         const b = bytes[i++];
         result += (b & 0x7f) * scale;
         if (!(b & 0x80)) return result;
@@ -35,23 +38,23 @@ export class PbMessage {
       const key = varint();
       const field = Math.floor(key / 8);
       const wire = key & 7;
-      if (field === 0) throw new Error('Invalid field number');
+      if (field === 0) throw damaged();
       let value: number | Uint8Array;
       if (wire === 0) value = varint();
       else if (wire === 1) {
-        if (i + 8 > bytes.length) throw new Error('Truncated double');
+        if (i + 8 > bytes.length) throw damaged();
         value = view.getFloat64(i, true);
         i += 8;
       } else if (wire === 5) {
-        if (i + 4 > bytes.length) throw new Error('Truncated float');
+        if (i + 4 > bytes.length) throw damaged();
         value = view.getFloat32(i, true);
         i += 4;
       } else if (wire === 2) {
         const length = varint();
-        if (i + length > bytes.length) throw new Error('Truncated field');
+        if (i + length > bytes.length) throw damaged();
         value = bytes.subarray(i, i + length);
         i += length;
-      } else throw new Error(`Unsupported wire type ${wire}`);
+      } else throw damaged();
       fields.push({ field, wire, value });
     }
     return new PbMessage(fields);

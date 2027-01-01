@@ -348,7 +348,7 @@ export function parseProPresenter7(bytes: Uint8Array, fallbackTitle = 'Imported'
   try {
     root = PbMessage.parse(bytes);
   } catch {
-    throw new Error('Not a ProPresenter 7 presentation.');
+    throw new Error('This isn’t a ProPresenter 7 presentation, or the file is damaged or incomplete.');
   }
   const cueGroups = root.messages(PRESENTATION.cueGroups);
   const cues = root.messages(PRESENTATION.cues);

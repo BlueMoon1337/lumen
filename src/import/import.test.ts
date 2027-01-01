@@ -150,7 +150,26 @@ describe('ProPresenter 7 import', () => {
 
   it('rejects other files with a clear message', () => {
     expect(() => parseProPresenter7(enc.encode('<?xml version="1.0"?><RVPresentationDocument/>'))).toThrow(/ProPresenter 6/);
-    expect(() => parseProPresenter7(enc.encode('hello world'))).toThrow(/Not a ProPresenter 7/);
+    expect(() => parseProPresenter7(enc.encode('hello world'))).toThrow(/isn’t a ProPresenter 7 presentation/);
+  });
+
+  it('says a file is damaged in plain words, wherever in it that is', () => {
+    const said = (bytes: Uint8Array) => {
+      try {
+        parseProPresenter7(bytes);
+        return 'read';
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    expect(said(file.subarray(0, file.length - 200))).toMatch(/damaged or incomplete/);
+    // The song reads, but not a slide in it.
+    const bad = concat([
+      str(3, 'Song'),
+      group('G1', 'Verse 1', [0, 0, 1], ['C1']),
+      msg(13, uuid(1, 'C1'), bytesField(10, new Uint8Array([0x0b, 1, 2]))),
+    ]);
+    expect(said(bad)).toBe('The file is damaged or incomplete.');
   });
 });
 
