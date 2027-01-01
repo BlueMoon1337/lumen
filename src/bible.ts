@@ -2,9 +2,9 @@ import { idbRequest } from './idb';
 import { VERSE_COUNTS } from './versification';
 import { count } from './util';
 
-/** Books in canonical order with English names and common abbreviations, and Spanish ones that aren't how its names start ("Stg"). */
+/** Books in canonical order with English names and common abbreviations, and Spanish ones SPANISH doesn't have and that aren't how its names start ("Flp"). */
 const ENGLISH =
-  `GEN Genesis,Gen,Ge,Gn|EXO Exodus,Exod,Ex|LEV Leviticus,Lev,Lv|NUM Numbers,Num,Nm|DEU Deuteronomy,Deut,Dt|JOS Joshua,Josh|JDG Judges,Judg,Jdg|RUT Ruth,Ru,Rt|1SA 1 Samuel,1 Sam|2SA 2 Samuel,2 Sam|1KI 1 Kings,1 Kgs|2KI 2 Kings,2 Kgs|1CH 1 Chronicles,1 Chr|2CH 2 Chronicles,2 Chr|EZR Ezra|NEH Nehemiah,Neh|EST Esther,Esth|JOB Job|PSA Psalms,Psalm,Ps,Psa,Pss,Psm,Slm|PRO Proverbs,Prov,Pr|ECC Ecclesiastes,Eccl,Ecc|SNG Song of Songs,Song of Solomon,Song,SoS,Cantar de los Cantares,Cnt|ISA Isaiah,Isa|JER Jeremiah,Jer|LAM Lamentations,Lam,Lm|EZK Ezekiel,Ezek,Ez|DAN Daniel,Dan,Dn|HOS Hosea,Hos|JOL Joel,Jl|AMO Amos|OBA Obadiah,Obad|JON Jonah|MIC Micah,Mic|NAM Nahum,Nah|HAB Habakkuk,Hab|ZEP Zephaniah,Zeph|HAG Haggai,Hag,Ageo|ZEC Zechariah,Zech|MAL Malachi,Mal|MAT Matthew,Matt,Mt|MRK Mark,Mk,Mrk,Mr,Mc|LUK Luke,Lk,Lc|JHN John,Jn,Jhn|ACT Acts,Hch|ROM Romans,Rom,Rm|1CO 1 Corinthians,1 Cor|2CO 2 Corinthians,2 Cor|GAL Galatians,Gal|EPH Ephesians,Eph|PHP Philippians,Phil,Php,Flp|COL Colossians,Col|1TH 1 Thessalonians,1 Thess,1 Ts|2TH 2 Thessalonians,2 Thess,2 Ts|1TI 1 Timothy,1 Tim|2TI 2 Timothy,2 Tim|TIT Titus|PHM Philemon,Phlm,Flm|HEB Hebrews,Heb|JAS James,Jas,Stg|1PE 1 Peter,1 Pet,1 Pt|2PE 2 Peter,2 Pet,2 Pt|1JN 1 John|2JN 2 John|3JN 3 John|JUD Jude|REV Revelation,Revelations,Rev`
+  `GEN Genesis,Gen,Ge,Gn|EXO Exodus,Exod,Ex|LEV Leviticus,Lev,Lv|NUM Numbers,Num,Nm|DEU Deuteronomy,Deut,Dt|JOS Joshua,Josh|JDG Judges,Judg,Jdg|RUT Ruth,Ru,Rt|1SA 1 Samuel,1 Sam|2SA 2 Samuel,2 Sam|1KI 1 Kings,1 Kgs|2KI 2 Kings,2 Kgs|1CH 1 Chronicles,1 Chr|2CH 2 Chronicles,2 Chr|EZR Ezra|NEH Nehemiah,Neh|EST Esther,Esth|JOB Job|PSA Psalms,Psalm,Ps,Psa,Pss,Psm,Pslm,Slm|PRO Proverbs,Prov,Pr|ECC Ecclesiastes,Eccl,Ecc|SNG Song of Songs,Song of Solomon,Song,SoS,Canticles,Cántico de los Cánticos|ISA Isaiah,Isa|JER Jeremiah,Jer,Jr|LAM Lamentations,Lam,Lm|EZK Ezekiel,Ezek,Ez|DAN Daniel,Dan,Dn|HOS Hosea,Hos|JOL Joel,Jl|AMO Amos|OBA Obadiah,Obad|JON Jonah|MIC Micah,Mic|NAM Nahum,Nah|HAB Habakkuk,Hab|ZEP Zephaniah,Zeph|HAG Haggai,Hag,Ageo|ZEC Zechariah,Zech|MAL Malachi,Mal|MAT Matthew,Matt,Mt|MRK Mark,Mk,Mrk,Mr,Mc|LUK Luke,Lk,Lc|JHN John,Jn,Jhn|ACT Acts,Hch|ROM Romans,Rom,Rm|1CO 1 Corinthians,1 Cor|2CO 2 Corinthians,2 Cor|GAL Galatians,Gal|EPH Ephesians,Eph|PHP Philippians,Phil,Php,Flp|COL Colossians,Col|1TH 1 Thessalonians,1 Thess,1 Ts|2TH 2 Thessalonians,2 Thess,2 Ts|1TI 1 Timothy,1 Tim|2TI 2 Timothy,2 Tim|TIT Titus|PHM Philemon,Phlm,Flm|HEB Hebrews,Heb,Hb|JAS James,Jas,Stg|1PE 1 Peter,1 Pet,1 Pt|2PE 2 Peter,2 Pet,2 Pt|1JN 1 John|2JN 2 John|3JN 3 John|JUD Jude|REV Revelation,Revelations,Rev`
     .split('|')
     .map((entry) => {
       const code = entry.slice(0, 3);
@@ -93,18 +93,21 @@ export function loadBibleText(id: string): Promise<BibleText | undefined> {
  * "Primera de Juan", "1ra Juan", "2do Reyes", "Segunda Corintios"… (after accents are taken off).
  */
 const ORDINAL =
-  /^(?:([123])(?:st|nd|rd|era|ero|ra|ro|da|do|er|a|o|º|ª)\.?|(first|primera|primero|primer|primeira|primeiro)|(second|segunda|segundo)|(third|tercera|tercero|tercer|terceira|terceiro))\s+(?:(?:de|of)\s+)?/;
+  /^(?:([123])\.?(?:st|nd|rd|era|ero|ra|ro|nda|ndo|da|do|er|a|o|º|ª|°)\.?|(first|primera|primero|primer|primeira|primeiro)|(second|segunda|segundo)|(third|tercera|tercero|tercer|terceira|terceiro))\s+(?:(?:de|of)\s+)?/;
 const ordinalNumber = (m: RegExpMatchArray) => m[1] ?? (m[2] ? '1' : m[3] ? '2' : '3');
 
-const norm = (s: string) =>
+/** Without accents or capitals, and with a book's number as a digit: "primera de juan" is "1 juan". */
+const folded = (s: string) =>
   s
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
+    .trim()
     .replace(ORDINAL, (...m) => `${ordinalNumber(m as unknown as RegExpMatchArray)} `)
-    .replace(/^(iii|ii|i)\s+/, (m) => String(m.trim().length))
-    // Letters of any alphabet: a Russian or Korean Bible is looked up by its own books' names too.
-    .replace(/[^\p{L}\p{M}\p{N}]|[ºª]/gu, '');
+    .replace(/^(iii|ii|i)\s+/, (m) => `${m.trim().length} `);
+
+/** Letters of any alphabet: a Russian or Korean Bible is looked up by its own books' names too. */
+const norm = (s: string) => folded(s).replace(/[^\p{L}\p{M}\p{N}]|[ºª]/gu, '');
 
 /** "SALMOS" → "Salmos", "1 SAMUEL" → "1 Samuel"; mixed-case names are left alone. */
 export function displayName(name: string): string {
@@ -141,22 +144,28 @@ function formsOf(b: BibleBookMeta): Forms {
   let forms = formsCache.get(b);
   if (!forms) {
     const of = (names: string[]) => nameForms(names.filter(Boolean));
-    forms = { own: of([b.name, b.short, b.abbr]), known: of([b.code, ...(englishNames.get(b.code) ?? [])]) };
+    const spanish = SPANISH[BOOK_CODES.indexOf(b.code)]?.split(',') ?? [];
+    forms = { own: of([b.name, b.short, b.abbr]), known: of([b.code, ...(englishNames.get(b.code) ?? []), ...spanish]) };
     formsCache.set(b, forms);
   }
   return forms;
 }
 
-/** Matches "Juan", "Jn", "John", "1 Co", "I Juan", "Salmo", "S. Juan"… against a Bible's books. */
+/** Words before a book's name that only say what it is: "Evangelio según San Juan", "Libro de Job", "Carta a los Romanos", "Gospel of John". */
+const TITLE =
+  /^(?:(?:s|sn|st)\.\s*|(?:el|la|los|las|the|a|al|to|de|del|of|segun|according|libro|book|evangelio|gospel|carta|epistola|letter|epistle|universal|general|profeta|prophet|apostol|apostle|pablo|paul|santo|santa|holy|san|saint|sn|st|s)\s+)+/;
+
+/** Matches "Juan", "Jn", "John", "1 Co", "I Juan", "Salmo", "S. Juan", "Evangelio de Juan"… against a Bible's books. */
 export function findBook(query: string, books: BibleBookMeta[]): BibleBookMeta | undefined {
-  const find = (q: string) => {
-    if (!q) return undefined;
-    // The Bible's own names go first: in a Spanish one "Jud" is Judas, not Judges.
-    const first = (is: (form: string) => boolean) =>
-      books.find((b) => formsOf(b).own.some(is)) ?? books.find((b) => formsOf(b).known.some(is));
-    return first((f) => f === q) ?? (q.length >= 2 ? first((f) => f.startsWith(q)) : undefined);
-  };
-  return find(norm(query)) ?? find(norm(query.replace(/^\s*(?:s|st|san|saint)\.?\s+/i, '')));
+  // The Bible's own names go first: in a Spanish one "Jud" is Judas, not Judges.
+  const first = (is: (form: string) => boolean) =>
+    books.find((b) => formsOf(b).own.some(is)) ?? books.find((b) => formsOf(b).known.some(is));
+  const named = (q: string) => (q ? first((f) => f === q) : undefined);
+  const find = (q: string) => named(q) ?? (q.length >= 2 ? first((f) => f.startsWith(q)) : undefined);
+  const [, number, name] = folded(query).match(/^([123]?)\s*([\s\S]*)$/)!;
+  const bare = name.replace(TITLE, '');
+  // Or the name is how it starts: "Hechos de los Apóstoles", "Apocalipsis de San Juan".
+  return find(norm(query)) ?? find(norm(number + bare)) ?? named(norm(number + bare.split(/\s+(?:de|del|of|to)\s/)[0]));
 }
 
 export interface PassageRange {
@@ -177,11 +186,17 @@ export const MAX_VERSES = 300;
 
 /**
  * A reference written out ("Juan capítulo 3, versículos 16 al 18", "John 3v16"), with verses listed
- * ("Efesios 2:8, 9" is 2:8-9), or in the wide digits of a Chinese or Japanese keyboard, as REF has it.
+ * ("Efesios 2:8, 9" is 2:8-9), in the wide digits of a Chinese or Japanese keyboard, or copied from a
+ * page (in quotes or parentheses, with the period after it, another dash, or a character that shows
+ * nothing), as REF has it.
  */
 const asWritten = (input: string) =>
   input
+    .replace(/\p{DI}/gu, '')
     .replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[\u2010-\u2015\u2212\ufe58\ufe63]/g, '-')
+    .replace(/[\u2236\ua789]/g, ':')
+    .replace(/^[\s"'“”‘’«»([{]+|[\s"'“”‘’«»)\]}.,;:!?-]+$/g, '')
     .replace(/(\p{L}\.?),?\s+(?:cap(?:[ií]tulos?)?|chap(?:ters?)?|ch)\.?\s*(?=\d)/iu, '$1 ')
     .replace(/(\d),?\s*(?:vers[ií]culos?|verses?|vers|ver|vv|vs|v)\.?\s*(?=\d)/iu, '$1:')
     .replace(/(\d)\s+(?:al?|hasta|to|through)\s+(?:la\s+|el\s+)?(?=\d)/iu, '$1-')
@@ -197,9 +212,13 @@ export function parseReference(input: string, books: BibleBookMeta[]): PassageRa
   return 'error' in other ? range : other;
 }
 
+/** A book as a Bible calls it, for an example of a reference in its language. */
+const called = (code: string, books: BibleBookMeta[]) =>
+  bookLabel(books.find((b) => b.code === code) ?? STANDARD_BOOKS.find((b) => b.code === code)!);
+
 function readReference(input: string, books: BibleBookMeta[]): PassageRange | { error: string } {
   const m = input.trim().match(REF);
-  if (!m) return { error: 'Type a reference like "Juan 3:16-18" or "Salmos 23".' };
+  if (!m) return { error: `Type a reference like “${called('JHN', books)} 3:16-18” or “${called('PSA', books)} 23”.` };
   const [, bookPart, number, afterColon, x, y] = m;
   const book = findBook(bookPart, books);
   if (!book) return { error: `No book matches “${bookPart.trim()}”.` };
@@ -241,12 +260,13 @@ export function formatRange(r: PassageRange): string {
   return r.endVerse === r.verse ? `${name} ${r.chapter}:${r.verse}` : `${name} ${r.chapter}:${r.verse}-${r.endVerse}`;
 }
 
-/** A reference as another translation names its book ("Juan 3:16" → "John 3:16"), when it can't read it as it is. */
+/** A reference as another translation names its book ("Juan 3:16" → "John 3:16"); one typed some other way ("Jn 3:16") stays, as it reads that too. */
 export function referenceIn(reference: string, from: BibleBookMeta[], to: BibleBookMeta[]): string {
   const range = parseReference(reference, from);
-  if ('error' in range || !('error' in parseReference(reference, to))) return reference;
+  if ('error' in range) return reference;
   const book = to.find((b) => b.code === range.book.code);
-  return book ? formatRange({ ...range, book }) : reference;
+  const typed = reference.trim().match(REF)?.[1] ?? '';
+  return book && norm(typed) === norm(bookLabel(range.book)) ? formatRange({ ...range, book }) : reference;
 }
 
 /** Looks a reference up in a Bible that's on this computer. */

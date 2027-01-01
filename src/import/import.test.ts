@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { findBook, formatRange, parseReference, type BibleBookMeta } from '../bible';
+import { findBook, formatRange, parseReference, RV1909, STANDARD_BOOKS, type BibleBookMeta } from '../bible';
 import { importFiles, importPlaylistFile } from '../commands';
 import { useStore } from '../store';
 import { parseProPlaylist } from './proplaylist';
@@ -406,6 +406,21 @@ describe('Bible references', () => {
       ['S. Juan', 'JHN'],
       ['St. John', 'JHN'],
       ['Slm', 'PSA'],
+      // No space after the period, and the number with a period, a degree sign or nothing but "de".
+      ['S.Juan', 'JHN'],
+      ['1.ª de Juan', '1JN'],
+      ['1° de Juan', '1JN'],
+      ['1 de Corintios', '1CO'],
+      // With what it is before the name, or after it.
+      ['Evangelio de Juan', 'JHN'],
+      ['El Evangelio según San Juan', 'JHN'],
+      ['The Gospel of John', 'JHN'],
+      ['Libro de los Salmos', 'PSA'],
+      ['Primera a los Corintios', '1CO'],
+      ['Primera carta del apóstol San Pablo a los Corintios', '1CO'],
+      ['Primera epístola universal de San Juan', '1JN'],
+      ['First Letter of John', '1JN'],
+      ['Salmos de David', 'PSA'],
     ])
       expect(findBook(query, books)?.code, query).toBe(code);
   });
@@ -423,6 +438,43 @@ describe('Bible references', () => {
       ...['PSA', 'JHN', 'JHN', 'ACT', 'ROM', 'JHN'],
     ]);
     expect(parseReference('रोमियों 8:18', others)).toMatchObject({ book: { code: 'ROM' }, chapter: 8, verse: 18 });
+  });
+
+  it('finds a book by its Spanish name in an English Bible, and by its English one in a Spanish one', () => {
+    const english = (q: string) => findBook(q, STANDARD_BOOKS)?.code;
+    const spanish = (q: string) => findBook(q, RV1909.books)?.code;
+    STANDARD_BOOKS.forEach((b, i) => {
+      for (const name of [RV1909.books[i].name, RV1909.books[i].short, RV1909.books[i].abbr]) expect(english(name), name).toBe(b.code);
+      for (const name of [b.name, b.abbr].filter(Boolean)) expect(spanish(name), name).toBe(b.code);
+    });
+    expect(english('Evangelio de Tomás')).toBeUndefined();
+    // Its own names go first, whole or as they're being typed.
+    expect(['Jud', 'Ma', 'Ju', 'Est', 'Hechos de los Apóstoles', 'Apocalipsis de San Juan', 'Cántico'].map(english)).toEqual([
+      ...['JUD', 'MAL', 'JDG', 'EST', 'ACT', 'REV', 'SNG'],
+    ]);
+  });
+
+  it('reads references as they’re copied: in quotes or parentheses, with the period after them, other dashes and unseen characters', () => {
+    const copied = [
+      'Juan 3:16.',
+      'Juan 3:16,',
+      '“Juan 3:16”',
+      '(Juan 3:16)',
+      '«Juan 3:16».',
+      '\u200bJuan 3:16',
+      'Juan 3:\u200b16',
+      'Juan 3:16-',
+      'Juan 3∶16',
+    ];
+    for (const written of copied) expect(ref(written), written).toBe('San Juan 3:16');
+    for (const dash of ['\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2212'])
+      expect(ref(`Juan 3:16${dash}18`)).toBe('San Juan 3:16-18');
+    expect(ref('Juan 3:')).toBe('San Juan 3');
+  });
+
+  it('gives an example in the Bible’s language when it can’t read one', () => {
+    expect(ref('Juan')).toBe('Type a reference like “San Juan 3:16-18” or “Salmos 23”.');
+    expect(parseReference('John', STANDARD_BOOKS)).toEqual({ error: 'Type a reference like “John 3:16-18” or “Psalms 23”.' });
   });
 
   it('reads references written out, with verses listed, or typed on a Chinese keyboard', () => {

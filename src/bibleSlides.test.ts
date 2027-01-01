@@ -321,9 +321,9 @@ describe('long verses', () => {
     ];
     expect(referenceIn('Juan 3:16-18', spanish, STANDARD_BOOKS)).toBe('John 3:16-18');
     expect(referenceIn('Juan 3', spanish, STANDARD_BOOKS)).toBe('John 3');
-    // Already readable, or not a reference at all: left as typed.
+    expect(referenceIn('John 3:16', STANDARD_BOOKS, spanish)).toBe('Juan 3:16');
+    // Typed for short, or not a reference at all: left as typed.
     expect(referenceIn('Jn 3:16', spanish, STANDARD_BOOKS)).toBe('Jn 3:16');
-    expect(referenceIn('John 3:16', STANDARD_BOOKS, spanish)).toBe('John 3:16');
     expect(referenceIn('Hechos 2', spanish, STANDARD_BOOKS)).toBe('Hechos 2');
   });
 
