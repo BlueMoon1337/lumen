@@ -69,6 +69,17 @@ describe('opening a PowerPoint file', () => {
     expect(types).toEqual(['image/jpeg', 'image/x-wmf', 'image/x-emz', undefined]);
   });
 
+  it('hands a phone’s photo over without its note to turn it, which PowerPoint doesn’t go by', async () => {
+    // FF D8, then EXIF data with one note: Orientation (0x112), 6.
+    const photo = (turn: number) =>
+      new Uint8Array([
+        ...[0xff, 0xd8, 0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 42, 0, 0, 0, 8],
+        ...[0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0, 0xff, 0xda, 0, 2],
+      ]);
+    const { picture } = await openDeckFile(fileOf(powerPoint({ more: { 'ppt/media/photo.jpeg': photo(6) } })));
+    expect(new Uint8Array(await (await picture('ppt/media/photo.jpeg'))!.arrayBuffer())).toEqual(photo(1));
+  });
+
   it('lays a picture out in tiles as large as its own file says', async () => {
     const scale = async (image: Uint8Array<ArrayBuffer>) => {
       const { deck } = await openDeckFile(fileOf(powerPoint({ fill: '<a:tile sx="100000" sy="100000"/>', image })));

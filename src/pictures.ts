@@ -14,13 +14,52 @@ export interface Drawing {
 export type Picture = CanvasImageSource | Drawing;
 
 /**
+ * Where a photo (JPEG) notes how it's to be turned to stand upright, from 1 (as it is) to 8, or null
+ * if it doesn't: a camera, or a phone held upright, keeps what it saw lying on its side, with a note
+ * ("Orientation", in its EXIF data) for whoever shows it.
+ */
+function turnNote(photo: Uint8Array): { turn: number; at: number; little: boolean } | null {
+  const view = new DataView(photo.buffer, photo.byteOffset, photo.byteLength);
+  const end = photo.length;
+  if (end < 4 || view.getUint16(0) !== 0xffd8) return null;
+  // Its parts, each with a mark and its length, until the picture itself.
+  for (let i = 2; i + 4 <= end && photo[i] === 0xff && photo[i + 1] !== 0xda; i += 2 + view.getUint16(i + 2)) {
+    const exif = photo[i + 1] === 0xe1 && i + 18 <= end && view.getUint32(i + 4) === 0x45786966;
+    if (!exif) continue;
+    const start = i + 10;
+    const little = view.getUint16(start) === 0x4949;
+    const list = start + view.getUint32(start + 4, little);
+    const count = list + 2 <= end ? view.getUint16(list, little) : 0;
+    for (let at = list + 2; at < list + 2 + count * 12 && at + 12 <= end; at += 12)
+      if (view.getUint16(at, little) === 0x112) return { turn: view.getUint16(at + 8, little), at: at + 8, little };
+    return null;
+  }
+  return null;
+}
+
+/**
+ * A picture out of a PowerPoint file, which shows a photo as its camera kept it, whatever its note
+ * says (PowerPoint turns the picture on the slide instead): without the note, which the web view
+ * would go by, and turn the photo twice. It's changed in place.
+ */
+export function withoutTurn(picture: Uint8Array): Uint8Array {
+  const note = turnNote(picture);
+  if (note) new DataView(picture.buffer, picture.byteOffset).setUint16(note.at, 1, note.little);
+  return picture;
+}
+
+/** Whether the web view has to be asked with an <img> for a photo upright: Safari's other way leaves it lying before 16.4 (which has the first OffscreenCanvas, too). */
+const needsTurning = async (blob: Blob) =>
+  typeof OffscreenCanvas === 'undefined' && (turnNote(new Uint8Array(await blob.slice(0, 1 << 18).arrayBuffer()))?.turn ?? 1) !== 1;
+
+/**
  * A picture ready to draw, or null if it can't be (PICT, say). An SVG, and a format the web view
  * only knows in a page (TIFF, on a Mac), is decoded by an <img>.
  */
 export async function decodeImage(blob: Blob): Promise<ImageBitmap | HTMLImageElement | null> {
   if (blob.type !== 'image/svg+xml')
     try {
-      return await createImageBitmap(blob);
+      if (!(await needsTurning(blob))) return await createImageBitmap(blob);
     } catch {
       // Tried as an <img>, below.
     }

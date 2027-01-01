@@ -2,7 +2,17 @@ import { gzipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestCanvas, TestImageData } from './metafile/testCanvas';
 import { i16, i32, old, wmf } from './metafile/testFiles';
-import { canvasBlob, canvasFile, decodePicture, picturesInTurn, pictureShelf, releaseImage, type Drawing } from './pictures';
+import {
+  canvasBlob,
+  canvasFile,
+  decodeImage,
+  decodePicture,
+  picturesInTurn,
+  pictureShelf,
+  releaseImage,
+  withoutTurn,
+  type Drawing,
+} from './pictures';
 
 describe('pictures for slides drawn one after another', () => {
   const picture = (name: string) => ({ name }) as unknown as CanvasImageSource;
@@ -168,6 +178,60 @@ describe('opening a picture for a slide', () => {
     expect(art.close).toHaveBeenCalledOnce();
     // An <img> has nothing to let go of.
     expect(img.close).not.toHaveBeenCalled();
+  });
+});
+
+describe('a phone’s photo, lying on its side with a note to turn it', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A JPEG as far as its EXIF data, which has the note third of four: as an iPhone (MM) or a Windows program (II) writes it. */
+  const photo = (turn: number, order: 'II' | 'MM' = 'MM') => {
+    const little = order === 'II';
+    const u16 = (n: number, le = little) => (le ? [n & 255, n >> 8] : [n >> 8, n & 255]);
+    const u32 = (n: number) => (little ? [...u16(n), 0, 0] : [0, 0, ...u16(n)]);
+    const entry = (tag: number, value: number) => [...u16(tag), ...u16(3), ...u32(1), ...u16(value), 0, 0];
+    const list = [...u16(4), ...entry(0x10f, 9), ...entry(0x110, 9), ...entry(0x112, turn), ...entry(0x128, 2), ...u32(0)];
+    const exif = [0x45, 0x78, 0x69, 0x66, 0, 0, ...[...order].map((c) => c.charCodeAt(0)), ...u16(42), ...u32(8), ...list];
+    const jfif = [0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
+    return new Uint8Array([0xff, 0xd8, ...jfif, 0xff, 0xe1, ...u16(exif.length + 2, false), ...exif, 0xff, 0xda, 0, 2, 1, 2, 3]);
+  };
+
+  it('is as the camera kept it in a PowerPoint file, which turns the picture itself', () => {
+    for (const order of ['II', 'MM'] as const) expect(withoutTurn(photo(6, order))).toEqual(photo(1, order));
+    // In a file whose pictures are parts of one stretch of memory.
+    const whole = new Uint8Array([9, 9, 9, ...photo(3)]);
+    expect(withoutTurn(whole.subarray(3))).toEqual(photo(1));
+    expect([...whole.subarray(0, 3)]).toEqual([9, 9, 9]);
+  });
+
+  it('is left alone when it says nothing of it, is cut short, or is no photo', () => {
+    const plain = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 1, 0x12, 3]);
+    for (const bytes of [plain, new Uint8Array(0), new Uint8Array(300).fill(0xff), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4])])
+      expect(withoutTurn(bytes.slice())).toEqual(bytes);
+    const turned = photo(6);
+    for (let length = 0; length < turned.length; length++) {
+      const cut = turned.slice(0, length);
+      expect(withoutTurn(cut.slice()).length).toBe(length);
+    }
+  });
+
+  it('stands upright in an older Safari too, whose quicker way to read a picture leaves it lying', async () => {
+    const lying = { lying: true };
+    vi.stubGlobal('createImageBitmap', async () => lying);
+    vi.stubGlobal(
+      'Image',
+      class {
+        src = '';
+        decode = async () => {};
+      },
+    );
+    const blob = (turn: number) => new Blob([photo(turn) as BlobPart], { type: 'image/jpeg' });
+    vi.stubGlobal('OffscreenCanvas', undefined);
+    expect(await decodeImage(blob(6))).toBeInstanceOf(Image);
+    expect(await decodeImage(blob(1))).toBe(lying);
+    // From Safari 16.4 on, and in Chromium, it turns it as well.
+    vi.stubGlobal('OffscreenCanvas', class {});
+    expect(await decodeImage(blob(6))).toBe(lying);
   });
 });
 

@@ -6,6 +6,7 @@
 import type { Deck } from './deck';
 import { fitWords } from './deckRender';
 import { parsePptx } from './import/pptx';
+import { withoutTurn } from './pictures';
 import { bytesOf, filePart, readZip } from './zip';
 
 export interface DeckFile {
@@ -70,7 +71,7 @@ export async function openDeckFile(file: Blob): Promise<DeckFile> {
         picture: async (path) => {
           const type = TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
           const picture = type && (await zip.get(path)?.());
-          return picture ? new Blob([await bytesOf(picture)], { type }) : null;
+          return picture ? new Blob([withoutTurn(await bytesOf(picture)) as BlobPart], { type }) : null;
         },
       };
     await read([...new Set(missed)]);
