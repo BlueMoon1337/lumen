@@ -1,7 +1,7 @@
 /**
  * A canvas for tests, which run where there's none. It remembers what's drawn on it, and can say
- * what color any dot is. Lines have round ends and no dashes here, whatever was asked for (`lines`
- * has that), and text isn't drawn but kept in `texts`.
+ * what color any dot is, shadows and ways of mixing colors included. Lines have round ends and no
+ * dashes here, whatever was asked for (`lines` has that), and text isn't drawn but kept in `texts`.
  */
 import { IDENTITY, inverse, joined, moved, type Matrix, type Point } from './geometry';
 
@@ -35,6 +35,23 @@ function over(top: Rgba, below: Rgba): Rgba {
   const mix = (i: number) => Math.round((top[i] * a + below[i] * b * (1 - a)) / all);
   return [mix(0), mix(1), mix(2), Math.round(all * 255)];
 }
+
+/** How what's drawn is mixed with what's there, by the canvas's names for it. */
+const MIXES: Record<string, (top: Rgba, below: Rgba) => Rgba> = {
+  copy: (top) => top,
+  'source-over': over,
+  'source-in': ([r, g, b, a], below) => [r, g, b, (a * below[3]) / 255],
+  'source-atop': (top, below) => [...(over(top, [below[0], below[1], below[2], 255]).slice(0, 3) as [number, number, number]), below[3]],
+  'destination-out': (top, [r, g, b, a]) => [r, g, b, a * (1 - top[3] / 255)],
+  multiply: (top, below) => {
+    const share = below[3] / 255;
+    const mix = (i: number) => top[i] * (1 - share + (share * below[i]) / 255);
+    return over([mix(0), mix(1), mix(2), top[3]], below);
+  },
+};
+
+/** Where a blur of width 1 takes its colors from, each as much of it: a bell curve in nine equal parts. */
+const BLUR = [-1.59, -0.97, -0.59, -0.28, 0, 0.28, 0.59, 0.97, 1.59];
 
 class Gradient {
   private readonly stops: [number, Rgba][] = [];
@@ -132,7 +149,10 @@ export class TestPath {
 }
 
 /** What `save` keeps. */
-const STATE = ['m', 'clips', 'fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha', 'font', 'lineCap', 'lineJoin', 'dash'] as const;
+const STATE = [
+  ...(['m', 'clips', 'fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha', 'font', 'lineCap', 'lineJoin', 'dash'] as const),
+  ...(['globalCompositeOperation', 'shadowColor', 'shadowBlur', 'shadowOffsetX', 'shadowOffsetY'] as const),
+];
 
 export class TestContext extends TestPath {
   m: Matrix = IDENTITY;
@@ -145,12 +165,17 @@ export class TestContext extends TestPath {
   lineCap = 'butt';
   lineJoin = 'miter';
   dash: number[] = [];
+  globalCompositeOperation = 'source-over';
+  shadowColor = 'rgba(0, 0, 0, 0)';
+  shadowBlur = 0;
+  shadowOffsetX = 0;
+  shadowOffsetY = 0;
 
   readonly texts: TestText[] = [];
   readonly lines: { width: number; cap: string; join: string; dash: number[] }[] = [];
-  private readonly drawn: { look: Look; replaces: boolean }[] = [];
+  private readonly drawn: { look: Look; how: string }[] = [];
   private readonly saved: Partial<TestContext>[] = [];
-  constructor(private readonly canvas: TestCanvas) {
+  constructor(readonly canvas: TestCanvas) {
     super();
   }
 
@@ -220,10 +245,26 @@ export class TestContext extends TestPath {
     const back = inverse(this.m) ?? IDENTITY;
     const color = typeof style === 'string' ? colorOf(style) : null;
     const paint = look ?? ((x, y) => color ?? (style as Gradient | Pattern).at(...moved(back, x, y)));
+    const inside = (x: number, y: number) => clips.every((within) => within(x, y));
+    const how = this.globalCompositeOperation;
+    const [r, g, b, solid] = colorOf(this.shadowColor);
+    const { shadowBlur, shadowOffsetX, shadowOffsetY } = this;
+    if (solid && (shadowBlur || shadowOffsetX || shadowOffsetY)) {
+      const from = shadowBlur ? BLUR.map((at) => (at * shadowBlur) / 2) : [0];
+      const amount = (x: number, y: number) => (covers(x, y) ? (paint(x, y)?.[3] ?? 0) / 255 : 0);
+      this.drawn.push({
+        how,
+        look: (x, y) => {
+          if (!inside(x, y)) return null;
+          const all = from.flatMap((dx) => from.map((dy) => amount(x - shadowOffsetX + dx, y - shadowOffsetY + dy)));
+          return [r, g, b, (solid * globalAlpha * all.reduce((sum, a) => sum + a, 0)) / all.length];
+        },
+      });
+    }
     this.drawn.push({
-      replaces: false,
+      how,
       look: (x, y) => {
-        if (!covers(x, y) || !clips.every((inside) => inside(x, y))) return null;
+        if (!covers(x, y) || !inside(x, y)) return null;
         const c = paint(x, y);
         return c && [c[0], c[1], c[2], c[3] * globalAlpha];
       },
@@ -285,7 +326,9 @@ export class TestContext extends TestPath {
   createPattern(source: Source, how: string) {
     return new Pattern(source, how === 'repeat');
   }
-  drawImage(source: Source, ...n: number[]) {
+  drawImage(from: Source, ...n: number[]) {
+    // Another canvas as it is now: what's done to it later isn't to be seen.
+    const source = from instanceof TestCanvas ? from.still() : from;
     const [sx, sy, sw, sh] = n.length > 4 ? n : [0, 0, source.width, source.height];
     const [x, y, w, h] = n.length > 4 ? n.slice(4) : [n[0], n[1], n[2] ?? source.width, n[3] ?? source.height];
     const back = inverse(this.m);
@@ -308,13 +351,14 @@ export class TestContext extends TestPath {
   }
   getImageData(x: number, y: number, w: number, h: number) {
     const out = this.createImageData(w, h);
-    for (let i = 0; i < w * h; i++) out.data.set(this.dot(x + (i % w), y + Math.floor(i / w)), i * 4);
+    const dot = this.still();
+    for (let i = 0; i < w * h; i++) out.data.set(dot(x + (i % w), y + Math.floor(i / w)), i * 4);
     return out;
   }
   putImageData({ data, width, height }: TestImageData, left: number, top: number) {
     const dots = data.slice();
     this.drawn.push({
-      replaces: true,
+      how: 'copy',
       look: (x, y) => {
         const [px, py] = [Math.floor(x) - left, Math.floor(y) - top];
         return px >= 0 && py >= 0 && px < width && py < height
@@ -324,14 +368,23 @@ export class TestContext extends TestPath {
     });
   }
 
-  dot(x: number, y: number): Rgba {
-    if (x < 0 || y < 0 || x >= this.canvas.width || y >= this.canvas.height) return NOTHING;
-    let color = NOTHING;
-    for (const { look, replaces } of this.drawn) {
-      const top = look(x + 0.5, y + 0.5);
-      if (top) color = replaces ? top : over(top, color);
-    }
-    return color[3] ? color : NOTHING;
+  /** What colors a dot has with all that's drawn so far. */
+  still() {
+    const drawn = [...this.drawn];
+    const { width, height } = this.canvas;
+    return (x: number, y: number): Rgba => {
+      if (x < 0 || y < 0 || x >= width || y >= height) return NOTHING;
+      let color = NOTHING;
+      for (const { look, how } of drawn) {
+        const top = look(x + 0.5, y + 0.5);
+        // (Drawing into what's there leaves only what's in both.)
+        if (top || how === 'source-in') color = MIXES[how](top ?? NOTHING, color);
+      }
+      return color[3] ? (color.map(Math.round) as Rgba) : NOTHING;
+    };
+  }
+  dot(x: number, y: number) {
+    return this.still()(x, y);
   }
 }
 
@@ -353,5 +406,9 @@ export class TestCanvas implements Source {
   /** The color of a dot: red, green, blue, and how solid it is. */
   dot(x: number, y: number) {
     return this.context.dot(x, y);
+  }
+  /** It as it is now. */
+  still(): Source {
+    return { width: this.width, height: this.height, dot: this.context.still() };
   }
 }

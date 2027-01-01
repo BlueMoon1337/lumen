@@ -16,7 +16,6 @@ import {
   type DeckFill,
   type DeckGeometry,
   type DeckGroup,
-  type DeckShadow,
   type DeckShape,
   type DeckSlide,
   type DeckText,
@@ -26,6 +25,8 @@ import { shapeIn, type ShapeDef } from '../deckShapes';
 import { readingOrder } from '../util';
 import {
   type Ctx,
+  type Effects,
+  effectsOf,
   type Files,
   fillOf,
   hexOf,
@@ -35,11 +36,10 @@ import {
   loadPart,
   type Part,
   pictureIn,
-  shadowOf,
   strokeOf,
+  styleEffects,
   styleFill,
   styleLine,
-  styleShadow,
   themeOf,
 } from './pptxStyle';
 import { tableOf } from './pptxTable';
@@ -188,18 +188,19 @@ const linesOf = (ctx: Ctx, from: Source[]): (LineSource | undefined)[] =>
     return [{ part, ln: path(el, 'spPr', 'ln'), phClr: hexOf(ctx, ref) }, styleLine(ctx, ref)];
   });
 
-/** A shape's own shadow, or its style's; null if it has effects, but no shadow. */
-function shadowFrom(ctx: Ctx, { el }: Source): DeckShadow | null | undefined {
-  const effects = path(el, 'spPr', 'effectLst');
-  return effects ? (shadowOf(ctx, effects) ?? null) : styleShadow(ctx, path(el, 'style', 'effectRef'));
-}
+/** A shape's own effects (an empty list is none), or its style's, or else its placeholder's. */
+const effectsFrom = (ctx: Ctx, from: Source[]): Effects | undefined =>
+  first(from, ({ part, el }) => {
+    const effects = path(el, 'spPr', 'effectLst');
+    return effects ? effectsOf(ctx, part, effects) : styleEffects(ctx, path(el, 'style', 'effectRef'));
+  });
 
 function shapeOf(ctx: Ctx, part: Part, sp: XmlElement, inherit: Inherit): DeckShape | undefined {
   const from = sourcesOf(part, sp, inherit);
   const box = first(from, (s) => xfrmBox(ctx, path(s.el, 'spPr', 'xfrm')));
   if (!box) return undefined;
 
-  // Fill, line and shadow: the shape's own, or its style's (p:style: the theme's, by number), or else
+  // Fill, line and effects: the shape's own, or its style's (p:style: the theme's, by number), or else
   // its placeholder's in the layout and master.
   const ref = (s: Source, name: string) => path(s.el, 'style', name);
   const fill = isOn(sp.attrs.useBgFill)
@@ -209,7 +210,6 @@ function shapeOf(ctx: Ctx, part: Part, sp: XmlElement, inherit: Inherit): DeckSh
         return own === undefined ? styleFill(ctx, ref(s, 'fillRef')) : own;
       });
   const stroke = strokeOf(ctx, linesOf(ctx, from));
-  const shadow = first(from, (s) => shadowFrom(ctx, s));
 
   const ph = placeholderOf(sp);
   const txBody = child(sp, 'txBody');
@@ -242,7 +242,7 @@ function shapeOf(ctx: Ctx, part: Part, sp: XmlElement, inherit: Inherit): DeckSh
     geometry: first(from, (s) => geometryOf(ctx, child(s.el, 'spPr'), box)) ?? RECT,
     fill: fill ?? null,
     stroke,
-    ...(shadow ? { shadow } : {}),
+    ...effectsFrom(ctx, from),
     text,
   };
 }
@@ -255,7 +255,7 @@ function pictureOf(ctx: Ctx, part: Part, pic: XmlElement, inherit: Inherit, box?
   const picture = pictureIn(ctx, part, child(pic, 'blipFill'));
   if (!at || !picture) return undefined;
   const fill = fillOf(ctx, part, child(pic, 'spPr'));
-  const shadow = first(from, (s) => shadowFrom(ctx, s));
+  const { overlay: _overlay, ...effects } = effectsFrom(ctx, from) ?? {};
   return {
     kind: 'picture',
     ...at,
@@ -263,7 +263,7 @@ function pictureOf(ctx: Ctx, part: Part, pic: XmlElement, inherit: Inherit, box?
     geometry: first(from, (s) => geometryOf(ctx, child(s.el, 'spPr'), at)) ?? RECT,
     ...(fill ? { fill } : {}),
     stroke: strokeOf(ctx, linesOf(ctx, from)),
-    ...(shadow ? { shadow } : {}),
+    ...effects,
   };
 }
 

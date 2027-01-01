@@ -7,7 +7,7 @@ import type { DeckBullet, DeckLook, DeckParagraph, DeckRun, DeckText } from '../
 import { hasText, numbered } from '../deckNumbers';
 import { COPPERPLATE } from '../fonts';
 import { composed } from '../util';
-import { colorOf, type Ctx, EMU_PER_PT, fillOf, isOn, type Part, plainColor, shadowOf, strokeOf } from './pptxStyle';
+import { colorOf, type Ctx, effectsOf, EMU_PER_PT, fillOf, isOn, type Part, plainColor, strokeOf } from './pptxStyle';
 import { plainSymbols, symbolBullet } from './symbols';
 import { child, children, descendants, element, local, numAttr, path, type XmlElement } from './xml';
 
@@ -191,7 +191,7 @@ export function textOf(ctx: Ctx, txBody: XmlElement, { part, chain, bodyPrs, fon
       const linkColor = link && !descendants(link, 'hlinkClr').some((c) => c.attrs.val === 'tx') && LINK_COLOR;
       const outline = rp.ln && strokeOf(ctx, [{ part, ln: rp.ln }]);
       const highlight = colorOf(ctx, rp.highlight);
-      const shadow = shadowOf(ctx, rp.effects);
+      const { shadow, glow } = effectsOf(ctx, part, rp.effects);
       return {
         font: fontStack(fontName(ctx, rp.font)),
         size: points(rp.sz ?? 1800),
@@ -207,6 +207,7 @@ export function textOf(ctx: Ctx, txBody: XmlElement, { part, chain, bodyPrs, fon
         ...(outline ? { outline: { color: outline.color, width: outline.width } } : {}),
         ...(highlight ? { highlight } : {}),
         ...(shadow ? { shadow } : {}),
+        ...(glow ? { glow } : {}),
       };
     };
     const runs: DeckRun[] = [];

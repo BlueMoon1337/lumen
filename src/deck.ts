@@ -61,9 +61,18 @@ export interface DeckRecolor {
 
 export interface DeckShadow {
   color: DeckColor;
+  /** As a canvas and CSS count it. */
   blur: number;
   dx: number;
   dy: number;
+  /** How large it is beside what casts it, and the spot where the two meet, as fractions of its box. */
+  size?: { x: number; y: number; at: { x: number; y: number } };
+}
+
+/** Light around something: nearly solid beside it, and gone at its radius. */
+export interface DeckGlow {
+  color: DeckColor;
+  radius: number;
 }
 
 export interface DeckArrow {
@@ -104,6 +113,7 @@ export interface DeckRun {
   outline?: Pick<DeckStroke, 'color' | 'width'>;
   highlight?: DeckColor;
   shadow?: DeckShadow;
+  glow?: DeckGlow;
   /** A line break (<a:br/>), rather than text. */
   br?: boolean;
 }
@@ -199,18 +209,26 @@ interface DeckBox {
   placeholder?: string;
 }
 
-export interface DeckShape extends DeckBox {
+interface DeckEffects {
+  shadow?: DeckShadow;
+  glow?: DeckGlow;
+  /** The shadow that what's around it casts on it, as on something cut out. */
+  innerShadow?: DeckShadow;
+}
+
+export interface DeckShape extends DeckBox, DeckEffects {
   kind: 'shape';
   geometry: DeckGeometry;
   fill: DeckFill | null;
+  /** Another fill, mixed with that one. */
+  overlay?: { fill: DeckFill; blend: GlobalCompositeOperation };
   stroke: DeckStroke | null;
-  shadow?: DeckShadow;
   /** A table cell's own lines at its sides (left, top, right, bottom). */
   borders?: { l?: DeckStroke; t?: DeckStroke; r?: DeckStroke; b?: DeckStroke };
   text?: DeckText;
 }
 
-export interface DeckPicture extends DeckBox {
+export interface DeckPicture extends DeckBox, DeckEffects {
   kind: 'picture';
   /** The picture's path in the file (ppt/media/image3.png), or "media:<id>" for one stored in Lumen. */
   image: string;
@@ -221,7 +239,6 @@ export interface DeckPicture extends DeckBox {
   /** What shows behind a picture that's partly see-through. */
   fill?: DeckFill;
   stroke: DeckStroke | null;
-  shadow?: DeckShadow;
 }
 
 export interface DeckGroup extends DeckBox {

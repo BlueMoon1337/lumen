@@ -4,7 +4,7 @@
  * of those, which shapes and backgrounds name by number. See src/import/pptx.ts, which reads the
  * slides with these.
  */
-import type { DeckArrow, DeckColor, DeckFill, DeckRecolor, DeckShadow, DeckStroke, DeckTile } from '../deck';
+import type { DeckArrow, DeckColor, DeckFill, DeckRecolor, DeckShadow, DeckShape, DeckStroke, DeckTile } from '../deck';
 import { attrOf, child, children, element, local, numAttr, parseXml, path, type XmlElement } from './xml';
 
 export const EMU_PER_PT = 12700;
@@ -414,17 +414,25 @@ function recolorOf(ctx: Ctx, blip: XmlElement, phClr?: string): DeckRecolor | un
   return Object.keys(out).length ? out : undefined;
 }
 
+/** The spot of a box that PowerPoint calls tl, t, tr, l, ctr, r, bl, b or br, as fractions of it. */
+function spotOf(name: string): { x: number; y: number } {
+  return {
+    x: /l$/.test(name) ? 0 : /r$/.test(name) && name !== 'ctr' ? 1 : 0.5,
+    y: /^t/.test(name) ? 0 : /^b/.test(name) ? 1 : 0.5,
+  };
+}
+
 function tileOf(ctx: Ctx, tile: XmlElement, image: string): DeckTile {
   // A picture is as large as its resolution makes it, on the slide's own inches.
   const pixel = (914400 / pictureDpi(ctx.files.get(image))) * ctx.scale;
-  const align = tile.attrs.algn ?? 'tl';
+  const align = spotOf(tile.attrs.algn ?? 'tl');
   return {
     scaleX: ((numAttr(tile, 'sx') ?? 100000) / 100000) * pixel,
     scaleY: ((numAttr(tile, 'sy') ?? 100000) / 100000) * pixel,
     x: (numAttr(tile, 'tx') ?? 0) * ctx.scale,
     y: (numAttr(tile, 'ty') ?? 0) * ctx.scale,
-    alignX: /l$/.test(align) ? 0 : /r$/.test(align) && align !== 'ctr' ? 1 : 0.5,
-    alignY: /^t/.test(align) ? 0 : /^b/.test(align) ? 1 : 0.5,
+    alignX: align.x,
+    alignY: align.y,
   };
 }
 
@@ -528,24 +536,56 @@ export function strokeOf(ctx: Ctx, sources: (LineSource | undefined)[]): DeckStr
   };
 }
 
-/** A shape's, picture's or words' shadow from its effects. A glow is one on every side. */
-export function shadowOf(ctx: Ctx, effects: XmlElement | undefined, phClr?: string): DeckShadow | undefined {
-  const cast = child(effects, 'outerShdw');
-  // One that lies on the ground (squashed or slanted) isn't drawn.
-  const flat = cast && (numAttr(cast, 'sy') ?? 100000) > 80000 && !numAttr(cast, 'kx') && !numAttr(cast, 'ky');
-  const el = flat ? cast : child(effects, 'glow');
+function shadowOf(ctx: Ctx, el: XmlElement | undefined, phClr?: string): DeckShadow | undefined {
   const color = colorOf(ctx, el, phClr);
   if (!el || !color) return undefined;
   const direction = ((numAttr(el, 'dir') ?? 0) / 60000 / 180) * Math.PI;
   const distance = (numAttr(el, 'dist') ?? 0) * ctx.scale;
+  const [x, y] = ['sx', 'sy'].map((a) => (numAttr(el, a) ?? 100000) / 100000);
   return {
     color,
-    blur: (numAttr(el, 'blurRad') ?? numAttr(el, 'rad') ?? 0) * ctx.scale,
+    // PowerPoint's number is how far it reaches, which for a canvas takes two thirds of it.
+    blur: ((numAttr(el, 'blurRad') ?? 0) * ctx.scale * 2) / 3,
     dx: distance * Math.cos(direction),
     dy: distance * Math.sin(direction),
+    ...(x !== 1 || y !== 1 ? { size: { x, y, at: spotOf(el.attrs.algn ?? 'b') } } : {}),
+  };
+}
+
+/** How one fill is mixed with another, by PowerPoint's names for it. */
+const BLENDS: Record<string, GlobalCompositeOperation> = {
+  over: 'source-over',
+  mult: 'multiply',
+  screen: 'screen',
+  darken: 'darken',
+  lighten: 'lighten',
+};
+
+export type Effects = Pick<DeckShape, 'shadow' | 'glow' | 'innerShadow' | 'overlay'>;
+
+/** What a shape's, picture's or words' effects (a:effectLst) add to it. */
+export function effectsOf(ctx: Ctx, part: Part | undefined, effects: XmlElement | undefined, phClr?: string): Effects {
+  const cast = child(effects, 'outerShdw');
+  // One that lies on the ground (squashed or slanted) isn't drawn.
+  const flat = (numAttr(cast, 'sy') ?? 100000) > 80000 && !numAttr(cast, 'kx') && !numAttr(cast, 'ky');
+  const shadow = flat && shadowOf(ctx, cast, phClr);
+  const inner = shadowOf(ctx, child(effects, 'innerShdw'), phClr);
+  const light = child(effects, 'glow');
+  const color = colorOf(ctx, light, phClr);
+  const over = child(effects, 'fillOverlay');
+  const [fill, blend] = [fillOf(ctx, part, over, phClr), BLENDS[over?.attrs.blend ?? '']];
+  return {
+    ...(shadow ? { shadow } : {}),
+    ...(color ? { glow: { color, radius: (numAttr(light, 'rad') ?? 0) * ctx.scale } } : {}),
+    // Its direction is the side it's on, from where it falls the other way.
+    ...(inner ? { innerShadow: { ...inner, dx: 0 - inner.dx, dy: 0 - inner.dy } } : {}),
+    ...(fill && blend ? { overlay: { fill, blend } } : {}),
   };
 }
 
 /** The theme's effects that a style names by number (effectRef). */
-export const styleShadow = (ctx: Ctx, ref: XmlElement | undefined): DeckShadow | undefined =>
-  shadowOf(ctx, child(ctx.theme.styles.effectStyleLst?.[(numAttr(ref, 'idx') ?? 0) - 1], 'effectLst'), hexOf(ctx, ref));
+export function styleEffects(ctx: Ctx, ref: XmlElement | undefined): Effects | undefined {
+  const { styles, part } = ctx.theme;
+  const effects = child(styles.effectStyleLst?.[(numAttr(ref, 'idx') ?? 0) - 1], 'effectLst');
+  return effects && effectsOf(ctx, part, effects, hexOf(ctx, ref));
+}

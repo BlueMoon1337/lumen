@@ -121,7 +121,7 @@ describe('PowerPoint’s words', () => {
       highlight: 'rgba(255, 255, 0, 1)',
     });
     const cast = `<a:effectLst><a:outerShdw blurRad="${px(4)}" dist="${px(3)}" dir="0"><a:srgbClr val="000000"/></a:outerShdw></a:effectLst>`;
-    expect(run(cast).shadow).toEqual({ color: 'rgba(0, 0, 0, 1)', blur: 4, dx: 3, dy: 0 });
+    expect(run(cast).shadow).toEqual({ color: 'rgba(0, 0, 0, 1)', blur: expect.closeTo(4 / 1.5), dx: 3, dy: 0 });
     // No fill leaves only the outline; a gradient is shown as its middle.
     expect(run('<a:noFill/>').color).toBe('rgba(0, 0, 0, 0)');
     const stops = '<a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs>';
@@ -194,7 +194,7 @@ describe('PowerPoint’s shapes', () => {
     expect(look('', styled(1, 1, 1))).toMatchObject({
       fill: { kind: 'solid', color: blue },
       stroke: { color: blue, width: 4 },
-      shadow: { color: 'rgba(0, 0, 0, 0.4)', blur: 10, dx: expect.closeTo(0), dy: 5 },
+      shadow: { color: 'rgba(0, 0, 0, 0.4)', blur: expect.closeTo(10 / 1.5), dx: expect.closeTo(0), dy: 5 },
     });
     const shaded = look('', styled(2, 0, 0)).fill as DeckFill & { kind: 'gradient' };
     expect(shaded).toMatchObject({ kind: 'gradient', angle: 90 });
@@ -207,6 +207,34 @@ describe('PowerPoint’s shapes', () => {
       stroke: null,
     });
     expect(look('<a:effectLst/>', styled(1, 1, 1)).shadow).toBeUndefined();
+  });
+
+  it('have glows, shadows cast on them, and fills mixed with theirs', () => {
+    const black = '<a:srgbClr val="000000"><a:alpha val="40000"/></a:srgbClr>';
+    const look = (effects: string) => only(shape(`${box}${solid('FFFFFF')}<a:effectLst>${effects}</a:effectLst>`));
+    const glow = `<a:glow rad="${px(20)}"><a:schemeClr val="accent2"/></a:glow>`;
+    expect(look(glow)).toMatchObject({ glow: { color: 'rgba(237, 125, 49, 1)', radius: 20 } });
+    expect(look(glow)).not.toHaveProperty('shadow');
+    // With a glow, a shadow's there too, unless it lies on the ground.
+    const cast = (attrs = '') => `<a:outerShdw blurRad="${px(10)}" dist="${px(5)}" dir="0" ${attrs}>${black}</a:outerShdw>`;
+    expect(look(glow + cast())).toMatchObject({ glow: { radius: 20 }, shadow: { blur: expect.closeTo(10 / 1.5), dx: 5, dy: 0 } });
+    expect(look(cast()).shadow).not.toHaveProperty('size');
+    expect(look(cast('sx="102000" sy="110000" algn="tr"')).shadow).toMatchObject({ size: { x: 1.02, y: 1.1, at: { x: 1, y: 0 } } });
+    expect(look(cast('sx="102000" algn="ctr"')).shadow).toMatchObject({ size: { x: 1.02, y: 1, at: { x: 0.5, y: 0.5 } } });
+    expect(look(glow + cast('sy="23000" kx="1200000"'))).not.toHaveProperty('shadow');
+    // "Inside Top" falls down from the top side.
+    expect(look(`<a:innerShdw blurRad="${px(8)}" dist="${px(4)}" dir="16200000">${black}</a:innerShdw>`).innerShadow).toEqual({
+      color: 'rgba(0, 0, 0, 0.4)',
+      blur: expect.closeTo(8 / 1.5),
+      dx: expect.closeTo(0),
+      dy: 4,
+    });
+    expect(look(`<a:fillOverlay blend="mult">${solid('FFFF00')}</a:fillOverlay>`).overlay).toEqual({
+      fill: { kind: 'solid', color: 'rgba(255, 255, 0, 1)' },
+      blend: 'multiply',
+    });
+    // Words have a glow of their own.
+    expect(run(`<a:effectLst>${glow}</a:effectLst>`).glow).toEqual({ color: 'rgba(237, 125, 49, 1)', radius: 20 });
   });
 
   it('have gradients mixed as PowerPoint mixes them', () => {

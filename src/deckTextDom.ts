@@ -4,7 +4,7 @@
  * back as it was, also what a browser has no formatting for. Formatting the browser applies while
  * editing (bold, italic, a color on the selection) comes back as runs with that formatting.
  */
-import type { DeckLook, DeckParagraph, DeckRun, DeckShadow, DeckText } from './deck';
+import type { DeckLook, DeckParagraph, DeckRun, DeckText } from './deck';
 import { hasText, numbered } from './deckNumbers';
 
 type Css = Record<string, string | number | false | undefined>;
@@ -14,7 +14,12 @@ function style(el: HTMLElement, css: Css) {
   for (const [name, value] of Object.entries(css)) if (value) el.style.setProperty(name, String(value));
 }
 
-const shadowCss = (s: DeckShadow | undefined, scale = 1) => s && `${s.dx * scale}px ${s.dy * scale}px ${s.blur * scale}px ${s.color}`;
+/** Words' shadow, and their glow: about what src/deckRender.ts makes of it. */
+type Cast = Pick<DeckLook, 'shadow' | 'glow'>;
+const shadowCss = ({ shadow: s, glow: g }: Cast) =>
+  [s && `${s.dx}px ${s.dy}px ${s.blur}px ${s.color}`, ...Array<string | undefined>(3).fill(g && `0 0 ${g.radius * 0.72}px ${g.color}`)]
+    .filter(Boolean)
+    .join(', ');
 
 /** CSS for words, at the box's shrink-to-fit scale. */
 const lookCss = (r: DeckLook, scale: number): Css => ({
@@ -32,7 +37,7 @@ const lookCss = (r: DeckLook, scale: number): Css => ({
   'line-height': r.baseline && '0',
   'background-color': r.highlight,
   '-webkit-text-stroke': r.outline && `${r.outline.width}px ${r.outline.color}`,
-  'text-shadow': shadowCss(r.shadow),
+  'text-shadow': shadowCss(r),
 });
 
 /** A paragraph's own look as CSS: alignment, indents, bullet and spacing, as src/deckRender.ts sets them. */
@@ -124,7 +129,7 @@ function emptyLook(t: DeckText, i: number): DeckLook {
 }
 
 /** Puts a box's text in the element it's edited in: a <div> for each paragraph, a <span> for each run. */
-export function showText(root: HTMLElement, t: DeckText, shadow?: DeckShadow) {
+export function showText(root: HTMLElement, t: DeckText, cast: Cast = {}) {
   const made: [HTMLElement, DeckLook][] = [];
   const words = (look: DeckLook, content: string | Node) => {
     const el = document.createElement('span');
@@ -147,7 +152,7 @@ export function showText(root: HTMLElement, t: DeckText, shadow?: DeckShadow) {
   // Words that end up outside of any line (typed after deleting them all, say) look like the first ones.
   const first = made[0]?.[1] ?? PLAIN_LOOK;
   const { font, size, bold, italic, color } = first;
-  style(root, { ...lookCss({ ...PLAIN_LOOK, font, size, bold, italic, color }, t.fontScale), 'text-shadow': shadowCss(shadow) });
+  style(root, { ...lookCss({ ...PLAIN_LOOK, font, size, bold, italic, color }, t.fontScale), 'text-shadow': shadowCss(cast) });
   made.push([root, first]);
   for (const [el, look] of made) el.dataset.look = JSON.stringify({ look, shown: shownLook(el, root) } satisfies Made);
   showBullets(root);

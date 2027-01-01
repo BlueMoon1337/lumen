@@ -483,9 +483,9 @@ Use **File ▸ Import ▸ PowerPoint or Keynote…**, **Import ▸ File…**, or
 
 - **PowerPoint (`.pptx`, `.ppsx`, `.pptm`, `.ppsm`)**, from PowerPoint, Google Slides or Keynote's export, on any computer. Lumen reads the file and draws each slide as a 1920×1080 picture:
   - the slide master's and layout's shapes, and backgrounds (colors, gradients, patterns, pictures);
-  - all of PowerPoint's built-in shapes and those drawn by hand, with their fills, lines, arrowheads and shadows; groups; pictures with their crops and color changes, clip art (WMF and EMF) among them;
+  - all of PowerPoint's built-in shapes and those drawn by hand, with their fills, lines, arrowheads, shadows and glows; groups; pictures with their crops and color changes, clip art (WMF and EMF) among them;
   - tables in their style, SmartArt, and the pictures of Excel sheets and other embedded objects;
-  - text with its fonts, sizes, colors, outlines, highlights and shadows, bullets and numbering, tabs, columns, spacing and alignment, also on its side.
+  - text with its fonts, sizes, colors, outlines, highlights, shadows and glows, bullets and numbering, tabs, columns, spacing and alignment, also on its side.
 
   Animations, videos and charts aren't drawn, nor pictures in the old Mac format (PICT) or, except on a Mac, TIFF. Lumen says so when a presentation has some, and what to do: paste them back in as pictures in PowerPoint. Fonts the computer doesn't have fall back to similar ones (install the presentation's fonts for the closest match). A slide that isn't 16:9 sits in the middle on black.
 

@@ -10,6 +10,7 @@ import type {
   DeckArrow,
   DeckElement,
   DeckFill,
+  DeckGlow,
   DeckParagraph,
   DeckPath,
   DeckRecolor,
@@ -35,9 +36,10 @@ type Size = Pick<Deck, 'width' | 'height'> & { transparent?: boolean };
 interface Scene extends Size {
   images: Images;
   background: DeckFill | null;
-  /** Where the slide itself is on the canvas. */
-  base: DOMMatrix;
 }
+
+/** Where the slide itself is on each canvas it's drawn on. */
+const places = new WeakMap<Ctx, [number, number, number, number, number, number]>();
 
 /** The paths of the pictures slides use (pictures, picture fills, picture backgrounds). */
 export function deckImagePaths(slides: DeckSlide[]): Set<string> {
@@ -47,6 +49,7 @@ export function deckImagePaths(slides: DeckSlide[]): Set<string> {
       if (e.kind === 'group') return walk(e.children);
       if (e.kind === 'picture') paths.add(e.image);
       if (e.fill?.kind === 'image') paths.add(e.fill.image);
+      if (e.kind === 'shape' && e.overlay?.fill.kind === 'image') paths.add(e.overlay.fill.image);
     });
   for (const s of slides) {
     if (s.background?.kind === 'image') paths.add(s.background.image);
@@ -66,8 +69,29 @@ interface End {
   angle: number;
 }
 
+/** How far something that's drawn goes each way. */
+interface Edges {
+  l: number;
+  t: number;
+  r: number;
+  b: number;
+}
+
+/** The edges around some of these, and `room` more on every side. */
+const edgesAround = (all: Edges[], room = 0): Edges =>
+  all.reduce(
+    (a, e) => ({
+      l: Math.min(a.l, e.l - room),
+      t: Math.min(a.t, e.t - room),
+      r: Math.max(a.r, e.r + room),
+      b: Math.max(a.b, e.b + room),
+    }),
+    { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity },
+  );
+
 interface Outline {
   path: Path2D;
+  edges: Edges;
   fill: boolean;
   stroke: boolean;
   shade?: number;
@@ -79,6 +103,16 @@ function outlineOf(dp: DeckPath, w: number, h: number): Outline {
   const sx = dp.w ? w / dp.w : 1;
   const sy = dp.h ? h / dp.h : 1;
   const path = new Path2D();
+  const edges = edgesAround([]);
+  /** Goes as far as these points: a curve stays within its own ones. */
+  const reach = (...points: number[][]) => {
+    for (const [x, y] of points) {
+      edges.l = Math.min(edges.l, x);
+      edges.t = Math.min(edges.t, y);
+      edges.r = Math.max(edges.r, x);
+      edges.b = Math.max(edges.b, y);
+    }
+  };
   let at = [0, 0];
   let from = at;
   let first: End | undefined;
@@ -86,6 +120,7 @@ function outlineOf(dp: DeckPath, w: number, h: number): Outline {
   /** Moves on to the last of these points, a curve's own on the way giving its direction. */
   const along = (...points: number[][]) => {
     const all = [at, ...points];
+    reach(...all);
     const end = all[all.length - 1];
     const apart = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.01;
     const next = all.find((p) => apart(p, at));
@@ -128,6 +163,7 @@ function outlineOf(dp: DeckPath, w: number, h: number): Outline {
           oy + ry * Math.sin(t) + on * Math.cos(t) * ry * Math.sign(c.swAng),
         ];
         const end = point(t2);
+        reach([ox - rx, oy - ry], [ox + rx, oy + ry]);
         if (rx && ry) path.ellipse(ox, oy, rx, ry, 0, t1, t2, c.swAng < 0);
         else path.lineTo(end[0], end[1]);
         along(point(t1, 1), point(t2, -1), end);
@@ -140,7 +176,7 @@ function outlineOf(dp: DeckPath, w: number, h: number): Outline {
     }
   }
   const open = first && last && !dp.commands.some((c) => c.op === 'Z');
-  return { path, fill: dp.fill, stroke: dp.stroke, shade: dp.shade, ...(open ? { ends: [first!, last!] } : {}) };
+  return { path, edges, fill: dp.fill, stroke: dp.stroke, shade: dp.shade, ...(open ? { ends: [first!, last!] } : {}) };
 }
 
 /** The outline a picture is cut to. */
@@ -272,7 +308,8 @@ function applyFill(ctx: Ctx, fill: DeckFill, w: number, h: number, scene: Scene,
   ctx.save();
   if (path) ctx.clip(path);
   if (fill.kind === 'background') {
-    ctx.setTransform(scene.base);
+    const place = places.get(ctx);
+    if (place) ctx.setTransform(...place);
     drawBackground(ctx, scene);
   } else {
     if (fill.alpha !== undefined) ctx.globalAlpha *= fill.alpha;
@@ -304,22 +341,125 @@ function drawBackground(ctx: Ctx, scene: Scene) {
   if (scene.background) applyFill(ctx, scene.background, scene.width, scene.height, scene);
 }
 
-/** Draws only the shadow of what `draw` draws: that itself is moved out of sight, and its shadow back. */
-function castShadow(ctx: Ctx, shadow: DeckShadow | undefined, draw: () => void) {
+// ---- Shadows and glows ------------------------------------------------------------------------
+
+/** How far away something's drawn of which only the shadow is to be seen. */
+const FAR = 1e4;
+
+const scaleOf = ({ a, b, c, d }: DOMMatrix) => Math.sqrt(Math.abs(a * d - b * c));
+
+/**
+ * Draws only the shadow of what `draw` draws: that itself is moved out of sight, and its shadow back.
+ * The shadow of a box can be larger or smaller than it is; that of words is always as large.
+ */
+function castShadow(ctx: Ctx, shadow: DeckShadow | undefined, draw: () => void, box?: { w: number; h: number }) {
   if (!shadow) return;
-  const far = 1e4;
   const m = ctx.getTransform();
   // A canvas leaves its shadows as they are when it's scaled.
-  const scale = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+  const scale = scaleOf(m);
   ctx.save();
   ctx.shadowColor = shadow.color;
   ctx.shadowBlur = shadow.blur * scale;
-  ctx.shadowOffsetX = shadow.dx * scale + far;
+  ctx.shadowOffsetX = shadow.dx * scale + FAR;
   ctx.shadowOffsetY = shadow.dy * scale;
   ctx.fillStyle = '#000';
-  ctx.setTransform(m.a, m.b, m.c, m.d, m.e - far, m.f);
+  ctx.setTransform(m.a, m.b, m.c, m.d, m.e - FAR, m.f);
+  if (shadow.size && box) {
+    const { x, y, at } = shadow.size;
+    ctx.translate(at.x * box.w, at.y * box.h);
+    ctx.scale(x, y);
+    ctx.translate(-at.x * box.w, -at.y * box.h);
+  }
   draw();
   ctx.restore();
+}
+
+/** A canvas for a part of another one, and where that part is on it. */
+interface Sheet {
+  canvas: HTMLCanvasElement;
+  x: number;
+  y: number;
+}
+
+/** The part of a canvas, in whole dots, that what's drawn within these edges is on, and `room` more on every side. */
+function partOf(ctx: Ctx, { l, t, r, b }: Edges, room = 0) {
+  const m = ctx.getTransform();
+  const corners = [
+    [l, t],
+    [r, t],
+    [r, b],
+    [l, b],
+  ].map(([x, y]) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f]);
+  const more = room * scaleOf(m) + 1;
+  const [left, top] = [0, 1].map((i) => Math.max(0, Math.floor(Math.min(...corners.map((c) => c[i])) - more)));
+  const [right, bottom] = [ctx.canvas.width, ctx.canvas.height].map((end, i) =>
+    Math.min(end, Math.ceil(Math.max(...corners.map((c) => c[i])) + more)),
+  );
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** Another canvas for that part of this one, where `draw` draws to the same places. None if nothing of it can be seen. */
+function sheetFor(ctx: Ctx, { x, y, w, h }: ReturnType<typeof partOf>, draw: (sheet: Ctx) => void): Sheet | null {
+  if (!(w > 0 && h > 0)) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const sheet = canvas.getContext('2d');
+  if (!sheet) return null;
+  const m = ctx.getTransform();
+  sheet.setTransform(m.a, m.b, m.c, m.d, m.e - x, m.f - y);
+  const place = places.get(ctx);
+  if (place) places.set(sheet, [place[0], place[1], place[2], place[3], place[4] - x, place[5] - y]);
+  draw(sheet);
+  return { canvas, x, y };
+}
+
+/** Puts a sheet on the canvas it was made for, whose place on it is `dx` across, and lets go of it. */
+function putSheet(ctx: Ctx, sheet: Sheet | null, dx = 0) {
+  if (!sheet) return;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, dx, 0);
+  ctx.drawImage(sheet.canvas, sheet.x, sheet.y);
+  ctx.restore();
+  releaseCanvas(sheet.canvas);
+}
+
+/**
+ * Draws the glow around what `draw` draws within these edges: a shadow on every side, laid over itself
+ * till it's nearly solid beside it.
+ */
+function castGlow(ctx: Ctx, glow: DeckGlow | undefined, edges: Edges, draw: (sheet: Ctx) => void) {
+  if (!glow) return;
+  const blur = glow.radius * 0.72;
+  const sheet = sheetFor(ctx, partOf(ctx, edges, blur * 2), (on) => {
+    castShadow(on, { color: '#000', blur, dx: 0, dy: 0 }, () => draw(on));
+    on.setTransform(1, 0, 0, 1, 0, 0);
+    for (let i = 0; i < 3; i++) on.drawImage(on.canvas, 0, 0);
+    on.globalCompositeOperation = 'source-in';
+    on.fillStyle = glow.color;
+    on.fillRect(0, 0, on.canvas.width, on.canvas.height);
+  });
+  putSheet(ctx, sheet);
+}
+
+/** Casts a shadow on what `draw` has drawn on a sheet, from all around it. What can be seen through gets some of it all over. */
+function castInside(sheet: Ctx, shadow: DeckShadow, draw: (sheet: Ctx) => void) {
+  // Past the sheet's edges is something that casts it too.
+  const reach = shadow.blur * 1.5 + Math.max(Math.abs(shadow.dx), Math.abs(shadow.dy));
+  const room = Math.ceil(reach * scaleOf(sheet.getTransform()));
+  const { width, height } = sheet.canvas;
+  const around = sheetFor(sheet, { x: -room, y: -room, w: width + 2 * room, h: height + 2 * room }, (on) => {
+    on.save();
+    on.setTransform(1, 0, 0, 1, 0, 0);
+    on.fillRect(0, 0, on.canvas.width, on.canvas.height);
+    on.restore();
+    on.globalCompositeOperation = 'destination-out';
+    draw(on);
+  });
+  sheet.save();
+  sheet.globalCompositeOperation = 'source-atop';
+  castShadow(sheet, shadow, () => putSheet(sheet, around, -FAR));
+  sheet.restore();
 }
 
 /** What's drawn in a w × h box, as a picture on its own, to draw once: what's cut to a shape casts its shadow as one. */
@@ -637,7 +777,7 @@ function layoutText(ctx: Ctx, text: DeckText, w: number, h: number) {
   return { placed, total, room };
 }
 
-function drawText(ctx: Ctx, text: DeckText, w: number, h: number, shadow?: DeckShadow) {
+function drawText(ctx: Ctx, text: DeckText, w: number, h: number, { shadow, glow }: Pick<DeckRun, 'shadow' | 'glow'> = {}) {
   const { placed, total, room } = layoutText(ctx, text, w, h);
   const top = text.insets.t + (text.anchor === 'middle' ? (room - total) / 2 : text.anchor === 'bottom' ? room - total : 0);
   ctx.textBaseline = 'alphabetic';
@@ -671,33 +811,51 @@ function drawText(ctx: Ctx, text: DeckText, w: number, h: number, shadow?: DeckS
       x += width;
     }
   }
-  const paint = ({ piece, x, width, baseline, rtl }: (typeof drawn)[number]) => {
+  const paint = (on: Ctx, { piece, x, width, baseline, rtl }: (typeof drawn)[number]) => {
     const { run, size } = piece;
-    ctx.direction = rtl ? 'rtl' : 'ltr';
-    ctx.font = fontOf(run, size);
-    ctx.fillStyle = run.color;
+    on.direction = rtl ? 'rtl' : 'ltr';
+    on.font = fontOf(run, size);
+    on.fillStyle = run.color;
     if (!piece.space) {
       let at = x;
       for (const part of piece.spacing ? lettersOf(piece.text) : [piece.text]) {
-        ctx.fillText(part, at, baseline);
+        on.fillText(part, at, baseline);
         if (run.outline) {
-          ctx.lineWidth = run.outline.width;
-          ctx.strokeStyle = run.outline.color;
-          ctx.strokeText(part, at, baseline);
+          on.lineWidth = run.outline.width;
+          on.strokeStyle = run.outline.color;
+          on.strokeText(part, at, baseline);
         }
-        at += piece.spacing && widthOf(ctx, part, piece.spacing);
+        at += piece.spacing && widthOf(on, part, piece.spacing);
       }
     }
     for (const below of [run.underline && 0.1, run.strike && -0.3])
-      if (below) ctx.fillRect(x, baseline + size * below, width, Math.max(1, size / 18));
+      if (below) on.fillRect(x, baseline + size * below, width, Math.max(1, size / 18));
   };
   for (const { piece, x, width, baseline } of drawn)
     if (piece.run.highlight) {
       ctx.fillStyle = piece.run.highlight;
       ctx.fillRect(x, baseline - piece.size * 0.96, width, piece.size * 1.2);
     }
-  for (const d of drawn) castShadow(ctx, d.piece.run.shadow ?? shadow, () => paint(d));
-  drawn.forEach(paint);
+  for (const d of drawn) castShadow(ctx, d.piece.run.shadow ?? shadow, () => paint(ctx, d));
+  // Words next to each other glow as one.
+  const glowing = new Map<string, typeof drawn>();
+  for (const d of drawn) {
+    const own = d.piece.run.glow ?? glow;
+    if (own) glowing.set(JSON.stringify(own), [...(glowing.get(JSON.stringify(own)) ?? []), d]);
+  }
+  for (const [own, words] of glowing) {
+    // Letters can stick out of their own room.
+    const edges = words.map(({ piece: { size, run }, x, width, baseline }) => {
+      const more = size + (run.outline?.width ?? 0);
+      return { l: x - more, t: baseline - size - more, r: x + width + more, b: baseline + more };
+    });
+    castGlow(ctx, JSON.parse(own) as DeckGlow, edgesAround(edges), (on) => {
+      on.textBaseline = 'alphabetic';
+      on.lineJoin = 'round';
+      words.forEach((d) => paint(on, d));
+    });
+  }
+  for (const d of drawn) paint(ctx, d);
 }
 
 let measuring: Ctx | null | undefined;
@@ -739,9 +897,14 @@ function drawElement(ctx: Ctx, e: DeckElement, scene: Scene) {
     ctx.restore();
     return;
   }
-  const { w, h, stroke, shadow } = e;
+  const { w, h, stroke, shadow, glow, innerShadow } = e;
   const shapes = geometryIn(e.geometry, w, h).paths.map((p) => outlineOf(p, w, h));
-  const lines = () => stroke && shapes.forEach((s) => s.stroke && applyStroke(ctx, stroke, s));
+  const lines = (on: Ctx) => stroke && shapes.forEach((s) => s.stroke && applyStroke(on, stroke, s));
+  // How far it goes, for the effects that need a sheet: those take long on one as large as the slide.
+  // (A line is half beside its outline, but its corners can be pointed and its ends have arrowheads.)
+  const heads = [stroke?.start, stroke?.end].map((a) => (a ? Math.max(a.l, a.w) : 0));
+  const line = stroke ? stroke.width * 5 + Math.max(...heads) * Math.max(stroke.width, 4) : 0;
+  const edges = edgesAround([{ l: 0, t: 0, r: w, b: h }, ...shapes.map((s) => s.edges)], line);
   if (e.kind === 'picture') {
     const img = scene.images.get(e.image);
     const cut = isBox(e.geometry) ? undefined : cutOf(shapes);
@@ -754,29 +917,62 @@ function drawElement(ctx: Ctx, e: DeckElement, scene: Scene) {
       drawImageInto(on, img, w, h, e.crop, e.recolor);
       on.restore();
     };
-    if (shadow && w && h) castShadow(ctx, shadow, cut || e.fill ? layerOf(ctx, w, h, picture) : () => picture(ctx));
-    picture(ctx);
-    lines();
+    const whole = (on: Ctx) => w && h && (cut || e.fill ? layerOf(on, w, h, picture)() : picture(on));
+    castShadow(ctx, shadow, () => whole(ctx), e);
+    castGlow(ctx, glow, edges, (on) => {
+      whole(on);
+      lines(on);
+    });
+    if (innerShadow)
+      putSheet(
+        ctx,
+        sheetFor(ctx, partOf(ctx, edges), (on) => {
+          picture(on);
+          castInside(on, innerShadow, picture);
+        }),
+      );
+    else picture(ctx);
+    lines(ctx);
     ctx.restore();
     return;
   }
-  const { fill, text } = e;
+  const { fill, overlay, text } = e;
   const filled = fill ? shapes.filter((s) => s.fill) : [];
-  const silhouette = () => (filled.length ? filled.forEach((s) => ctx.fill(s.path)) : lines());
-  const seeThrough = fill?.kind === 'image' && w && h;
-  if (shadow)
-    castShadow(
+  const fillWith = (on: Ctx, f: DeckFill) => filled.forEach((s) => applyFill(on, f, w, h, scene, s.path));
+  const silhouette = (on: Ctx) => {
+    // (A fill that can be seen through makes them weaker.)
+    if (fill?.kind === 'image' && w && h) layerOf(on, w, h, (layer) => fillWith(layer, fill))();
+    else if (fill?.kind === 'background') filled.forEach((s) => on.fill(s.path));
+    else if (fill) fillWith(on, fill);
+    else lines(on);
+  };
+  castShadow(ctx, shadow, () => silhouette(ctx), e);
+  castGlow(ctx, glow, edges, (on) => {
+    silhouette(on);
+    lines(on);
+  });
+  const inside = (on: Ctx) => {
+    for (const s of filled) {
+      applyFill(on, fill!, w, h, scene, s.path);
+      if (!s.shade) continue;
+      on.fillStyle = s.shade > 0 ? `rgba(255, 255, 255, ${s.shade})` : `rgba(0, 0, 0, ${-s.shade})`;
+      on.fill(s.path);
+    }
+  };
+  if (filled.length && (overlay || innerShadow))
+    putSheet(
       ctx,
-      shadow,
-      seeThrough ? layerOf(ctx, w, h, (on) => filled.forEach((s) => applyFill(on, fill, w, h, scene, s.path))) : silhouette,
+      sheetFor(ctx, partOf(ctx, edges), (on) => {
+        inside(on);
+        if (overlay) {
+          on.globalCompositeOperation = overlay.blend;
+          fillWith(on, overlay.fill);
+        }
+        if (innerShadow) castInside(on, innerShadow, inside);
+      }),
     );
-  for (const s of filled) {
-    applyFill(ctx, fill!, w, h, scene, s.path);
-    if (!s.shade) continue;
-    ctx.fillStyle = s.shade > 0 ? `rgba(255, 255, 255, ${s.shade})` : `rgba(0, 0, 0, ${-s.shade})`;
-    ctx.fill(s.path);
-  }
-  lines();
+  else inside(ctx);
+  lines(ctx);
   const corners = { l: [0, 0, 0, h], t: [0, 0, w, 0], r: [w, 0, w, h], b: [0, h, w, h] };
   for (const side of ['l', 't', 'r', 'b'] as const) {
     const border = e.borders?.[side];
@@ -798,14 +994,16 @@ function drawElement(ctx: Ctx, e: DeckElement, scene: Scene) {
     ctx.translate(frame.w, 0);
     ctx.scale(-1, 1);
   }
-  drawText(ctx, text, frame.w, frame.h, filled.length ? undefined : shadow);
+  drawText(ctx, text, frame.w, frame.h, filled.length ? undefined : { shadow, glow });
   ctx.restore();
 }
 
 /** Draws a slide at the deck's size (1920 wide) onto ctx. */
 export function drawDeckSlide(ctx: Ctx, deck: Size, slide: DeckSlide, images: Images) {
   const { width, height, transparent } = deck;
-  const scene: Scene = { width, height, transparent, images, background: slide.background, base: ctx.getTransform() };
+  const scene: Scene = { width, height, transparent, images, background: slide.background };
+  const m = ctx.getTransform();
+  places.set(ctx, [m.a, m.b, m.c, m.d, m.e, m.f]);
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, 0, width, height);

@@ -808,7 +808,7 @@ function DeckTextEditor({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    showText(el, text, element.fill ? undefined : element.shadow);
+    showText(el, text, element.fill ? undefined : element);
     trackEditor(el, null);
     el.focus();
     const range = document.createRange();
