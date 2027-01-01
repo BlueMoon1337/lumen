@@ -13,6 +13,7 @@ import {
   type UnplacedRepeat,
 } from './lyrics';
 import { applyPresets, groupPresets, upgradeGroupPresets } from './labels';
+import { liveVideoElement } from './liveVideo';
 import { deleteMediaBlob, leftAlone, storeMediaFile } from './media';
 import { mimeFromName } from './mime';
 import { defaultScreenSetup, newOutput, newScreen, nextScreenName, normalizeScreens } from './screens';
@@ -571,6 +572,23 @@ function slideAt(s: Pick<AppState, 'live' | 'presentations'>, presentationId: st
   const slide = at && getSequence(s.presentations[at.ref.presentationId])[at.ref.index]?.slide;
   return slide ? [slide.id] : [];
 }
+
+/** The media cue of a slide that's live, or was. */
+const cueAt = (s: Pick<AppState, 'presentations'>, ref: LiveSlideRef | null | undefined) =>
+  ref && s.presentations[ref.presentationId] ? getSequence(s.presentations[ref.presentationId])[ref.index]?.slide.media : undefined;
+
+/** Whether the live video stands still: paused, or holding its last frame. */
+const standsStill = (live: LiveState) => live.mediaPaused || !!liveVideoElement()?.ended;
+
+/** Puts media on the Media layer. What's there already plays on; if it stood still, it starts over. */
+const withMedia = (live: LiveState, id: string | null, from: string | null): LiveState => ({
+  ...live,
+  mediaId: id,
+  mediaPaused: false,
+  mediaFrom: id ? from : null,
+  mediaSeek: { to: 0, n: live.mediaSeek.n },
+  mediaRestart: live.mediaRestart + (id && id === live.mediaId && standsStill(live) ? 1 : 0),
+});
 
 /** The live slides, and the ones that were before a clear: each keeps to its slide as its presentation is edited. */
 const ON_SCREEN = ['slide', 'announcement', 'stageSlide'] as const;
@@ -2019,15 +2037,19 @@ export const useStore = create<AppState>()(
             const p = s.presentations[presentationId];
             const ref = { presentationId, index, playlistItemId: playlistItemId ?? undefined };
             const last = presentationId === BIBLE_LIVE_ID ? { lastVerse: null } : { lastSlide: null };
-            let live: LiveState =
-              layerOf(p) === 'announcement'
-                ? { ...s.live, announcement: ref, lastAnnouncement: null }
-                : { ...s.live, ...slideOff(s.live), ...last, logo: false, slide: ref, stageSlide: null };
-            // A slide with a media cue starts its media on the Media layer (unless it's already playing).
-            const cue = p ? getSequence(p)[index]?.slide.media : undefined;
-            if (cue && cue !== s.live.mediaId && s.media.some((m) => m.id === cue))
-              live = { ...live, mediaId: cue, mediaPaused: false, mediaFrom: null, mediaSeek: { to: 0, n: s.live.mediaSeek.n } };
-            return { live };
+            const announced = layerOf(p) === 'announcement';
+            const live: LiveState = announced
+              ? { ...s.live, announcement: ref, lastAnnouncement: null }
+              : { ...s.live, ...slideOff(s.live), ...last, logo: false, slide: ref, stageSlide: null };
+            // A slide with a media cue starts its media on the Media layer. Playing there already, it plays on; at its
+            // end (or paused) it starts over, but not for the next slide with the same one: a background that plays
+            // once, set on each slide of a song, holds its last frame.
+            const cue = cueAt(s, ref);
+            if (!cue || !s.media.some((m) => m.id === cue)) return { live };
+            const before = announced ? (s.live.announcement ?? s.live.lastAnnouncement) : (s.live.slide ?? s.live.lastSlide);
+            const again = before?.presentationId === presentationId && before.index === index;
+            const plays = cue === s.live.mediaId && (!standsStill(s.live) || (!again && cueAt(s, before) === cue));
+            return { live: plays ? live : withMedia(live, cue, null) };
           }),
         advanceLayer: (layer) => {
           const s = get();
@@ -2288,11 +2310,7 @@ export const useStore = create<AppState>()(
               : s.live;
             return {
               live: {
-                ...live,
-                mediaId: id,
-                mediaPaused: false,
-                mediaFrom: id ? from : null,
-                mediaSeek: { to: 0, n: s.live.mediaSeek.n },
+                ...withMedia(live, id, from),
                 logo: id ? false : s.live.logo,
                 // The service starts after a countdown, and ends with an outro: no song shown before, to try the
                 // screens, say, is gone on with. It starts from the top.

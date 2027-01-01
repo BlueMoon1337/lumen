@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { videoPlace } from '../clock';
 import { mediaKey } from '../frame';
-import { setLiveVideoElement } from '../liveVideo';
+import { seekTo, setLiveVideoElement } from '../liveVideo';
 import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { every } from '../steadyTimer';
@@ -110,7 +110,7 @@ export function MediaClock() {
     const v = ref.current;
     if (!v || seek.n === seen.current) return;
     seen.current = seek.n;
-    v.currentTime = seek.to;
+    seekTo(v, seek.to, paused);
   }, [seek]);
 
   useEffect(() => {

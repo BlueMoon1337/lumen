@@ -12,7 +12,7 @@ import { FADE_OUT_SECONDS, fadeOutMusic, seekAudio, useAudioFade, useAudioStatus
 import { OutputView, SmallCopies } from './Canvas';
 import { ClearGroupsRow } from './ClearGroups';
 import { openContextMenu } from './ContextMenu';
-import { useMediaStatus } from './MediaClock';
+import { useMediaStatus, useVideoClock } from './MediaClock';
 import { PLAYBACK, playbackEntries } from './menus';
 import { setPaneSize, Splitter } from './Splitter';
 import { StageView } from './StageView';
@@ -159,9 +159,12 @@ function VideoTransport() {
   const live = useStore((s) => s.live);
   const video = useStore((s) => s.media.find((m) => m.id === s.live.mediaId));
   const status = useMediaStatus();
+  const ended = useVideoClock((c) => c.endedAt != null);
   const s = useStore.getState();
   if (!video) return null;
   const playback = PLAYBACK.find((p) => p.value === (video.playback ?? 'loop'))!;
+  // Holding its last frame, it can only be played again.
+  const still = live.mediaPaused || ended;
   // Until the length is known there's no end to stop short of: skipping would only jump to the start.
   const skip = (by: number) => {
     if (status.duration > 0) s.seekMedia(Math.min(Math.max(0, status.time + by), status.duration - 0.1));
@@ -183,9 +186,9 @@ function VideoTransport() {
         <IconButton icon="reset" title="Play from the start" onClick={s.restartMedia} />
         <IconButton icon="back10" title="Back 10 seconds" onClick={() => skip(-10)} />
         <IconButton
-          icon={live.mediaPaused ? 'play' : 'pause'}
-          title={live.mediaPaused ? 'Play' : 'Pause'}
-          onClick={() => s.setMediaPaused(!live.mediaPaused)}
+          icon={still ? 'play' : 'pause'}
+          title={still ? 'Play' : 'Pause'}
+          onClick={() => (ended ? s.restartMedia() : s.setMediaPaused(!still))}
         />
         <IconButton icon="forward10" title="Forward 10 seconds" onClick={() => skip(10)} />
         <button

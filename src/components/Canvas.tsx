@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { screenPlace, shownTimer, shownVideoClock, useNow } from '../clock';
 import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
-import { liveVideoElement } from '../liveVideo';
+import { liveVideoElement, seekTo } from '../liveVideo';
 import { parseRich, plainText } from '../richText';
 import { anew, loadMedia, useMedia, type LoadedMedia } from '../media';
 import { every } from '../steadyTimer';
@@ -556,7 +556,7 @@ function MediaFill({
     const v = video.current;
     if (!v || !seek || seek.n === seen.current) return;
     seen.current = seek.n;
-    v.currentTime = seek.to;
+    seekTo(v, seek.to, paused);
   }, [seek, media]);
   // A countdown's sound goes down with it over its last seconds.
   useEffect(() => {
