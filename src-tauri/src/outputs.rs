@@ -7,6 +7,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 use tauri::window::Color;
 use tauri::{AppHandle, Emitter, Manager, Monitor, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 
@@ -134,10 +135,13 @@ pub async fn set_outputs(app: AppHandle, outputs: Vec<OutputRequest>) -> Result<
         }
     }
 
-    for label in close {
-        if let Some(w) = app.get_webview_window(&label) {
+    for label in &close {
+        if let Some(w) = app.get_webview_window(label) {
             let _ = w.destroy();
         }
+    }
+    if !create.is_empty() {
+        until_gone(&app, close).await;
     }
     for (label, title, route) in update {
         if let Some(w) = app.get_webview_window(&label) {
@@ -157,7 +161,7 @@ pub async fn set_outputs(app: AppHandle, outputs: Vec<OutputRequest>) -> Result<
     let mut filled = false;
     let mut windowed = false;
     for (r, display) in create {
-        // New labels each time: a closing window may not be gone yet.
+        // New labels each time: a closing window may not be gone yet (one that takes long to close).
         let label = format!("out-{}", state.next.fetch_add(1, Ordering::Relaxed));
         let monitor = display.and_then(|id| monitors.iter().find(|m| monitor_id(m) == id));
         match build(&app, &label, r, monitor, operator) {
@@ -188,6 +192,21 @@ pub async fn set_outputs(app: AppHandle, outputs: Vec<OutputRequest>) -> Result<
     tell_operator(&app);
     crate::window::refresh_windows(&app);
     Ok(())
+}
+
+/// Waits until windows told to close are gone: a few milliseconds. On a Mac windows are told apart by
+/// their place in memory. A new one made while an old one was on its way out could get that place, and
+/// with it the news that the old one had closed: the new output was closed instead, and the display
+/// showed the desktop. (https://github.com/tauri-apps/tauri/issues/16717)
+async fn until_gone(app: &AppHandle, labels: Vec<String>) {
+    let app = app.clone();
+    let waiting = move || {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(1) && labels.iter().any(|l| app.get_webview_window(l).is_some()) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let _ = tauri::async_runtime::spawn_blocking(waiting).await;
 }
 
 fn build(
