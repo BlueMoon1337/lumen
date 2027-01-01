@@ -85,10 +85,10 @@ export function AudioPlayer() {
   const media = [mediaA, mediaB];
   const refs = [useRef<HTMLAudioElement>(null), useRef<HTMLAudioElement>(null)];
   const el = (i: number) => refs[i].current;
-  // Volume fades under way, by player; the Audio layer clearing; a crossfade asked for (the
-  // playlist's next track coming in early); the player fading in.
+  // Volume fades under way, by player; the players still to go quiet as the Audio layer clears; a
+  // crossfade asked for (the playlist's next track coming in early); the player fading in.
   const ramps = useRef(new Map<HTMLAudioElement, () => void>());
-  const clearing = useRef(false);
+  const clearing = useRef(new Set<number>());
   const crossNext = useRef(false);
   const incoming = useRef<HTMLAudioElement | null>(null);
   // Seconds to fade the next track in over, once it has loaded.
@@ -147,7 +147,10 @@ export function AudioPlayer() {
       stopRamp(a);
       hold(a);
     }
-    if (i !== curRef.current || clearing.current) setDecks((d) => (i === 0 ? [null, d[1]] : [d[0], null]));
+    const clears = clearing.current.delete(i);
+    if (i !== curRef.current || clears) setDecks((d) => (i === 0 ? [null, d[1]] : [d[0], null]));
+    // The last to go quiet, faded out or because its song ended first (one going out in a crossfade does).
+    if (clears && !clearing.current.size) useAudioFade.setState({ id: null });
   };
 
   useEffect(() => {
@@ -179,25 +182,15 @@ export function AudioPlayer() {
       // Cleared: whatever is playing fades out (quickly, or over the time fadeOutMusic asked for).
       const ms = nextClearMs ?? FADE_MS;
       nextClearMs = null;
-      clearing.current = true;
-      let left = 0;
-      const quiet = () => {
-        clearing.current = false;
-        useAudioFade.setState({ id: null });
-      };
+      clearing.current = new Set([0, 1]);
       [0, 1].forEach((j) => {
         const p = el(j);
-        if (!p || p.paused) return release(j);
-        left++;
-        ramp(p, false, ms, () => {
-          release(j);
-          if (--left === 0) quiet();
-        });
+        if (!p || p.paused) release(j);
+        else ramp(p, false, ms, () => release(j));
       });
-      if (!left) quiet();
       return;
     }
-    clearing.current = false;
+    clearing.current.clear();
     // Another track started: whatever was fading out is done with.
     useAudioFade.setState({ id: null });
     const { on, seconds } = songCrossfade(useStore.getState().settings);
@@ -235,7 +228,7 @@ export function AudioPlayer() {
     let asked = false;
     return every(100, () => {
       const a = el(curRef.current);
-      if (asked || !a || a.paused || a.loop || clearing.current || !Number.isFinite(a.duration) || a.duration <= 0) return;
+      if (asked || !a || a.paused || a.loop || clearing.current.size || !Number.isFinite(a.duration) || a.duration <= 0) return;
       // A short track (a jingle) plays to its end: crossfading it would take most of it away.
       if (a.duration < crossfade.seconds * 2) return;
       if (a.duration - a.currentTime > crossfade.seconds) return;
@@ -258,11 +251,11 @@ export function AudioPlayer() {
     const a = el(cur);
     if (!a || !audioId) return;
     if (!videoCountdown && !timerRunning) {
-      if (!clearing.current && !ramps.current.has(a) && incoming.current !== a) setVolume(a, 1);
+      if (!clearing.current.size && !ramps.current.has(a) && incoming.current !== a) setVolume(a, 1);
       return;
     }
     const step = () => {
-      if (clearing.current) return;
+      if (clearing.current.size) return;
       const left: number[] = [];
       // A countdown that's already over (a video holding its last frame, a timer running into overtime)
       // leaves music started after it alone.
@@ -406,7 +399,7 @@ export function AudioPlayer() {
             if (ours.current.delete(a)) return;
             const s = useStore.getState();
             // Not the end of a track, or one starting: its pause is part of playing on.
-            if (a.ended || a.readyState < 2 || clearing.current || i !== curRef.current) return;
+            if (a.ended || a.readyState < 2 || clearing.current.size || i !== curRef.current) return;
             if (s.live.audioId && !s.live.audioPaused && decksRef.current[i] === s.live.audioId) s.setAudioPaused(true);
           }}
           onPlay={() => {
@@ -417,7 +410,8 @@ export function AudioPlayer() {
           onTimeUpdate={() => i === curRef.current && report()}
           onLoadedMetadata={() => i === curRef.current && report()}
           onEnded={() => {
-            if (i === curRef.current && decksRef.current[i]) useStore.getState().audioEnded();
+            // (One that ends as it fades out is done: nothing plays after it.)
+            if (i === curRef.current && decksRef.current[i] && !clearing.current.size) useStore.getState().audioEnded();
             else release(i);
           }}
           hidden
