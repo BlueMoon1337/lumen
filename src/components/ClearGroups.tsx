@@ -7,7 +7,7 @@ import { confirmThen } from './Ask';
 import { undoHint } from './deleting';
 import { openContextMenu } from './ContextMenu';
 import { MenuSelect } from './MenuSelect';
-import { Dialog, Icon, IconButton, type IconName, NameInput } from './ui';
+import { Dialog, Icon, IconButton, type IconName, NameInput, oneClick } from './ui';
 
 const editGroups = () => useStore.getState().setUI({ dialog: 'clearGroups' });
 
@@ -204,7 +204,7 @@ function ShowLogo() {
             : 'Logo: no logo yet. Right-click an image or video in the media bin ▸ Active Logo.'
       }
       aria-label="Logo"
-      onClick={s.pressLogo}
+      onClick={oneClick(s.pressLogo)}
       onContextMenu={(e) =>
         openContextMenu(e, [
           { label: shown ? 'Hide Logo' : 'Show Logo', disabled: !logo && !shown, action: s.pressLogo },

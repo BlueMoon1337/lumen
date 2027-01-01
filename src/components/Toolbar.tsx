@@ -28,6 +28,7 @@ import {
   Icon,
   IconButton,
   NumberField,
+  oneClick,
   Popover,
   setDragLabel,
   shortcut,
@@ -152,12 +153,12 @@ function ScreenTool({ kind, label, onConfigure }: { kind: ScreenKind; label: str
         type="button"
         className="tool-btn"
         title={title}
-        onClick={() => {
+        onClick={oneClick(() => {
           if (!hasScreens) return onConfigure();
           // Windows the operator closed (or a browser blocked) reopen on the next click.
           if (enabled && showing < wanted.length) reopenOutputs();
           else setScreensEnabled(kind, !enabled);
-        }}
+        })}
       >
         <span className="tool-icon">
           <span className={`screen-ring ${enabled ? (showing < wanted.length ? 'partial' : 'on') : ''}`} />

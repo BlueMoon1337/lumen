@@ -27,6 +27,7 @@ import {
   hasOutsideFiles,
   Icon,
   IconButton,
+  oneClick,
   pickFiles,
   SectionHeader,
   useDropMark,
@@ -552,6 +553,7 @@ const MediaTile = memo(function MediaTile({
     const r = e.currentTarget.getBoundingClientRect();
     return e.clientX < r.left + r.width / 2 ? 'before' : 'after';
   };
+  const show = oneClick((e) => (missing ? offerReconnect(e, item) : s.setLiveMedia(live ? null : item.id, playlistId)));
   return (
     <div
       data-media-id={item.id}
@@ -590,9 +592,7 @@ const MediaTile = memo(function MediaTile({
         useMediaSelection.setState(clickSelection(sel, order, item.id, e));
         // ⌘- and ⇧-clicks only highlight; a plain click shows it, as before (or, with its file
         // missing, offers to reconnect it).
-        if (isExtending(e)) return;
-        if (missing) offerReconnect(e, item);
-        else s.setLiveMedia(live ? null : item.id, playlistId);
+        if (!isExtending(e)) show(e);
       }}
       onContextMenu={(e) => {
         const sel = useMediaSelection.getState();
@@ -897,7 +897,7 @@ function VideoInputs() {
               <div
                 key={d.deviceId}
                 className={`media-tile ${on ? 'live' : ''}`}
-                onClick={() => s.setVideoInput(on ? null : { deviceId: d.deviceId, label })}
+                onClick={oneClick(() => s.setVideoInput(on ? null : { deviceId: d.deviceId, label }))}
                 title="Click to show under everything else, click again to clear"
               >
                 <div className="media-tile-frame">

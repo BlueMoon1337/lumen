@@ -315,7 +315,7 @@ The function keys are ProPresenter's: F4 now clears the logo and F6 the messages
 
 **Playlists.** As in ProPresenter, the media bin's **Playlists** (+ to add one) keep media in an order, e.g. a service's walk-in loop, countdown and offering video. Importing while a playlist is open puts the files in it; drag tiles from All Media onto a playlist to add them; right-click to rename, delete, or take an item out (it stays in All Media).
 
-**Playing.** Click a video to put it on the Media layer, again to clear it. Under the preview, the transport shows how far in it is and how long is left, a slider to scrub, ±10 seconds, pause and play from the start. Every screen follows, and one turned on (or plugged in again) partway through a video joins it where it is. Each video's tile shows its length, and right-click → **When It Ends** (or the button in the transport) chooses:
+**Playing.** Click a video to put it on the Media layer, again to clear it (a double-click counts as one click). Under the preview, the transport shows how far in it is and how long is left, a slider to scrub, ±10 seconds, pause and play from the start. Every screen follows, and one turned on (or plugged in again) partway through a video joins it where it is. Each video's tile shows its length, and right-click → **When It Ends** (or the button in the transport) chooses:
 
 - **Loop**: start again (the default, for backgrounds).
 - **Stop on the Last Frame**: hold the end.
@@ -346,7 +346,7 @@ Clearing a slide keeps your place, marked with a blue ring: → (or Space, or a 
 
 **Clear Groups** sit under the preview: each clears several layers at once, and lights up while any of them is live. Lumen starts with **Clear Text** (slide, announcements and messages, so the background and music keep going), **Clear All but Audio**, and **Clear Media & Audio**. The gear button, or a right-click there, opens **Clear Groups** to add your own with a name, icon and color, and pick its layers.
 
-**Audio.** The **Audio** tab (music note) holds songs and sound effects. Drop files there or press +, then click one to play it and again to stop. The ↻ button or right-click → **Loop** repeats it. While it plays, the transport under the preview shows the time, a position slider, pause and play from the start. Audio plays from the operator computer's speakers or sound card, as in ProPresenter, and so does a video's own sound.
+**Audio.** The **Audio** tab (music note) holds songs and sound effects. Drop files there or press +, then click one to play it and again to stop (a double-click plays it too). The ↻ button or right-click → **Loop** repeats it. While it plays, the transport under the preview shows the time, a position slider, pause and play from the start. Audio plays from the operator computer's speakers or sound card, as in ProPresenter, and so does a video's own sound.
 
 **Announcements.** Right-click a presentation → **Plays On ▸ Announcements**, or set **Plays On** in the Presentation inspector. Its slides then go on the Announcements layer, over whatever slides are up, with their own theme background. Clicking its slides and pressing the arrow keys while it's selected steps the announcements; the lyrics stay where they are. **Auto-Advance** (right-click, or the inspector) moves any presentation to its next slide every so many seconds, and **Loop** starts it again after the last. Choosing a slide by hand restarts the time.
 

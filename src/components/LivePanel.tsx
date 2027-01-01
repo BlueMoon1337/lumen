@@ -18,7 +18,7 @@ import { setPaneSize, Splitter } from './Splitter';
 import { StageView } from './StageView';
 import { layoutFor } from '../stageLayouts';
 import { TransitionButton } from './TransitionPicker';
-import { Icon, IconButton, SectionHeader, type IconName } from './ui';
+import { Icon, IconButton, oneClick, SectionHeader, type IconName } from './ui';
 import type { OutputFrame } from '../types';
 
 /** ProPresenter's clear column: one button per layer, lit while that layer has something on it. */
@@ -393,7 +393,7 @@ function TimersTab() {
                 aria-label="Count down to"
               />
             )}
-            <button className={`btn small ${timer.running ? 'on' : ''}`} onClick={timer.running ? s.pauseTimer : s.startTimer}>
+            <button className={`btn small ${timer.running ? 'on' : ''}`} onClick={oneClick(timer.running ? s.pauseTimer : s.startTimer)}>
               {/* A countdown to a time of day can't pause: it stops. */}
               <Icon name={!timer.running ? 'play' : timer.mode === 'toTime' ? 'stop' : 'pause'} size={12} />{' '}
               {!timer.running ? 'Start' : timer.mode === 'toTime' ? 'Stop' : 'Pause'}
@@ -434,7 +434,10 @@ function MessagesTab() {
               aria-label="Message text"
               title="Return to show it"
             />
-            <button className={`btn small ${liveId === m.id ? 'on' : ''}`} onClick={() => s.showMessage(liveId === m.id ? null : m.id)}>
+            <button
+              className={`btn small ${liveId === m.id ? 'on' : ''}`}
+              onClick={oneClick(() => s.showMessage(liveId === m.id ? null : m.id))}
+            >
               {liveId === m.id ? 'Hide' : 'Show'}
             </button>
             <IconButton icon="trash" title="Delete message" danger onClick={() => s.deleteMessage(m.id)} />
@@ -473,7 +476,10 @@ function MessagesTab() {
               <Icon name={m === COUNTDOWN_MESSAGE ? 'timer' : 'clock'} size={13} />
               {m.text}
             </span>
-            <button className={`btn small ${liveId === m.id ? 'on' : ''}`} onClick={() => s.showMessage(liveId === m.id ? null : m.id)}>
+            <button
+              className={`btn small ${liveId === m.id ? 'on' : ''}`}
+              onClick={oneClick(() => s.showMessage(liveId === m.id ? null : m.id))}
+            >
               {liveId === m.id ? 'Hide' : 'Show'}
             </button>
           </li>
@@ -565,7 +571,7 @@ function PropsTab() {
                 </option>
               ))}
           </select>
-          <button className={`btn small ${logoOn ? 'on' : ''}`} disabled={!logoId} onClick={s.toggleLogo}>
+          <button className={`btn small ${logoOn ? 'on' : ''}`} disabled={!logoId} onClick={oneClick(s.toggleLogo)}>
             {logoOn ? 'Hide' : 'Show'}
           </button>
         </div>

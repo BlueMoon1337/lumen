@@ -22,7 +22,9 @@ import {
   hasOutsideFiles,
   Icon,
   IconButton,
+  isSecondClick,
   NumberField,
+  oneClick,
   pickFiles,
   SectionHeader,
   useDropMark,
@@ -248,7 +250,7 @@ function PlaylistTrack({ playlist, m, index }: { playlist: MediaPlaylist; m: Med
         e.stopPropagation();
         s.addToAudioPlaylist(playlist.id, d.ids, m.id);
       }}
-      onClick={(e) => (missing ? offerReconnect(e, m) : toggle(m.id, playlist.id))}
+      onClick={oneClick((e) => (missing ? offerReconnect(e, m) : toggle(m.id, playlist.id)))}
       onContextMenu={(e) =>
         openContextMenu(e, [
           ...missingFirst(m),
@@ -398,7 +400,7 @@ function AudioPlaylistRow({
             active={!!playlist.loop}
             onClick={() => s.updateAudioPlaylist(playlist.id, { loop: !playlist.loop })}
           />
-          <IconButton icon={playing ? 'stop' : 'play'} title={playing ? 'Stop' : 'Play playlist'} onClick={() => play()} />
+          <IconButton icon={playing ? 'stop' : 'play'} title={playing ? 'Stop' : 'Play playlist'} onClick={oneClick(play)} />
         </span>
         <span className="count">{tracks.length}</span>
       </div>
@@ -435,7 +437,7 @@ const AudioRow = memo(function AudioRow({ m }: { m: MediaItem }) {
       className={`audio-row ${playing ? 'live' : ''}`}
       draggable
       onDragStart={(e) => startDrag(e, [m.id], null)}
-      onClick={(e) => (missing ? offerReconnect(e, m) : playing ? s.clearLayers(['audio']) : s.playAudio(m.id))}
+      onClick={oneClick((e) => (missing ? offerReconnect(e, m) : playing ? s.clearLayers(['audio']) : s.playAudio(m.id)))}
       onContextMenu={(e) => openContextMenu(e, audioMenu(m, playing))}
       title={
         missing
@@ -510,7 +512,7 @@ function QueueTrack({
         e.stopPropagation();
         st().moveInAudioQueue([moving], at === 'before' ? m.id : next);
       }}
-      onClick={() => st().playAudio(m.id, from)}
+      onClick={oneClick(() => st().playAudio(m.id, from))}
       onContextMenu={(e) =>
         openContextMenu(e, [
           { label: 'Play Now', action: () => st().playAudio(m.id, from) },
@@ -643,6 +645,9 @@ export function AudioTab() {
         setDropping(false);
         if (e.dataTransfer.files.length) void importAudio(Array.from(e.dataTransfer.files));
       }}
+      // A track started by a double-click opens Up Next, which moves the rows: its second click isn't for what's there now.
+      onClickCapture={(e) => isSecondClick(e) && e.stopPropagation()}
+      onDoubleClickCapture={(e) => isSecondClick(e) && e.stopPropagation()}
     >
       {/* The same as the Timers tab's: the countdown, and the music fading out with it, are managed together here. */}
       <RandomCountdown />
@@ -755,7 +760,7 @@ function LibraryRow({
         icon={playing ? 'stop' : 'play'}
         title={playing ? 'Stop' : 'Play'}
         active={playing}
-        onClick={(e) => (missing ? offerReconnect(e, m) : playing ? s.clearLayers(['audio']) : s.playAudio(m.id))}
+        onClick={oneClick((e) => (missing ? offerReconnect(e, m) : playing ? s.clearLayers(['audio']) : s.playAudio(m.id)))}
       />
       <span className="list-label" title={m.name}>
         {m.name}

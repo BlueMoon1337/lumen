@@ -120,6 +120,20 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   );
 }
 
+let clickedOnce = -Infinity;
+/** Whether this is the rest of a double-click that began on a `oneClick`. */
+export const isSecondClick = (e: ReactMouseEvent): boolean => e.detail > 1 && e.timeStamp - clickedOnce < 600;
+
+/**
+ * For what one click puts up and the next takes off again (a picture on the screens, a track, a message).
+ * Double-clicked, as files are, it was gone at once: a double-click counts as one click here.
+ */
+export const oneClick = (act: (e: ReactMouseEvent) => void) => (e: ReactMouseEvent) => {
+  const second = isSecondClick(e);
+  clickedOnce = e.timeStamp;
+  if (!second) act(e);
+};
+
 export function IconButton({
   icon,
   title,
@@ -146,6 +160,8 @@ export function IconButton({
         e.stopPropagation();
         onClick(e);
       }}
+      // Nor is a double-click on it one on its row, which renames a playlist or stops a track.
+      onDoubleClick={(e) => e.stopPropagation()}
     >
       <Icon name={icon} />
     </button>
