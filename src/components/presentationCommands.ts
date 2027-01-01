@@ -110,11 +110,14 @@ export function runPresentationCommand(id: string): boolean {
       );
       break;
     }
+    // As the arrow keys do: in Bible mode, through the verses.
     case 'next-slide':
-      s.next();
+      if (s.mode === 'bible') s.bibleStep(1);
+      else s.next();
       break;
     case 'prev-slide':
-      s.prev();
+      if (s.mode === 'bible') s.bibleStep(-1);
+      else s.prev();
       break;
     case 'next-background':
       s.stepMedia(1);

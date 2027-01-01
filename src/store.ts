@@ -2154,24 +2154,40 @@ export const useStore = create<AppState>()(
           set((s) => ({
             presentations: {
               ...s.presentations,
-              [BIBLE_DRAFT_ID]: { ...draft, id: BIBLE_DRAFT_ID, category: 'scripture', hidden: true, updatedAt: Date.now() },
+              [BIBLE_DRAFT_ID]: {
+                ...draft,
+                id: BIBLE_DRAFT_ID,
+                category: 'scripture',
+                hidden: true,
+                // Later than the one before, however soon after it: that's what tells them apart.
+                updatedAt: Math.max(Date.now(), (s.presentations[BIBLE_DRAFT_ID]?.updatedAt ?? 0) + 1),
+              },
             },
           })),
         showBibleSlide: (index) => {
           const draft = get().presentations[BIBLE_DRAFT_ID];
           if (!draft || index < 0 || index >= getSequence(draft).length) return;
           // Same updatedAt as the draft: that's how Bible mode knows the live copy is this passage.
-          set((s) => ({ presentations: { ...s.presentations, [BIBLE_LIVE_ID]: { ...draft, id: BIBLE_LIVE_ID } } }));
+          if (get().presentations[BIBLE_LIVE_ID]?.updatedAt !== draft.updatedAt)
+            set((s) => ({ presentations: { ...s.presentations, [BIBLE_LIVE_ID]: { ...draft, id: BIBLE_LIVE_ID } } }));
           get().goLive(BIBLE_LIVE_ID, index);
         },
         bibleStep: (delta) => {
+          // The passage looked up is what the keys show, as in Show: from its slide on screen (or the one there
+          // before a clear), else from its first.
           const s = get();
-          const ref = s.live.slide;
-          const live = s.presentations[BIBLE_LIVE_ID];
-          if (ref?.presentationId === BIBLE_LIVE_ID && live) {
-            const index = ref.index + delta;
-            if (index >= 0 && index < getSequence(live).length) s.goLive(BIBLE_LIVE_ID, index);
-          } else if (delta > 0) s.showBibleSlide(0);
+          const at = versePlace(s);
+          if (!at) {
+            if (delta > 0) s.showBibleSlide(0);
+            return;
+          }
+          // Back after a clear: the verse that was up.
+          if (!at.live && delta < 0) return s.showBibleSlide(at.index);
+          const to = at.index + delta;
+          if (to < getSequence(s.presentations[BIBLE_DRAFT_ID]).length) s.showBibleSlide(to);
+          // Nothing after it: the same verse if it's been made again (in another translation, say), and after a clear the first.
+          else if (at.remade) s.showBibleSlide(at.index);
+          else if (!at.live) s.showBibleSlide(0);
         },
         saveBible: ({ title, category, playlistId }) => {
           const draft = get().presentations[BIBLE_DRAFT_ID];

@@ -19,7 +19,7 @@ import { resumeTyping } from '../typing';
 import { isTypingTarget, shortcutKey } from '../util';
 import { AskHost, isAsking } from './Ask';
 import { AudioPlayer } from './AudioPlayer';
-import { BibleView } from './BibleView';
+import { BIBLE_STEPS, BibleView } from './BibleView';
 import { CaptureDialog } from './CaptureDialog';
 import { ClearGroupsDialog } from './ClearGroups';
 import { MediaClock } from './MediaClock';
@@ -142,16 +142,6 @@ function useShortcuts(enabled: boolean) {
         ArrowUp: s.prev,
         PageUp: s.prev,
       };
-      // Bible mode's arrows step through the verse slides on screen.
-      const bibleSteps: Record<string, () => void> = {
-        ArrowRight: () => s.bibleStep(1),
-        ArrowDown: () => s.bibleStep(1),
-        PageDown: () => s.bibleStep(1),
-        ' ': () => s.bibleStep(1),
-        ArrowLeft: () => s.bibleStep(-1),
-        ArrowUp: () => s.bibleStep(-1),
-        PageUp: () => s.bibleStep(-1),
-      };
       // The arrows in the media bin, once it's been clicked: its sidebar's rows, or the items in its grid.
       if (s.mode === 'show' && e.key.startsWith('Arrow') && !e.shiftKey && mediaKeys(e.key)) return void e.preventDefault();
       // Up and down: through the library or playlist list being worked in, or to the slide above or below.
@@ -163,7 +153,9 @@ function useShortcuts(enabled: boolean) {
           return void moveToSlideBelow(by);
         }
       }
-      const action = s.mode === 'show' ? navigation[e.key] : s.mode === 'bible' ? bibleSteps[e.key] : undefined;
+      // Bible mode's arrows step through the verse slides.
+      const verse = BIBLE_STEPS[e.key];
+      const action = s.mode === 'show' ? navigation[e.key] : s.mode === 'bible' && verse ? () => s.bibleStep(verse) : undefined;
       if (action) {
         e.preventDefault();
         action();

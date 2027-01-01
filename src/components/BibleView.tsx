@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   anotherBible,
@@ -41,7 +41,7 @@ import { importBibleFile } from '../commands';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
 import { useFontsVersion } from '../fonts';
-import { useStore } from '../store';
+import { useStore, versePlace } from '../store';
 import { versesLibrary } from '../libraryIcons';
 import { defaultThemes } from '../seed';
 import type { BibleReferences, BibleSettings, BibleSlot, BibleTranslation, Category, Theme } from '../types';
@@ -52,6 +52,17 @@ import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { LibraryOptions } from './Sidebar';
 import { VerseNumber } from './ShowView';
 import { Dialog, IconButton, pickFiles, Popover } from './ui';
+
+/** The keys that step through Bible mode's verse slides (clickers send some of them), and which way. */
+export const BIBLE_STEPS: Record<string, 1 | -1 | undefined> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  PageDown: 1,
+  ' ': 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+  PageUp: -1,
+};
 
 /** A translation Bible mode can read: on this computer (imported, or Lumen's own) or online. */
 interface Source {
@@ -283,6 +294,25 @@ export function BibleView() {
     else if (status.error || (passages?.sources === sourceKey && passages.found.includes(null))) setAttempt((n) => n + 1);
   };
 
+  // Return in the passage field hands the arrow keys (and Space) to the slides, so the passage can be shown
+  // with them at once; typing there again, or a click, takes them back for the text.
+  const lookedUp = useRef(false);
+  const onRefKey = (e: ReactKeyboardEvent) => {
+    if (e.key === 'Enter') {
+      lookUp();
+      lookedUp.current = true;
+      return;
+    }
+    const step = BIBLE_STEPS[e.key];
+    // A passage that wasn't found is for putting right.
+    if (!step || !lookedUp.current || 'error' in range || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    const here = passages?.asked === fetchKey;
+    if (!here && !status.loading) return;
+    e.preventDefault();
+    // Not while it's still being looked up, when the slides here are the last passage's.
+    if (here) s.bibleStep(step);
+  };
+
   // Turn the passage into slides in the template, and keep Bible mode's working presentation in step.
   const optionsKey = JSON.stringify([b.translations, b.showVerseNumbers, b.breakOnNewVerse, b.displayTranslation, b.references]);
   // Measured in the template's font: again once fonts finish loading, so slides split as they'll show.
@@ -314,6 +344,10 @@ export function BibleView() {
   // Each verse's number in the Split Verse Colors in turn, the same on every slide of a verse.
   const verseColor = new Map(draft?.groups.map((g, i) => [g.id, colors[i % colors.length]]));
   const liveIndex = live?.presentationId === BIBLE_LIVE_ID && liveCopy && draft && liveCopy.updatedAt === draft.updatedAt ? live.index : -1;
+  // With none of these slides on screen, the one the arrow keys go on from is highlighted: the last one there before a
+  // clear, or the verse that is there, in the passage looked up again.
+  const lastIndex = useStore((st) => versePlace(st)?.index ?? -1);
+  const mark = (i: number) => (i === liveIndex ? 'live' : liveIndex < 0 && i === lastIndex ? 'selected' : '');
   const liveRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -454,8 +488,12 @@ export function BibleView() {
         <div className="bible-ref">
           <input
             value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && lookUp()}
+            onChange={(e) => {
+              lookedUp.current = false;
+              setInput(e.target.value);
+            }}
+            onPointerDown={() => (lookedUp.current = false)}
+            onKeyDown={onRefKey}
             onBlur={() => !primary.local && apply(input)}
             placeholder={primary.local && bibleLanguage(primary.local) === 'Spanish' ? 'Juan 3:16' : 'John 3:16'}
             aria-label="Passage"
@@ -571,7 +609,7 @@ export function BibleView() {
                 ref={i === liveIndex ? liveRef : undefined}
                 role="button"
                 tabIndex={-1}
-                className={`slide-row ${i === liveIndex ? 'live' : ''}`}
+                className={`slide-row ${mark(i)}`}
                 onClick={() => s.showBibleSlide(i)}
                 onContextMenu={(e) => openContextMenu(e, bibleSlideMenu(i, slide.id))}
               >
@@ -588,7 +626,7 @@ export function BibleView() {
                 ref={i === liveIndex ? liveRef : undefined}
                 role="button"
                 tabIndex={-1}
-                className={`slide-thumb ${i === liveIndex ? 'live' : ''}`}
+                className={`slide-thumb ${mark(i)}`}
                 onClick={() => s.showBibleSlide(i)}
                 onContextMenu={(e) => openContextMenu(e, bibleSlideMenu(i, slide.id))}
                 title="Click to show"

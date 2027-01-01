@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { bibleGroups, bibleSettings, buildBibleSlides } from './bibleSlides';
+import { BIBLE_LIVE_ID, bibleGroups, bibleSettings, buildBibleSlides } from './bibleSlides';
 import { clearGroupsOf } from './layers';
 import { getSequence } from './lyrics';
 import { useStore } from './store';
@@ -247,5 +247,62 @@ describe('with a Bible passage', () => {
     s().bibleStep(1);
     s().prev();
     expect(shown()).toBe('Sermon 8');
+    // And the passage, after the sermon's slide.
+    look(23, [1, 2, 3], 'Psalms');
+    s().bibleStep(1);
+    s().next();
+    expect(shown()).toBe('Sermon 9');
+    s().bibleStep(1);
+    expect(shown()).toBe('23:2');
+  });
+
+  it('the keys show the passage looked up, not the rest of the one on screen', () => {
+    look(3, [16, 17, 18]);
+    s().bibleStep(1);
+    s().bibleStep(1);
+    expect(shown()).toBe('3:17');
+    look(8, [28], 'Romans');
+    // Nothing changes until a key is pressed, and there's nothing before the new passage to go back to.
+    expect(shown()).toBe('3:17');
+    s().bibleStep(-1);
+    expect(shown()).toBe('3:17');
+    s().bibleStep(1);
+    expect(shown()).toBe('8:28');
+    s().bibleStep(1);
+    expect(shown()).toBe('8:28');
+  });
+
+  it('go on from the verse on screen when the passage is looked up again with more around it', () => {
+    look(3, [16]);
+    s().bibleStep(1);
+    look(3, [14, 15, 16, 17, 18]);
+    s().bibleStep(1);
+    expect(shown()).toBe('3:17');
+    // Another translation: the next verse, in it, and where there's none, the same one.
+    look(3, [14, 15, 16, 17, 18], 'John', ' again');
+    s().bibleStep(1);
+    expect(shown()).toBe('3:18 again');
+    look(3, [14, 15, 16, 17, 18], 'John', ' once more');
+    s().bibleStep(1);
+    expect(shown()).toBe('3:18 once more');
+    s().bibleStep(1);
+    expect(shown()).toBe('3:18 once more');
+  });
+
+  it('go on after a clear, and back brings the verse up again', () => {
+    look(3, [16, 17, 18]);
+    s().bibleStep(1);
+    s().clearAll();
+    s().bibleStep(1);
+    expect(shown()).toBe('3:17');
+    s().clearAll();
+    s().bibleStep(-1);
+    expect(shown()).toBe('3:17');
+    s().bibleStep(1);
+    s().clearAll();
+    // The end: from the first again.
+    s().bibleStep(1);
+    expect(shown()).toBe('3:16');
+    expect(s().live.slide?.presentationId).toBe(BIBLE_LIVE_ID);
   });
 });

@@ -185,6 +185,8 @@ describe('Bible mode in the store', () => {
 
   it('steps through the verses on screen with the arrow keys', () => {
     const s = useStore.getState();
+    s.setBibleDraft(draftOf(buildBibleSlides([english], settings(), 500)));
+    s.showBibleSlide(1);
     s.bibleStep(1);
     expect(useStore.getState().live.slide?.index).toBe(2);
     s.bibleStep(1);
