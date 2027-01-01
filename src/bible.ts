@@ -37,12 +37,20 @@ export interface BibleMeta {
 
 export interface BibleText {
   books: Record<string, string[][]>;
+  /**
+   * The verses each book's translators joined in one, as "6-7": the last of them by the first
+   * ({ GEN: { '1:6': 7 } }). The words are with the first. A Bible imported before Lumen 1.0.59
+   * doesn't say: see lastJoined.
+   */
+  joined?: Record<string, Record<string, number>>;
 }
 
 export interface Verse {
   book_name: string;
   chapter: number;
   verse: number;
+  /** The last verse of several joined in one: 7 for "6-7". */
+  end?: number;
   text: string;
 }
 
@@ -50,6 +58,8 @@ export interface Passage {
   reference: string;
   verses: Verse[];
   translation_id: string;
+  /** What was found, when it may be more than was asked for: a verse joined with others brings them along. */
+  range?: PassageRange;
 }
 
 // ---- Storage ---------------------------------------------------------------
@@ -246,6 +256,23 @@ export async function lookupLocal(meta: BibleMeta, input: string): Promise<Passa
   return lookupRange(meta, range);
 }
 
+/** Verses that newer translations leave out, as the oldest manuscripts do. */
+export const LEFT_OUT = new Set(
+  'MAT 17:21|MAT 18:11|MAT 21:44|MAT 23:14|MRK 7:16|MRK 9:44|MRK 9:46|MRK 11:26|MRK 15:28|LUK 17:36|LUK 23:17|JHN 5:4|ACT 8:37|ACT 15:34|ACT 24:7|ACT 28:29|ROM 16:24'.split(
+    '|',
+  ),
+);
+
+/** The last verse whose words are with this one's: 7 for the 6 of a Bible that has "6-7", else the verse itself. */
+export function lastJoined(text: BibleText, code: string, chapter: number, verse: number): number {
+  if (text.joined) return text.joined[code]?.[`${chapter}:${verse}`] ?? verse;
+  // One imported before Lumen kept them: the verses after it with no words, but for those left out.
+  const verses = text.books[code]?.[chapter - 1] ?? [];
+  let last = verse;
+  while (last < verses.length && !verses[last] && !LEFT_OUT.has(`${code} ${chapter}:${last + 1}`)) last++;
+  return last;
+}
+
 /** Looks a passage up in one by book code, chapter and verse, so another translation's range works too. */
 export async function lookupRange(meta: BibleMeta, range: PassageRange): Promise<Passage> {
   const book = meta.books.find((b) => b.code === range.book.code);
@@ -255,17 +282,27 @@ export async function lookupRange(meta: BibleMeta, range: PassageRange): Promise
   if (!chapters) throw new Error(`The text of ${meta.abbreviation} is missing on this computer. Import the .rvbible file again.`);
   const verses: Verse[] = [];
   const name = bookLabel(book);
+  /** A verse whose words are with an earlier one's ("7" of "6-7") starts there. */
+  const start = (c: number, v: number) => {
+    let first = v;
+    while (first > 1 && !chapters[c - 1]?.[first - 1]) first--;
+    return chapters[c - 1]?.[first - 1] && lastJoined(text, book.code, c, first) >= v ? first : v;
+  };
+  const found = { ...range, book, verse: start(range.chapter, range.verse) };
   for (let c = range.chapter; c <= range.endChapter; c++) {
-    const from = c === range.chapter ? range.verse : 1;
+    const from = c === range.chapter ? found.verse : 1;
     const to = c === range.endChapter ? range.endVerse : (chapters[c - 1]?.length ?? 0);
     for (let v = from; v <= to; v++) {
       const t = chapters[c - 1]?.[v - 1];
-      if (t) verses.push({ book_name: name, chapter: c, verse: v, text: t });
+      if (!t) continue;
+      const end = lastJoined(text, book.code, c, v);
+      verses.push({ book_name: name, chapter: c, verse: v, ...(end > v ? { end } : {}), text: t });
+      if (c === range.endChapter) found.endVerse = Math.max(found.endVerse, end);
       if (verses.length > MAX_VERSES) throw new Error(`That passage is over ${MAX_VERSES} verses. Pick a shorter range.`);
     }
   }
-  if (!verses.length) throw new Error('No verses found for that reference.');
-  return { reference: formatRange({ ...range, book }), verses, translation_id: meta.abbreviation };
+  if (!verses.length) throw new Error(`${meta.abbreviation} doesn’t have ${formatRange(found)}. Some Bibles leave it out.`);
+  return { reference: formatRange(found), verses, translation_id: meta.abbreviation, range: found };
 }
 
 // ---- Online translations and standard versification -----------------------------------

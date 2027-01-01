@@ -25,16 +25,22 @@ export function bibleSettings(settings: Settings, firstBibleId?: string): BibleS
 
 const SUPERSCRIPT = '⁰¹²³⁴⁵⁶⁷⁸⁹';
 const superscript = (n: number) => String(n).replace(/\d/g, (d) => SUPERSCRIPT[Number(d)]);
+/** A verse's number before its words: "¹⁶ ", or "⁶⁻⁷ " for verses joined in one. */
+const numbered = (v: Verse) => `${superscript(v.verse)}${v.end ? `⁻${superscript(v.end)}` : ''} `;
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-/** "Genesis 25:30", "Genesis 25:30-31" or "Genesis 25:34-26:2". */
+/** "Genesis 25:30", "Genesis 25:30-31" or "Genesis 25:34-26:2"; also "Genesis 1:6-7" for verses joined in one. */
 export function rangeLabel(verses: Verse[]): string {
   const first = verses[0];
   const last = verses[verses.length - 1];
   if (!first) return '';
-  const end = verses.length === 1 ? '' : first.chapter === last.chapter ? `-${last.verse}` : `-${last.chapter}:${last.verse}`;
-  return `${first.book_name} ${first.chapter}:${first.verse}${end}`;
+  const end = last.end ?? last.verse;
+  const to = first.chapter !== last.chapter ? `-${last.chapter}:${end}` : end !== first.verse ? `-${end}` : '';
+  return `${first.book_name} ${first.chapter}:${first.verse}${to}`;
 }
+
+/** Each number a verse goes by, as "chapter:verse": "1:6" and "1:7" for "6-7". */
+const numbersOf = (v: Verse) => Array.from({ length: (v.end ?? v.verse) - v.verse + 1 }, (_, i) => `${v.chapter}:${v.verse + i}`);
 
 /** A slide's verses without the book, e.g. "7:1-2" from "2 Corinthians 7:1-2"; without the chapter too when the passage is all in one. */
 export function verseNumbers(label: string, oneChapter: boolean): string {
@@ -219,22 +225,24 @@ export function buildBibleSlides(passages: (Passage | null)[], settings: BibleSe
   const primary = passages.find((p) => p);
   if (!primary) return [];
   const chunks = chunkVerses(primary.verses, settings.breakOnNewVerse, capacity);
-  const byVerse = passages.map((p) => new Map((p?.verses ?? []).map((v) => [`${v.chapter}:${v.verse}`, v])));
+  const byVerse = passages.map((p) => new Map((p?.verses ?? []).flatMap((v) => numbersOf(v).map((n) => [n, v]))));
 
   return chunks.map((chunk, index) => {
     const boxes: Record<Exclude<BibleSlot, 'none'>, string[]> = { text: [], caption: [] };
     settings.translations.forEach((row, i) => {
       const passage = passages[i];
       if (!passage) return;
-      // The same verses in this translation, split into the same number of parts.
-      const found = chunk
-        .map((p) => ({ p, v: byVerse[i].get(`${p.verse.chapter}:${p.verse.verse}`) }))
-        .filter((x): x is { p: Piece; v: Verse } => !!x.v);
-      const verses = [...new Set(found.map((x) => x.v))];
-      const body = found
-        .map(({ p, v }) => {
-          const text = splitText(clean(v.text), p.parts)[p.part] ?? '';
-          return `${settings.showVerseNumbers && p.part === 0 ? `${superscript(v.verse)} ` : ''}${text}`;
+      // The same verses in this translation, split into the same number of parts. One may join verses
+      // the other has apart: it's with each of them, though once on a slide.
+      const verses: Verse[] = [];
+      const body = chunk
+        .map((p) => {
+          const same = [...new Set(numbersOf(p.verse).flatMap((n) => byVerse[i].get(n) ?? []))].filter((v) => !verses.includes(v));
+          if (!same.length) return '';
+          verses.push(...same);
+          const number = (v: Verse) => (settings.showVerseNumbers ? numbered(v) : '');
+          const text = same.map((v, n) => `${n ? number(v) : ''}${clean(v.text)}`).join(' ');
+          return `${p.part === 0 ? number(same[0]) : ''}${splitText(text, p.parts)[p.part] ?? ''}`;
         })
         .filter(Boolean)
         .join(' ');

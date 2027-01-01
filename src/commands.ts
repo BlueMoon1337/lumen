@@ -297,7 +297,10 @@ export async function importBibleFile(file: File): Promise<BibleMeta> {
     license: bible.license,
     books: bible.books.map((b) => ({ code: b.code, name: b.name, short: b.short, abbr: b.abbr, verses: b.chapters.map((c) => c.length) })),
   };
-  await putBibleText(meta.id, { books: Object.fromEntries(bible.books.map((b) => [b.code, b.chapters])) });
+  await putBibleText(meta.id, {
+    books: Object.fromEntries(bible.books.map((b) => [b.code, b.chapters])),
+    joined: Object.fromEntries(bible.books.map((b) => [b.code, b.joined])),
+  });
   useStore.getState().addBible(meta);
   return meta;
 }

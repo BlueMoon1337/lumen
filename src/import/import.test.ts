@@ -320,6 +320,26 @@ describe('USX', () => {
     );
     expect(book.chapters[118]).toEqual(['Blessed are the undefiled', 'Wherewithal shall']);
   });
+
+  it('keeps which verses are joined in one, the chapter as long as the last one’s number', () => {
+    const book = parseUsx(
+      `<usx version="3.0"><book code="GEN" style="id"/><chapter number="1" style="c"/><para style="p">
+       <verse number="1" style="v"/>One <verse number="2-3a" style="v"/>Two and three <verse number="3b" style="v"/>more of three
+       <verse number="4–6" style="v"/>Four to six</para><chapter number="2" style="c"/><para style="p"><verse number="1" style="v"/>Next</para></usx>`,
+    );
+    expect(book.chapters).toEqual([['One', 'Two and three', 'more of three', 'Four to six', '', ''], ['Next']]);
+    expect(book.joined).toEqual({ '1:2': 3, '1:4': 6 });
+  });
+
+  it('takes a verse marked with nothing in it for one joined with the one before, unless a note says it’s left out', () => {
+    const verse = (n: number, text = '') => `<verse number="${n}" style="v"/>${text}`;
+    const book = parseUsx(
+      `<usx version="2.5"><book code="MAT" style="id"/><chapter number="17" style="c"/><para style="p">
+       ${verse(1, 'One and two')} ${verse(2)} ${verse(3, 'Three')} ${verse(4, '<note caller="+" style="f">Not in some</note>')} ${verse(5)}
+       ${verse(6, 'Six')} ${verse(8)} ${verse(20, 'Twenty')} ${verse(21)} ${verse(22, 'More')}</para></usx>`,
+    );
+    expect(book.joined).toEqual({ '17:1': 2 });
+  });
 });
 
 describe('rvbible', () => {

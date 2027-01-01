@@ -418,3 +418,61 @@ describe('Bibles by language', () => {
     expect(bibleLanguage({ language: 'zxx', books: book('Jean') })).toBe('Other Languages');
   });
 });
+
+describe('verses joined in one', () => {
+  // A Bible whose translators joined Genesis 1:6-7, beside one that has them apart, and the slides of both.
+  const verse = (n: number, text: string, end?: number) => ({ book_name: 'Génesis', chapter: 1, verse: n, ...(end ? { end } : {}), text });
+  const joined: Passage = {
+    reference: 'Génesis 1:5-8',
+    translation_id: 'TLA',
+    verses: [verse(5, 'cinco'), verse(6, 'seis y siete', 7), verse(8, 'ocho')],
+  };
+  const apart: Passage = {
+    reference: 'Genesis 1:5-8',
+    translation_id: 'KJV',
+    verses: [verse(5, 'five'), verse(6, 'six'), verse(7, 'seven'), verse(8, 'eight')].map((v) => ({ ...v, book_name: 'Genesis' })),
+  };
+  const settings = (patch: Partial<BibleSettings> = {}): BibleSettings => ({
+    ...bibleSettings(useStore.getState().settings),
+    translations: [
+      { bibleId: 'a', verse: 'text', reference: 'caption' },
+      { bibleId: 'b', verse: 'text', reference: 'none' },
+    ],
+    showVerseNumbers: true,
+    ...patch,
+  });
+
+  it('are named with all their numbers', () => {
+    expect(rangeLabel(joined.verses)).toBe('Génesis 1:5-8');
+    expect(rangeLabel([joined.verses[1]])).toBe('Génesis 1:6-7');
+    expect(rangeLabel(joined.verses.slice(0, 2))).toBe('Génesis 1:5-7');
+    expect(buildBibleSlides([joined], settings(), 400).map((s) => [s.label, s.text])).toEqual([
+      ['Génesis 1:5', '⁵ cinco'],
+      ['Génesis 1:6-7', '⁶⁻⁷ seis y siete'],
+      ['Génesis 1:8', '⁸ ocho'],
+    ]);
+  });
+
+  it('are beside each of the same verses in a Bible that has them apart, and the other way around', () => {
+    expect(buildBibleSlides([joined, apart], settings(), 400).map((s) => s.text)).toEqual([
+      '⁵ cinco\n\n⁵ five',
+      '⁶⁻⁷ seis y siete\n\n⁶ six ⁷ seven',
+      '⁸ ocho\n\n⁸ eight',
+    ]);
+    expect(buildBibleSlides([apart, joined], settings(), 400).map((s) => s.text)).toEqual([
+      '⁵ five\n\n⁵ cinco',
+      '⁶ six\n\n⁶⁻⁷ seis y siete',
+      '⁷ seven\n\n⁶⁻⁷ seis y siete',
+      '⁸ eight\n\n⁸ ocho',
+    ]);
+    // Once on a slide with all of them.
+    expect(buildBibleSlides([apart, joined], settings({ breakOnNewVerse: false }), 400).map((s) => s.text)).toEqual([
+      '⁵ five ⁶ six ⁷ seven ⁸ eight\n\n⁵ cinco ⁶⁻⁷ seis y siete ⁸ ocho',
+    ]);
+  });
+
+  it('a translation that isn’t there is left out, the first one too', () => {
+    expect(buildBibleSlides([null, apart], settings(), 400).map((s) => [s.label, s.text])[0]).toEqual(['Genesis 1:5', '⁵ five']);
+    expect(buildBibleSlides([null, null], settings(), 400)).toEqual([]);
+  });
+});

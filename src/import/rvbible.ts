@@ -8,6 +8,8 @@ export interface ImportedBibleBook {
   short: string;
   abbr: string;
   chapters: string[][];
+  /** Verses joined in one: see parseUsx. */
+  joined: Record<string, number>;
 }
 
 export interface ImportedBible {
@@ -50,7 +52,7 @@ export function parseRvBible(bytes: Uint8Array, fallbackName = 'Bible'): Importe
     if (code) names.set(code, { long: tagText(m[2], 'long'), short: tagText(m[2], 'short'), abbr: tagText(m[2], 'abbr') });
   }
 
-  const parsed = new Map<string, string[][]>();
+  const parsed = new Map<string, Pick<ImportedBibleBook, 'chapters' | 'joined'>>();
   for (const name of Object.keys(files).filter((n) => /\.usx$/i.test(n))) {
     const book = parseUsx(read(name));
     const code =
@@ -59,7 +61,7 @@ export function parseRvBible(bytes: Uint8Array, fallbackName = 'Bible'): Importe
         .replace(/^.*\//, '')
         .replace(/\.usx$/i, '')
         .toUpperCase();
-    if (book.chapters.some((c) => c.length)) parsed.set(code, book.chapters);
+    if (book.chapters.some((c) => c.length)) parsed.set(code, { chapters: book.chapters, joined: book.joined });
   }
   if (!parsed.size) throw new Error('No Bible books found in this file.');
 
@@ -74,7 +76,7 @@ export function parseRvBible(bytes: Uint8Array, fallbackName = 'Bible'): Importe
         name: n.long || n.short || fallback,
         short: n.short || n.long || fallback,
         abbr: n.abbr || '',
-        chapters: parsed.get(code)!,
+        ...parsed.get(code)!,
       };
     });
 

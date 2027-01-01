@@ -1,3 +1,5 @@
+import { LEFT_OUT } from '../bible';
+
 /** Paragraph styles that hold headings, titles and introductions rather than verse text (qa: Psalm 119's "ALEPH"…). */
 const SKIP_PARA =
   /^(h|toc\d*|toca\d*|mt\d*|mte\d*|ms\d*|mr|s\d*|sr|r|d|sp|qa|cl|cp|cd|rem|ide|imt\d*|is\d*|ip.*|iot|io\d*|ie|iex|lit|restore)$/;
@@ -21,16 +23,21 @@ export interface UsxBook {
   code: string;
   /** chapters[c - 1][v - 1] is the text of chapter c, verse v. */
   chapters: string[][];
+  /** Verses joined in one ("6-7"): the last by the first, { '1:6': 7 }. */
+  joined: Record<string, number>;
 }
 
 /**
  * Reads the verse text out of a USX (2 or 3) book. Headings, footnotes and
- * cross references are dropped; verse bridges ("4-5") are kept under the
- * first verse number.
+ * cross references are dropped; verses joined in one ("4-5", or a 5 with nothing in it)
+ * are kept under the first one's number, the others empty.
  */
 export function parseUsx(xml: string): UsxBook {
   let code = '';
   const chapters: string[][] = [];
+  const joined: Record<string, number> = {};
+  /** The verses with a mark of their own, and no note: a note would say why there are no words. */
+  const marked = new Set<string>();
   let chapter = 0;
   let verse = 0;
   // One entry per open element: true when its contents should be skipped.
@@ -67,9 +74,18 @@ export function parseUsx(xml: string): UsxBook {
       }
     } else if (name === 'verse') {
       const n = attr(attrs, 'number');
-      if (n) verse = parseInt(n, 10) || verse;
-      else if (attr(attrs, 'eid')) verse = 0;
+      if (n) {
+        verse = parseInt(n, 10) || verse;
+        const last = Number(n.match(/^\d+\D+(\d+)/)?.[1] ?? 0);
+        if (chapter && last > verse) {
+          joined[`${chapter}:${verse}`] = last;
+          // The chapter has as many verses as the last one's number.
+          (chapters[chapter - 1] ??= [])[last - 1] ??= '';
+        }
+        marked.add(`${chapter}:${verse}`);
+      } else if (attr(attrs, 'eid')) verse = 0;
     }
+    if (name === 'note') marked.delete(`${chapter}:${verse}`);
     if (selfClosing) continue;
     const style = attr(attrs, 'style') ?? '';
     const skip = SKIP_ELEMENTS.has(name) || (name === 'para' && SKIP_PARA.test(style));
@@ -77,8 +93,15 @@ export function parseUsx(xml: string): UsxBook {
     if (skip) skipping++;
   }
 
-  return {
-    code,
-    chapters: Array.from(chapters, (verses = []) => Array.from(verses, (v = '') => v.replace(/\s+/g, ' ').trim())),
-  };
+  const text = Array.from(chapters, (verses = []) => Array.from(verses, (v = '') => v.replace(/\s+/g, ' ').trim()));
+  text.forEach((verses, c) => {
+    let first = '';
+    verses.forEach((words, v) => {
+      const at = `${c + 1}:${v + 1}`;
+      if (words) first = at;
+      else if (first && marked.has(at) && !LEFT_OUT.has(`${code} ${at}`)) joined[first] = Math.max(joined[first] ?? 0, v + 1);
+      else if (!((joined[first] ?? 0) > v)) first = '';
+    });
+  });
+  return { code, chapters: text, joined };
 }

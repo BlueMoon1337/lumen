@@ -6,6 +6,7 @@ import {
   biblesByLanguage,
   bookLabel,
   formatRange,
+  lastJoined,
   loadBibleText,
   lookupOnline,
   lookupRange,
@@ -294,7 +295,7 @@ export function BibleView() {
       title: `${first.reference} (${first.translation_id})`,
       slides: buildBibleSlides(found, b, slideCapacity(template)),
       // The whole passage, for the thumbnails; a single verse is named on its own.
-      passage: verses.length > 1 ? rangeLabel(verses) : null,
+      passage: verses.length > 1 || verses[0].end ? rangeLabel(verses) : null,
       oneChapter: verses.every((v) => v.chapter === verses[0].chapter),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -397,7 +398,9 @@ export function BibleView() {
 
   const step = (delta: 1 | -1) => {
     if ('error' in range) return;
-    const next = neighbourVerse(range, primary.books, delta);
+    // From all that's shown: a verse joined with others ("6-7") is left for the one after them.
+    const shown = passages?.asked === fetchKey ? passages.found[0]?.range : undefined;
+    const next = neighbourVerse(shown ?? range, primary.books, delta);
     if (next) apply(next);
   };
 
@@ -682,8 +685,12 @@ function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: s
             for (let v = 0; v < chapters[c].length && found.length < 60; v++) {
               const verse = chapters[c][v];
               const folded = fold(verse);
-              if (verse && words.every((w) => folded.includes(w)))
-                found.push({ reference: `${bookLabel(book)} ${c + 1}:${v + 1}`, text: verse });
+              if (!verse || !words.every((w) => folded.includes(w))) continue;
+              const end = lastJoined(text, book.code, c + 1, v + 1);
+              found.push({
+                reference: rangeLabel([{ book_name: bookLabel(book), chapter: c + 1, verse: v + 1, end, text: verse }]),
+                text: verse,
+              });
             }
           if (found.length >= 60) break;
         }
