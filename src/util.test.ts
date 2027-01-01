@@ -11,6 +11,7 @@ import {
   shortcutKey,
   typesCharacter,
   windowsSafeName,
+  typedNumber,
 } from './util';
 
 describe('names and counts', () => {
@@ -36,6 +37,13 @@ describe('accents', () => {
     expect(fileTitle('Alabare\u0301.v2.txt')).toBe('Alabaré.v2');
     // With no letter of its own (Guaraní's g̃), it stays with it; so do old forms of Chinese characters, and an accent alone.
     for (const same of ['g\u0303uahe\u0303'.replace('e\u0303', 'ẽ'), '\ufa19', ' \u0301', '🎵']) expect(composed(same)).toBe(same);
+  });
+});
+
+describe('numbers typed in a field', () => {
+  it('take a comma for the decimal point, as a Spanish keyboard has it', () => {
+    expect(['1,5', '1.5', '0,8', ',9', '96 px', '75%', '-2,25'].map(typedNumber)).toEqual([1.5, 1.5, 0.8, 0.9, 96, 75, -2.25]);
+    expect(typedNumber('')).toBeNaN();
   });
 });
 

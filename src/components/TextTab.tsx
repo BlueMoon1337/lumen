@@ -19,6 +19,7 @@ import { useStore } from '../store';
 import { applyStyles, resolveTheme } from '../theme';
 import { capitalizationOf, LINKED_SOURCES, LIST_STYLES, SHADOW_DEFAULTS } from '../textEffects';
 import type { Capitalization, LineTransform, Presentation, ScrollDirection, Slide, TextScaling, TextStyle, Theme } from '../types';
+import { typedNumber } from '../util';
 import { CANVAS_H, CANVAS_W } from './Canvas';
 import { ColorPickerPanel } from './ColorPicker';
 import { openPopupBelow } from './ContextMenu';
@@ -139,7 +140,7 @@ export function Stepper({
   const shown = `${Number(value.toFixed(decimals))}${suffix}`;
   // Only what was typed, and only a change: clicking in and out leaves the slide's own style alone.
   const commit = (text: string) => {
-    const v = parseFloat(text);
+    const v = typedNumber(text);
     if (draft !== null && Number.isFinite(v) && clamp(v) !== value) onChange(clamp(v));
     setDraft(null);
   };
@@ -158,7 +159,7 @@ export function Stepper({
   };
   // A number typed and not yet entered counts: a step goes from it (and from what it shows, so it's shown first).
   const enter = () => {
-    const typed = draft === null ? NaN : parseFloat(draft);
+    const typed = draft === null ? NaN : typedNumber(draft);
     setDraft(null);
     if (!Number.isFinite(typed) || clamp(typed) === latest.current.value) return;
     latest.current.value = clamp(typed);

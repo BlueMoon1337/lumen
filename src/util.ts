@@ -125,6 +125,9 @@ export const fileTitle = (name: string) => composed(name.replace(/\.[^.]+$/, '')
  */
 export const newlines = (text: string) => composed(text.replace(/\r\n?|[\v\f\u2028\u2029]/g, '\n'));
 
+/** A number as it's typed in a field: its decimals after a point or, as on a Spanish keyboard, a comma. */
+export const typedNumber = (text: string) => parseFloat(text.replace(',', '.'));
+
 /**
  * A text file's words, whatever Windows saved it as: UTF-8, UTF-16 (Notepad's "Unicode", by its
  * byte-order mark), or, when it isn't UTF-8, Western ("ANSI", Windows-1252).
