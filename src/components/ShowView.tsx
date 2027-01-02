@@ -5,7 +5,7 @@ import { splitVerseColors, verseTag, verseTagColor } from '../bibleSlides';
 import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
-import { placeOf, playlistOnView, shownSelection, useStore } from '../store';
+import { isBroughtUp, placeOf, playlistOnView, shownSelection, useStore } from '../store';
 import { count } from '../util';
 import { inkFor, resolveTheme, slideTheme } from '../theme';
 import type { ColorLabel, Group, Playlist, Presentation, Slide, Theme } from '../types';
@@ -462,16 +462,25 @@ function useSlides(p: Presentation, playlistItemId?: string) {
   const base = useStore((s) => resolveTheme(s, p));
   const seq = useMemo(() => getSequence(p), [p]);
   // A playlist can have the same song in it twice: only the item it was shown from is live (and the arrows go on from it).
-  const index = useStore((s) => placeOf(s, p.id, playlistItemId)?.ref.index ?? -1);
+  const ref = useStore((s) => placeOf(s, p.id, playlistItemId)?.ref);
+  const index = ref?.index ?? -1;
   const live = useStore((s) => !!placeOf(s, p.id, playlistItemId)?.live);
   const liveIndex = live ? index : -1;
   const liveId = seq[liveIndex]?.slide.id;
+  const shown = useRef({ ref, liveId });
   useEffect(() => {
-    // The selection follows the slide on screen as it changes, unless several are selected.
+    const { ref: wasRef, liveId: wasId } = shown.current;
+    shown.current = { ref, liveId };
     const s = useStore.getState();
-    if (liveId && s.selectedPresentationId === p.id && s.selectedSlideIds.length <= 1 && s.selectedSlideIds[0] !== liveId)
-      s.setUI({ selectedSlideIds: [liveId] });
-  }, [liveId, p.id]);
+    // Not in Edit mode, where it's the slide being edited.
+    if (!liveId || s.selectedPresentationId !== p.id || s.mode === 'edit') return;
+    if (s.selectedSlideIds.length > 1 || s.selectedSlideIds[0] === liveId) return;
+    // The highlight goes with the operator to the next slide. As the slides move on by themselves (Auto-Advance),
+    // one on another slide stays, for Delete, Copy and Edit to work on; only the one that was on screen has it go along.
+    const [id] = s.selectedSlideIds;
+    const moved = ref !== wasRef && isBroughtUp(ref);
+    if (moved || (id ? id === wasId : ref === wasRef || !seq.some((e) => e.slide.id === wasId))) s.setUI({ selectedSlideIds: [liveId] });
+  }, [ref, liveId, p.id]);
   // `lastIndex`: the slide that was on screen until a clear, which the arrow keys go on from.
   return { base, seq, liveIndex, lastIndex: live ? -1 : index };
 }
