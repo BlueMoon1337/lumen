@@ -264,8 +264,9 @@ function SearchPopover({ onDone }: { onDone: () => void }) {
     const s = useStore.getState();
     const p = s.presentations[id];
     s.select(id);
-    // The stage layouts editor doesn't show presentations: a result picked there opens in Show.
-    s.setUI({ sidebar: 'library', libraryCategory: p.category, ...(s.mode === 'layouts' ? { mode: 'show' as const } : {}) });
+    // Bible mode and the stage layouts editor don't show presentations: a result picked there opens in Show.
+    const mode = s.mode === 'layouts' || s.mode === 'bible' ? 'show' : s.mode;
+    s.setUI({ sidebar: 'library', libraryCategory: p.category, mode });
     onDone();
   };
 
