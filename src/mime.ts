@@ -8,6 +8,9 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',
+  // What some programs on Windows save a JPEG as (Chrome and Edge, for pictures from the web).
+  jfif: 'image/jpeg',
+  jpe: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
   heic: 'image/heic',

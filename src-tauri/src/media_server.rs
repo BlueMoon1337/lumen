@@ -113,7 +113,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("webm") => "video/webm",
         Some("mkv") => "video/x-matroska",
         Some("png") => "image/png",
-        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("jpg" | "jpeg" | "jfif" | "jpe") => "image/jpeg",
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
         Some("heic") => "image/heic",

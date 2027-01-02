@@ -430,7 +430,7 @@ export const shortcut = (key: string, alt = false, shift = false) =>
 /** File extensions for the types a file input's `accept` names, for the desktop app's Open panel. */
 const EXTENSIONS_BY_TYPE: Record<string, string[]> = {
   // TIFF only where it can be read (src/heic.ts).
-  'image/*': ['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'svg', 'bmp', 'avif', ...(IS_MAC ? ['tif', 'tiff'] : [])],
+  'image/*': ['jpg', 'jpeg', 'jfif', 'jpe', 'png', 'gif', 'webp', 'heic', 'heif', 'svg', 'bmp', 'avif', ...(IS_MAC ? ['tif', 'tiff'] : [])],
   'video/*': ['mp4', 'm4v', 'mov', 'webm', 'mkv'],
   'audio/*': ['mp3', 'm4a', 'wav', 'aac', 'ogg', 'opus', 'flac', 'aif', 'aiff', ...(IS_MAC ? ['caf'] : [])],
   'text/plain': ['txt'],
