@@ -279,7 +279,7 @@ In the desktop app it's in the menu bar, after Edit; in a browser it's under **M
 
 | Item                                                     | Keys    | What it does                                                                                                                                                |
 | -------------------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| New Slide                                                | ⇧⌘N     | A blank slide after the selected one, open in Edit mode                                                                                                     |
+| New Slide                                                | ⇧⌘N     | A blank slide after the selected one (or the last one shown), open in Edit mode                                                                             |
 | Next Slide, Previous Slide                               | → ←     | As the arrow keys: through the presentation, on into the next playlist item; in Bible mode, through the verses                                              |
 | Next Background, Previous Background                     | ⌘→ ⌘←   | The next or previous image or video on the Media layer: in the media playlist it was started from, else the media bin                                       |
 | Clear Groups ▸                                           | F1      | **Clear All**, each of your clear groups, and **Configure Clear Groups…**                                                                                   |

@@ -1356,31 +1356,11 @@ export const useStore = create<AppState>()(
           const p = get().presentations[pid];
           if (!p) return null;
           const slide: Slide = { id: uid(), text: '' };
-          if (!p.groups.length) {
-            const group: Group = {
-              id: uid(),
-              name: 'Verse 1',
-              color: colorForGroup('Verse 1', groupPresets(get().settings)),
-              slides: [slide],
-            };
-            get().updatePresentation(pid, { groups: [group], arrangement: [group.id] });
-            return slide.id;
-          }
-          const gi = p.groups.findIndex((g) => g.slides.some((sl) => sl.id === afterSlideId));
-          const target = gi >= 0 ? gi : p.groups.length - 1;
           // It takes the Text Style of the slide it follows (the last one, added at the end), so it
           // looks like the rest of the song.
-          const before = p.groups[target].slides.find((sl) => sl.id === afterSlideId) ?? p.groups[target].slides.at(-1);
+          const before = ops.slideBefore(p, afterSlideId);
           if (before?.style) slide.style = structuredClone(before.style);
-          setGroups(pid, (groups) =>
-            groups.map((g, i) => {
-              if (i !== target) return g;
-              const slides = [...g.slides];
-              const at = slides.findIndex((sl) => sl.id === afterSlideId);
-              slides.splice(at >= 0 ? at + 1 : slides.length, 0, slide);
-              return { ...g, slides };
-            }),
-          );
+          get().updatePresentation(pid, ops.putSlides(p, afterSlideId, [slide], colorForGroup('Verse 1', groupPresets(get().settings))));
           return slide.id;
         },
         duplicateSlide: (pid, slideId) => {

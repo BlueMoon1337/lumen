@@ -255,26 +255,23 @@ async function layOut(presentationId: string, slideId: string, step: Step) {
   }
 }
 
-/** A new slide after `afterSlideId` with the same design as it (or the first slide). Returns its id. */
+/** A new slide after `afterSlideId` (or at the end), with the same design as the slide it follows. Returns its id. */
 export const insertBlankSlide = (presentationId: string, afterSlideId: string | null): Promise<string | null> =>
   editComing('New Slide', addBlankSlide(presentationId, afterSlideId));
 
 async function addBlankSlide(presentationId: string, afterSlideId: string | null): Promise<string | null> {
   const p = useStore.getState().presentations[presentationId];
   const slides = p?.groups.flatMap((g) => g.slides) ?? [];
-  const like = slides.find((sl) => sl.id === afterSlideId && sl.source) ?? slides.find((sl) => sl.source);
+  const before = p && ops.slideBefore(p, afterSlideId);
+  const like = before?.source ? before : slides.find((sl) => sl.source);
   if (!p || !like?.source) return null;
   const base = await loadEditable(p, like);
   const blank: EditableSlide = { ...base, slide: blankSlideLike(base.slide) };
   const slide: Slide = { id: uid(), text: '', source: await storeSlide(blank, deckFileOf(p, like), 0) };
   const now = useStore.getState().presentations[presentationId];
   if (!now) return null;
-  const before = new Set(now.groups.flatMap((g) => g.slides.map((sl) => sl.id)));
-  undoBatch('New Slide', () =>
-    useStore.getState().updatePresentation(presentationId, ops.insertSlides(now, afterSlideId ?? like.id, [slide])),
-  );
-  const after = useStore.getState().presentations[presentationId]?.groups.flatMap((g) => g.slides) ?? [];
-  return after.find((sl) => !before.has(sl.id))?.id ?? null;
+  undoBatch('New Slide', () => useStore.getState().updatePresentation(presentationId, ops.putSlides(now, afterSlideId, [slide])));
+  return slide.id;
 }
 
 /**

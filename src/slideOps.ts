@@ -2,6 +2,7 @@
  * Edits to a presentation's slides and groups that the right-click menus, the inspector and
  * the keyboard share. Each returns the changed fields, ready for updatePresentation.
  */
+import { getSequence } from './lyrics';
 import type { ColorLabel, Group, Presentation, Slide, SlideTransition, TextStyle, Theme } from './types';
 import { uid } from './util';
 import { effectsOf } from './textEffects';
@@ -111,29 +112,51 @@ export function duplicateGroup(p: Presentation, groupId: string): Pick<Presentat
   return { groups, arrangement };
 }
 
-/** Copies of `slides` (new ids) inserted after `afterSlideId`, or at the end (in a Verse 1 of `verseColor` when there's no group). */
-export function insertSlides(
+/**
+ * The slide that one added after `afterSlideId` follows: that one, or with none (or one that's gone)
+ * the last in the order shown, which an arrangement can end with any group.
+ */
+export function slideBefore(p: Presentation, afterSlideId: string | null | undefined): Slide | undefined {
+  return p.groups.flatMap((g) => g.slides).find((sl) => sl.id === afterSlideId) ?? getSequence(p).at(-1)?.slide;
+}
+
+/** Slides put in after `afterSlideId`, or at the end (in a Verse 1 of `verseColor` when there's no group). */
+export function putSlides(
   p: Presentation,
-  afterSlideId: string | null,
+  afterSlideId: string | null | undefined,
   slides: Slide[],
   verseColor = '#3375c6',
 ): Pick<Presentation, 'groups' | 'arrangement'> {
-  const copies = slides.map((sl) => ({ ...structuredClone(sl), id: uid() }));
-  let gi = p.groups.findIndex((g) => g.slides.some((sl) => sl.id === afterSlideId));
-  if (gi < 0) gi = p.groups.length - 1;
-  if (gi < 0) {
-    const group: Group = { id: uid(), name: 'Verse 1', color: verseColor, slides: copies };
+  const before = slideBefore(p, afterSlideId);
+  const to = p.groups.find((g) => g.slides.some((sl) => sl.id === before?.id)) ?? p.groups.at(-1);
+  if (!to) {
+    const group: Group = { id: uid(), name: 'Verse 1', color: verseColor, slides };
     return { groups: [group], arrangement: [group.id] };
   }
-  const groups = p.groups.map((g, i) => {
-    if (i !== gi) return g;
-    const at = g.slides.findIndex((sl) => sl.id === afterSlideId);
+  // At the end of a song that closes with a group it has sung before, they'd come up after each of those:
+  // they go in a group of their own, which comes last.
+  if (before?.id !== afterSlideId && p.arrangement.filter((id) => id === to.id).length > 1) {
+    const own: Group = { id: uid(), ...NO_GROUP, slides };
+    return { groups: [...p.groups, own], arrangement: [...p.arrangement, own.id] };
+  }
+  const groups = p.groups.map((g) => {
+    if (g !== to) return g;
+    const at = g.slides.findIndex((sl) => sl.id === before?.id);
     const next = [...g.slides];
-    next.splice(at >= 0 ? at + 1 : next.length, 0, ...copies);
+    next.splice(at >= 0 ? at + 1 : next.length, 0, ...slides);
     return { ...g, slides: next };
   });
   return { groups, arrangement: p.arrangement };
 }
+
+/** As `putSlides`, with copies of the slides (new ids). */
+export const insertSlides = (p: Presentation, afterSlideId: string | null, slides: Slide[], verseColor?: string) =>
+  putSlides(
+    p,
+    afterSlideId,
+    slides.map((sl) => ({ ...structuredClone(sl), id: uid() })),
+    verseColor,
+  );
 
 /**
  * The slides `ids` moved, in their order in the presentation, to before or after `targetId` (into

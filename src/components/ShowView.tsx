@@ -291,16 +291,7 @@ const ShowSlides = memo(function ShowSlides() {
         </>
       )}
       <div className="pane-footer">
-        <IconButton
-          icon="plus"
-          title="Add slide"
-          disabled={!target}
-          onClick={() => {
-            if (!target) return;
-            const last = target.groups.at(-1)?.slides.at(-1);
-            addSlideAndEdit(target.id, last?.id ?? null);
-          }}
-        />
+        <IconButton icon="plus" title="Add slide" disabled={!target} onClick={() => target && addSlideAndEdit(target.id, null)} />
         {target && <TransitionButton target={{ presentationId: target.id, scope: 'presentation' }} className="footer-transition" />}
         <span className="pane-footer-spacer" />
         <IconButton icon="grid" title="Grid View" active={view === 'grid'} onClick={() => s.updateSettings({ slideView: 'grid' })} />
