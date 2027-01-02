@@ -5,8 +5,10 @@ import { mediaKey } from '../frame';
 import { seekTo, setLiveVideoElement } from '../liveVideo';
 import { useMedia, useMissingMedia } from '../media';
 import { notify } from '../notices';
+import { tryVideo, videoPlays } from '../playable';
 import { every } from '../steadyTimer';
 import { useStore } from '../store';
+import { hasThumbnail } from '../thumbnails';
 import { countdownFade, countdownVolume } from '../countdowns';
 import type { VideoClock } from '../types';
 import { setVolume } from '../volume';
@@ -34,29 +36,6 @@ export { liveVideoElement } from '../liveVideo';
  * keeps the video's time.
  */
 const SILENT = 1e-9;
-
-/**
- * Whether a video's picture plays here: the clock plays only its sound, so one it can't play may
- * still show (its sound in a format this computer can't play). Undecided after a while: it plays.
- */
-function picturePlays(url: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const v = document.createElement('video');
-    v.muted = true;
-    v.preload = 'auto';
-    const done = (plays: boolean) => {
-      window.clearTimeout(timer);
-      v.onloadeddata = v.onerror = null;
-      v.removeAttribute('src');
-      v.load();
-      resolve(plays);
-    };
-    const timer = window.setTimeout(() => done(true), 10000);
-    v.onloadeddata = () => done(true);
-    v.onerror = () => done(false);
-    v.src = url;
-  });
-}
 
 /**
  * Keeps time for the video on the Media layer in the operator window: a copy that starts, pauses
@@ -148,8 +127,30 @@ export function MediaClock() {
     const id = useStore.getState().live.mediaId;
     const url = media?.url;
     if (!id || !url) return;
-    void picturePlays(url).then((plays) => !plays && skip(id, 'Its file may be damaged, or in a format this computer can’t play.'));
+    // This plays only its sound: one it can't play may still show (its sound in a format this computer can't play).
+    void tryVideo(url, { decoded: true, patience: 10000 }).then(
+      (plays) => plays === 'no' && skip(id, 'Its file may be damaged, or in a format this computer can’t play.'),
+    );
   };
+  // One whose picture this computer can't read goes on as sound over a black screen, without an error. That's
+  // said too, once for each, when it has had a moment to start. (A small picture of it, in the media bin, is
+  // proof that it shows.)
+  const told = useRef(new Set<string>());
+  useEffect(() => {
+    if (!media || !item || told.current.has(item.id)) return;
+    const { id, name } = item;
+    const look = async () => {
+      if ((await hasThumbnail(id)) || (await videoPlays(media.url)) !== 'heard' || useStore.getState().live.mediaId !== id) return;
+      told.current.add(id);
+      notify(
+        `“${name}” plays as sound over a black screen: it has no picture, or one in a format this computer can’t show (HEVC, say, which iPhones film in). An H.264 MP4 plays everywhere.`,
+        'error',
+        12000,
+      );
+    };
+    const timer = window.setTimeout(() => void look(), 800);
+    return () => window.clearTimeout(timer);
+  }, [media, restart]);
   const missing = useMissingMedia((m) => !!item && m.ids.includes(item.id));
   useEffect(() => {
     if (missing && item) skip(item.id, 'Its file is missing: right-click it in the media bin ▸ Reconnect File… to find it.');

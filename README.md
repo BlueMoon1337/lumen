@@ -295,6 +295,8 @@ The function keys are ProPresenter's: F4 now clears the logo and F6 the messages
 
 **Importing.** Press + in the media bin, or drop files on it (or on a slide): images, and videos as MP4 (H.264 plays everywhere), MOV or WebM.
 
+**Files this computer can't show or play.** Lumen tries each picture, video and song as it's added, and says so then, rather than in the middle of a service, if this computer can't show or play it, and what to do about it. One to know about: an iPhone films in HEVC, which every Mac shows but a Windows PC may need “HEVC Video Extensions” from the Microsoft Store for. Without it, such a video plays as sound over a black screen. (To film in a format that plays everywhere, choose Settings ▸ Camera ▸ Formats ▸ **Most Compatible** on the iPhone.) In the media bin, such a file says “Can't be shown”; should one go live anyway, Lumen says so again. A picture that can't be shown leaves the screens empty: the congregation never sees a broken-picture sign.
+
 **iPhone photos (HEIC).** HEIC and HEIF photos become ordinary JPEGs as they're added, so every screen, browser and computer can show them. The name stays (`IMG_4821.HEIC` becomes `IMG_4821`), the photo keeps its orientation, and one larger than 4K (3840 pixels on its longest side) is scaled down to that, which is plenty for any projector and keeps the library small. On a Mac (and in Safari) macOS does the converting; elsewhere Lumen loads a HEIC decoder the first time it needs one, which takes a second or two per photo. Files with a `.heic` name, a HEIC type, or HEIC contents under another name are all recognised. On a Mac, TIFF pictures are converted too (to PNG if they're see-through); elsewhere Lumen asks for a PNG or JPEG instead, as nothing there can read them. Lumen checks each video can be played on this computer and says so if not (an HEVC or ProRes file in a browser without that codec, say). Audio files go to the Audio tab.
 
 **The media bin's own tabs** (Backgrounds, Countdowns, Outro, Logo) fill themselves from names, but you can add and remove anything by hand: drag media onto the tab in the sidebar (or drop files there to import them into it), use **Add from Media Bin** at the top of the tab (or right-click the tab ▸ **Add from Media Bin…**), or right-click an item ▸ **Tabs** and tick or untick a tab. Removing an item from a tab (its trash button there, or untick it) keeps it in All Media. Countdowns and Outro take videos; Backgrounds and Logo, images or videos.
@@ -625,6 +627,7 @@ src/
   layers.ts        the layers in clear-column order, clearing them, and the default Clear Groups
   heic.ts          recognising HEIC photos and converting them to JPEG (natively, or with libheif), and TIFF pictures on a Mac
   pictures.ts      opening pictures to draw on a canvas, a few at a time (a photo takes some 50 MB opened), and saving a canvas as one
+  playable.ts      whether this computer can show a picture and play a video or a song, and what to say when it can't
   thumbnails.ts    small copies of images, videos and slides' pictures, for the media bin, the slide list and the preview
   metafile/        the clip art of old Windows programs (WMF, EMF and EMF+), which no web view shows: reading its drawing commands
                    (wmf.ts, emf.ts, emfplus.ts) and carrying them out at the size it's shown (gdi.ts, plusPaint.ts, surface.ts)

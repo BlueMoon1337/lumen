@@ -1,12 +1,13 @@
 import { memo, useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { loadMedia, useMedia } from '../media';
+import { useMedia, type LoadedMedia } from '../media';
 import { useThumbnail } from '../thumbnails';
 import { convertPhotos } from '../heic';
 import { dismiss, notify } from '../notices';
 import { undoBatch } from '../history';
 import { isImportFile } from '../commands';
 import { mimeFromName } from '../mime';
+import { pictureShows, tellUnplayable, videoPlays } from '../playable';
 import { useStore } from '../store';
 import { fitsTab, type MediaItem, type MediaPlaylist } from '../types';
 import { foldText, formatDuration } from '../util';
@@ -62,47 +63,9 @@ const inFilter = (m: MediaItem, filter: string) =>
 /** The media bin holds images and videos; audio lives in the Audio tab. */
 const isVisual = (m: MediaItem) => m.kind !== 'audio';
 
-/** Whether this browser (or the desktop app) can show a stored picture; true if it can't tell in time. */
-function canShow(id: string): Promise<boolean> {
-  return loadMedia(id).then(
-    (media) =>
-      new Promise<boolean>((resolve) => {
-        if (!media) return resolve(false);
-        const img = new Image();
-        const t = setTimeout(() => resolve(true), 8000);
-        img.onload = () => (clearTimeout(t), resolve(true));
-        img.onerror = () => (clearTimeout(t), resolve(false));
-        img.src = media.url;
-      }),
-  );
-}
-
-/** Whether this browser (or the desktop app) can play a stored video; true if it can't tell in time. */
-function canPlay(id: string): Promise<boolean> {
-  return loadMedia(id).then(
-    (media) =>
-      new Promise<boolean>((resolve) => {
-        if (!media) return resolve(false);
-        const v = document.createElement('video');
-        const done = (ok: boolean) => {
-          clearTimeout(t);
-          v.removeAttribute('src');
-          v.load();
-          resolve(ok);
-        };
-        const t = setTimeout(() => done(true), 8000);
-        v.muted = true;
-        v.preload = 'metadata';
-        v.onloadedmetadata = () => done(v.videoWidth > 0 || v.duration > 0);
-        v.onerror = () => done(false);
-        v.src = media.url;
-      }),
-  );
-}
-
 /**
  * Imports images and videos (into a media playlist, if given), and says which files were left out
- * or can't be played here, e.g. an HEVC or ProRes video in a browser without that codec.
+ * or can't be shown or played here (src/playable.ts).
  */
 export async function importMediaFiles(
   chosen: File[],
@@ -140,20 +103,7 @@ export async function importMediaFiles(
       `${skipped} file${skipped === 1 ? " isn't an image or video" : "s aren't images or videos"}, so ${skipped === 1 ? 'it was' : 'they were'} left out.`,
       'error',
     );
-  for (const m of added.filter((x) => x.kind === 'image'))
-    if (!(await canShow(m.id)))
-      notify(
-        `“${m.name}” can’t be shown: its picture format isn’t supported on this computer, or its file is damaged. A PNG or JPEG shows everywhere.`,
-        'error',
-        12000,
-      );
-  for (const m of added.filter((x) => x.kind === 'video'))
-    if (!(await canPlay(m.id)))
-      notify(
-        `“${m.name}” can’t be played on this computer: its video format isn’t supported here. An H.264 MP4 plays everywhere.`,
-        'error',
-        12000,
-      );
+  void tellUnplayable(added, files);
   return added;
 }
 
@@ -509,6 +459,30 @@ const openTabPicker = (anchor: Element, tab: SpecialTab) => openPopupBelow(ancho
 const length = (seconds: number) => formatDuration(Math.round(seconds) * 1000);
 
 /**
+ * Why a file this computer can't make a small picture of can't be shown here either (an iPhone's HEVC
+ * video on Windows, say); null if it can, or until it's known.
+ */
+function useUnseen(media: LoadedMedia | null): string | null {
+  const [unseen, setUnseen] = useState<{ url: string; why: string } | null>(null);
+  const { url, isVideo } = media ?? {};
+  useEffect(() => {
+    if (!url) return;
+    let alive = true;
+    const say = (why: string) => alive && setUnseen({ url, why });
+    if (isVideo)
+      void videoPlays(url).then((plays) => {
+        if (plays === 'heard') say('It has no picture this computer can show: it plays as sound over a black screen');
+        if (plays === 'no') say('This computer can’t play its video format, or its file is damaged');
+      });
+    else void pictureShows(url).then((shows) => !shows && say('This computer can’t show its picture format, or its file is damaged'));
+    return () => {
+      alive = false;
+    };
+  }, [url, isVideo]);
+  return unseen && unseen.url === url ? unseen.why : null;
+}
+
+/**
  * A media bin item: a still of it, its name, and for a video its length. Drag it onto a slide or a
  * media playlist, or onto another item to put it there (before or after it, by which half).
  */
@@ -546,6 +520,7 @@ const MediaTile = memo(function MediaTile({
   // A small picture of it, made once: drawing the 4K file itself in every tile made scrolling stutter.
   const thumb = useThumbnail(item.id, media);
   const [loadedDuration, setDuration] = useState(0);
+  const unseen = useUnseen(thumb === null ? media : null);
   const duration = loadedDuration || thumb?.duration || 0;
   const [drop, setDrop] = useDropMark<'before' | 'after' | null>(null);
   const s = useStore.getState();
@@ -615,6 +590,11 @@ const MediaTile = memo(function MediaTile({
           </div>
         ) : !media || thumb === undefined ? (
           <div className="media-thumb-img" />
+        ) : unseen ? (
+          <div className="media-thumb-img media-missing" title={unseen}>
+            <Icon name={item.kind === 'video' ? 'film' : 'image'} size={20} />
+            <span>Can’t be shown</span>
+          </div>
         ) : thumb ? (
           <img className="media-thumb-img" style={wholeStyle(media)} src={thumb.url} alt="" decoding="async" draggable={false} />
         ) : media.isVideo ? (

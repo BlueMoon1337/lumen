@@ -8,6 +8,7 @@ import { useMedia, useMissingMedia } from '../media';
 import { askLength, knownLength } from '../trackLengths';
 import { notify } from '../notices';
 import { mimeFromName } from '../mime';
+import { tellUnplayable } from '../playable';
 import { AUDIO_LIBRARY, upcomingAudio, useStore } from '../store';
 import type { MediaItem, MediaPlaylist } from '../types';
 import { byName, foldText, formatDuration } from '../util';
@@ -42,6 +43,7 @@ const importAudio = async (files?: File[], playlistId?: string) => {
   if (left)
     notify(`${left === 1 ? 'One file isn’t' : `${left} files aren’t`} audio, so ${left === 1 ? 'it was' : 'they were'} left out.`, 'error');
   const added = await st().addMediaFiles(audio);
+  void tellUnplayable(added, audio);
   if (playlistId && added.length)
     st().addToAudioPlaylist(
       playlistId,

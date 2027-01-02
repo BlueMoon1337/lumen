@@ -187,6 +187,9 @@ async function kept(id: string, size: ThumbnailSize): Promise<Thumbnail | null> 
   return current() ? use(key, saved) : null;
 }
 
+/** Whether an item has a small picture already: this computer can show its file. */
+export const hasThumbnail = async (id: string) => !!(ready.get(id) ?? (await kept(id, 'tile')));
+
 /** Whether an item's file is still the one it was when this was called. */
 function sameFile(id: string): () => boolean {
   const gen = generation.get(id) ?? 0;
