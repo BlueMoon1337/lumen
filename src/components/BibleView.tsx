@@ -46,13 +46,13 @@ import { versesLibrary } from '../libraryIcons';
 import { defaultThemes } from '../seed';
 import type { BibleReferences, BibleSettings, BibleSlot, BibleTranslation, Category, Theme } from '../types';
 import { SlidePreview } from './Canvas';
-import { openContextMenu, type ContextEntries } from './ContextMenu';
+import { openContextMenu, openPopupBelow, type ContextEntries } from './ContextMenu';
 import { deleteBible } from './deleting';
 import { useListPlace } from './listPlace';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { LibraryOptions } from './Sidebar';
 import { VerseNumber } from './ShowView';
-import { Dialog, IconButton, pickFiles, Popover } from './ui';
+import { Dialog, gridColumns, IconButton, pickFiles, Popover } from './ui';
 
 /** The keys that step through Bible mode's verse slides (clickers send some of them), and which way. */
 export const BIBLE_STEPS: Record<string, 1 | -1 | undefined> = {
@@ -216,7 +216,7 @@ export function BibleView() {
   // With the translations they were looked up in, so a changed list doesn't mix them up, and what was asked for.
   const [passages, setPassages] = useState<{ sources: string; asked: string; found: (Passage | null)[] } | null>(null);
   const [status, setStatus] = useState<{ loading?: string; error?: string }>({});
-  const [pop, setPop] = useState<'options' | 'license' | null>(null);
+  const [options, setOptions] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const range = useMemo(() => parseReference(b.reference, primary.books), [b.reference, primary.books]);
@@ -528,10 +528,10 @@ export function BibleView() {
         <BibleSearch source={primary} onPick={apply} />
         <span className="pres-bar-spacer" />
         <div className="popover-anchor">
-          <button className={`btn ${pop === 'options' ? 'on' : ''}`} onClick={() => setPop(pop === 'options' ? null : 'options')}>
+          <button className={`btn ${options ? 'on' : ''}`} onClick={() => setOptions(!options)}>
             Options
           </button>
-          <Popover open={pop === 'options'} onClose={() => setPop(null)} align="right" className="bible-options-pop">
+          <Popover open={options} onClose={() => setOptions(false)} align="right" className="bible-options-pop">
             <BibleOptions settings={b} update={update} template={template} onImport={() => void importBible()} />
           </Popover>
         </div>
@@ -570,19 +570,9 @@ export function BibleView() {
             <span className="pres-bar-spacer" />
             {i === 0 ? (
               <>
-                <div className="popover-anchor">
-                  <button className="link-btn" onClick={() => setPop(pop === 'license' ? null : 'license')}>
-                    License
-                  </button>
-                  <Popover open={pop === 'license'} onClose={() => setPop(null)} align="right" className="bible-license-pop">
-                    {sources.map((src) => (
-                      <p key={src.id}>
-                        <b>{src.name}</b> ({src.abbreviation})<br />
-                        <span className="muted">{src.license}</span>
-                      </p>
-                    ))}
-                  </Popover>
-                </div>
+                <button className="link-btn" onClick={(e) => openPopupBelow(e.currentTarget, <Licenses sources={sources} />)}>
+                  License
+                </button>
                 <IconButton
                   icon="plus"
                   title="Add a translation (shown alongside)"
@@ -635,7 +625,7 @@ export function BibleView() {
             ))}
           </div>
         ) : (
-          <div className="slide-grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${gridSize}px, 1fr))` }}>
+          <div className="slide-grid" style={{ gridTemplateColumns: gridColumns(gridSize) }}>
             {seq.map(({ group, slide }, i) => (
               <div
                 key={slide.id}
@@ -712,6 +702,20 @@ export function BibleView() {
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** The licenses of the translations shown. */
+function Licenses({ sources }: { sources: Source[] }) {
+  return (
+    <div className="bible-license">
+      {sources.map((src, i) => (
+        <p key={i}>
+          <b>{src.name}</b> ({src.abbreviation})<br />
+          <span className="muted">{src.license}</span>
+        </p>
+      ))}
     </div>
   );
 }

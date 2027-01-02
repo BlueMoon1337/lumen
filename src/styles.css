@@ -112,6 +112,12 @@ textarea {
   min-width: 0;
 }
 
+/* In the Mac app's web view a long choice sticks out of its menu otherwise, and the window around it scrolls sideways. */
+select {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 input:focus,
 select:focus,
 textarea:focus {
@@ -1169,7 +1175,14 @@ body.resizing-y * {
   flex: none;
 }
 
+.pres-bar svg {
+  flex: none;
+}
+
+/* The title has the room that's left. In a narrow list it's shortened first, then the words beside it (never the signs). */
 .pres-title {
+  flex: 1;
+  min-width: 110px;
   font-size: 15px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1179,6 +1192,10 @@ body.resizing-y * {
 .pres-bar-spacer,
 .pane-footer-spacer {
   flex: 1;
+}
+
+.pres-count {
+  flex: none;
 }
 
 .pres-theme {
@@ -1277,7 +1294,8 @@ body.resizing-y * {
   /* With more slides than fit, the list scrolls: it doesn't squeeze them over one another. */
   flex: none;
   display: grid;
-  grid-template-columns: 150px 160px 1fr;
+  /* In a small window the label and the picture get narrower before the words do. */
+  grid-template-columns: clamp(84px, 25%, 150px) clamp(96px, 27%, 160px) minmax(0, 1fr);
   min-height: 46px;
   background: #262626;
   border: 2px solid transparent;
@@ -3489,8 +3507,12 @@ body.resizing-y * {
 
 .bible-rows {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 6px;
+  /* With several translations in a small window they scroll, and leave room for the slides. */
+  max-height: 45%;
+  overflow-y: auto;
   padding: 2px 12px 8px;
   background: var(--panel-2);
   border-bottom: 1px solid var(--divider);
@@ -3545,9 +3567,9 @@ body.resizing-y * {
   text-decoration: underline;
 }
 
-.popover.bible-license-pop {
+.bible-license {
   width: 340px;
-  padding: 4px 12px;
+  padding: 0 8px;
   font-size: 12px;
 }
 
@@ -3565,6 +3587,11 @@ body.resizing-y * {
 
 .bible-status.error {
   color: #ff9b9b;
+}
+
+/* Bible mode's list has no pictures: the verse has the rest of the row. */
+.bible-view .slide-row {
+  grid-template-columns: clamp(84px, 25%, 150px) minmax(0, 1fr);
 }
 
 .slide-thumb-label.bible-label,
@@ -3604,7 +3631,7 @@ body.resizing-y * {
 
 .bible-options {
   display: grid;
-  grid-template-columns: 150px 1fr;
+  grid-template-columns: 150px minmax(0, 1fr);
   width: min(620px, 92vw);
   min-height: 260px;
 }
@@ -3657,6 +3684,7 @@ body.resizing-y * {
 }
 
 .bible-options-row > span:first-child {
+  flex: none;
   width: 100px;
   color: var(--text-2);
   text-align: right;
@@ -5485,6 +5513,7 @@ body.resizing-y * {
 
 .pres-chip {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 5px;
   margin-right: 8px;
@@ -5493,6 +5522,17 @@ body.resizing-y * {
   background: #3a3a3a;
   color: var(--text-2);
   font-size: 12px;
+}
+
+.pres-words {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.pres-words > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .check-row.inline {
@@ -5662,7 +5702,7 @@ body.resizing-y * {
 
 .text-import-fields {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -5774,6 +5814,17 @@ body.resizing-y * {
 
 .stage-layout-picks .btn {
   align-self: flex-start;
+}
+
+/* A screen's long name is shortened, so its menu stays in view. */
+.stage-layout-picks .field-row > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-layout-picks .field-row > select {
+  flex: none;
 }
 
 /* ---- Screens ▸ Edit Layouts… ---- */

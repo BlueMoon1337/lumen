@@ -568,6 +568,9 @@ if (typeof window !== 'undefined') {
   window.addEventListener('dragleave', (e) => !e.relatedTarget && stopAutoScroll(), true);
 }
 
+/** As many columns as fit of slides or media at least this wide; in a list narrower than that, one as wide as the list. */
+export const gridColumns = (width: number) => `repeat(auto-fill, minmax(min(${width}px, 100%), 1fr))`;
+
 /** Files dragged in from outside Lumen (not a slide's picture dragged across the window). */
 export const hasOutsideFiles = (e: { dataTransfer: DataTransfer | null }) => !insideDrag && !!e.dataTransfer?.types.includes('Files');
 

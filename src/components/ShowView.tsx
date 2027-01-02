@@ -17,7 +17,7 @@ import { clickSlide, highlightAt, ownSlides, selectForMenu } from './slideSelect
 import { slideMenu } from './menus';
 import { TargetTransitionPicker, TransitionButton, TransitionGlyph } from './TransitionPicker';
 import { importMediaFiles } from './MediaBin';
-import { DRAG_MEDIA, Icon, IconButton, setDragPreview, useDropMark, useGapDrop, useMarqueeSelect } from './ui';
+import { DRAG_MEDIA, gridColumns, Icon, IconButton, setDragPreview, useDropMark, useGapDrop, useMarqueeSelect } from './ui';
 
 const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
 
@@ -333,10 +333,9 @@ const PresentationBar = memo(function PresentationBar({
     <div className={`pres-bar ${playlistItemId !== undefined ? 'cp-bar' : ''} ${selected ? 'selected' : ''}`} onClick={pick}>
       <Icon name={p.destination === 'announcements' ? 'megaphone' : p.category === 'scripture' ? 'bible' : 'slides'} size={16} />
       <span className="pres-title">{p.title}</span>
-      <span className="pres-bar-spacer" />
       {p.destination === 'announcements' && (
-        <span className="pres-chip" title="Its slides show on the Announcements layer, over the slides">
-          <Icon name="megaphone" size={13} /> Announcements
+        <span className="pres-chip pres-words" title="Its slides show on the Announcements layer, over the slides">
+          <Icon name="megaphone" size={13} /> <span>Announcements</span>
         </span>
       )}
       {p.autoAdvance && (
@@ -347,8 +346,8 @@ const PresentationBar = memo(function PresentationBar({
           <Icon name={p.autoAdvance.loop ? 'repeat' : 'clock'} size={13} /> {p.autoAdvance.seconds}s
         </span>
       )}
-      <span className="pres-theme" title="Theme">
-        <Icon name="theme" size={13} /> {themeName}
+      <span className="pres-theme pres-words" title="Theme">
+        <Icon name="theme" size={13} /> <span>{themeName}</span>
       </span>
       {isSlideshow(p) ? (
         <span className="pres-chip" title={`Imported from ${p.source?.fileName}`}>
@@ -493,7 +492,7 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
     <div
       ref={marquee.ref}
       className={`slide-grid ${easy ? 'easy' : ''} ${own ? 'inline' : ''}`}
-      style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${gridSize}px, 1fr))` }}
+      style={{ gridTemplateColumns: gridColumns(gridSize) }}
       onPointerDown={marquee.onPointerDown}
       {...gapDrop}
     >

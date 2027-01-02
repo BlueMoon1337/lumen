@@ -23,6 +23,7 @@ import {
   DRAG_MEDIA_IDS,
   draggedIds,
   FilterField,
+  gridColumns,
   setDragPreview,
   useMarqueeSelect,
   hasOutsideFiles,
@@ -776,7 +777,7 @@ function MediaGrid() {
           className="media-grid"
           tabIndex={-1}
           data-edit-scope="media"
-          style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}
+          style={{ gridTemplateColumns: gridColumns(size) }}
           // A click between the items takes the highlight away; a drag there draws a box to highlight them.
           onPointerDown={marquee.onPointerDown}
           {...gapDrop}

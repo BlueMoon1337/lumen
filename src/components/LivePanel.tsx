@@ -533,7 +533,7 @@ function StageLayoutPicker() {
       <div className="stage-layout-picks">
         {screens.map((sc) => (
           <label key={sc.id} className="field-row">
-            <span>{sc.name}</span>
+            <span title={sc.name}>{sc.name}</span>
             <select value={layoutFor(sc, layouts).id} onChange={(e) => s.updateScreen(sc.id, { stageLayoutId: e.target.value })}>
               {layouts.map((l) => (
                 <option key={l.id} value={l.id}>

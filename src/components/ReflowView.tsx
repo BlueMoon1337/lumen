@@ -217,8 +217,7 @@ function ReflowEditor({ presentation: p }: { presentation: Presentation }) {
     <div className="reflow">
       <div className="pres-bar">
         <span className="pres-title">{p.title}</span>
-        <span className="pres-bar-spacer" />
-        <span className="muted">
+        <span className="muted pres-count">
           {count(p.groups.length, 'group')} · {count(slideCount, 'slide')}
         </span>
       </div>
