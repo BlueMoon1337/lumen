@@ -13,7 +13,7 @@ import { isSlideshow, slideWords } from '../slideshows';
 import { SlidePreview } from './Canvas';
 import { openContextMenu, openPopupBelow } from './ContextMenu';
 import { pickingHere, showPlace, useListPlace } from './listPlace';
-import { clickSlide, highlightAt, ownSlides, selectForMenu } from './slideSelection';
+import { clickSlide, highlightAt, highlightKept, keepHighlight, ownSlides, selectForMenu, selectToWorkOn } from './slideSelection';
 import { slideMenu } from './menus';
 import { TargetTransitionPicker, TransitionButton, TransitionGlyph } from './TransitionPicker';
 import { importMediaFiles } from './MediaBin';
@@ -416,7 +416,7 @@ function useMarquee(presentationId: string, playlistItemId: string | null, conti
     items: '[data-slide-id]',
     idOf: (el) => el.dataset.slideId!,
     selected: () => ownSlides(useStore.getState().presentations[presentationId], useStore.getState().selectedSlideIds),
-    select: (ids) => useStore.getState().setUI({ selectedSlideIds: ids }),
+    select: selectToWorkOn,
     onStart: () => {
       const s = useStore.getState();
       if (s.selectedPresentationId === presentationId) return;
@@ -458,22 +458,24 @@ function useSlides(p: Presentation, playlistItemId?: string) {
   const live = useStore((s) => !!placeOf(s, p.id, playlistItemId)?.live);
   const liveIndex = live ? index : -1;
   const liveId = seq[liveIndex]?.slide.id;
-  const shown = useRef({ ref, liveId });
+  const shown = useRef({ id: p.id, ref, liveId });
   useEffect(() => {
-    const { ref: wasRef, liveId: wasId } = shown.current;
-    shown.current = { ref, liveId };
+    const now = { id: p.id, ref, liveId };
+    // Another presentation opened here: it starts with the slide that's on screen now.
+    const { ref: wasRef, liveId: wasId } = shown.current.id === p.id ? shown.current : now;
+    shown.current = now;
     const s = useStore.getState();
     // Not in Edit mode, where it's the slide being edited.
     if (!liveId || s.selectedPresentationId !== p.id || s.mode === 'edit') return;
     if (s.selectedSlideIds.length > 1) return;
-    // The highlight goes with the operator to the next slide. As the slides move on by themselves (Auto-Advance),
-    // one on another slide stays, for Delete, Copy and Edit to work on; only the one that was on screen has it go along.
+    // The highlight goes with the operator to the next slide. As the slides move on by themselves (Auto-Advance), it
+    // goes along from the one on screen, but stays on one chosen to work on, for Delete, Copy and Edit.
     const [id] = s.selectedSlideIds;
     const moved = ref !== wasRef && isBroughtUp(ref);
-    if (moved || (id ? id === wasId : ref === wasRef || !seq.some((e) => e.slide.id === wasId))) {
+    if (moved || (id ? id === wasId && !highlightKept() : ref === wasRef || !seq.some((e) => e.slide.id === wasId))) {
       if (id !== liveId) s.setUI({ selectedSlideIds: [liveId] });
       highlightAt(p.id, liveId, { index: liveIndex, item: playlistItemId });
-    }
+    } else if (id === liveId) keepHighlight(); // The slides came by the one it's on: they leave it there.
   }, [ref, liveId, p.id]);
   // `lastIndex`: the slide that was on screen until a clear, which the arrow keys go on from.
   return { base, seq, liveIndex, lastIndex: live ? -1 : index };

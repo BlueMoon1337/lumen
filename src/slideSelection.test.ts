@@ -7,6 +7,7 @@ import {
   enterEditMode,
   highlightAt,
   highlighted,
+  highlightKept,
   placeInShow,
   selectedSlides,
   selectForMenu,
@@ -103,6 +104,34 @@ describe('⇧-click in Show', () => {
     s().setUI({ selectedSlideIds: [] });
     expect(clickSlide(SHIFT, id, slides[4].id)).toBe(false);
     expect(chosen(id)).toEqual(['V1-2', 'C-1', 'C-2', 'V2-1']);
+  });
+});
+
+describe('the highlight, as slides advance by themselves', () => {
+  it('stays on slides chosen to work on, and goes along with one that was shown', () => {
+    const id = song('Anuncios', 'A B C');
+    const slide = (n: number) => getSequence(of(id))[n - 1].slide.id;
+    inShow(id);
+    click(id, 3, CTRL);
+    expect([chosen(id), highlightKept()]).toEqual([['B-1'], true]);
+    click(id, 5, SHIFT);
+    expect([chosen(id), highlightKept()]).toEqual([['B-1', 'B-2', 'C-1'], true]);
+    click(id, 2);
+    expect([chosen(id), highlightKept()]).toEqual([['A-2'], false]);
+    // A right-click on the one that's on screen chooses it too.
+    selectForMenu(id, slide(2), { index: 1 });
+    expect([chosen(id), highlightKept()]).toEqual([['A-2'], true]);
+    // Until the operator goes on…
+    highlightAt(id, slide(2), { index: 1 });
+    expect(highlightKept()).toBe(false);
+    // …or opens a presentation, which is at the slide that's on screen.
+    selectForMenu(id, slide(4), { index: 3 });
+    s().select(id);
+    expect([chosen(id), highlightKept()]).toEqual([['B-2'], true]);
+    s().goLive(id, 2);
+    s().select(song('Otro canto', 'V1'));
+    s().select(id);
+    expect([chosen(id), highlightKept()]).toEqual([['B-1'], false]);
   });
 });
 

@@ -17,9 +17,22 @@ export interface SlidePlace {
 /** The slide last clicked, or that the highlight went along to since: ⇧-click selects from there. */
 let anchor: (SlidePlace & { presentationId: string; slideId: string }) | null = null;
 
+/** The selection that stays where it is as the slides advance by themselves, also when they come by there. */
+let kept: string[] | null = null;
+export const keepHighlight = () => void (kept = st().selectedSlideIds);
+export const highlightKept = () => kept === st().selectedSlideIds;
+
+/** Selects slides to work on them, not by showing them (⌘-click, ⇧-click, a box, a right-click): the highlight stays there. */
+export function selectToWorkOn(ids: string[]) {
+  st().setUI({ selectedSlideIds: ids });
+  keepHighlight();
+}
+
 /** The highlight went along to the slide that came on screen: ⇧-click selects from that one now. */
-export const highlightAt = (presentationId: string, slideId: string, place: SlidePlace) =>
-  void (anchor = { ...place, presentationId, slideId });
+export function highlightAt(presentationId: string, slideId: string, place: SlidePlace) {
+  anchor = { ...place, presentationId, slideId };
+  kept = null;
+}
 
 /** A presentation's slides in the order they're listed: as Show plays them (some again, some left out), or as they're kept (Edit, Reflow). */
 export const listed = (p: Presentation, inShow: boolean) =>
@@ -61,7 +74,7 @@ export function clickSlide(
     // Not with slides of another presentation, right-clicked in the playlist.
     const current = s.selectedPresentationId === presentationId ? ownSlides(p, s.selectedSlideIds) : [];
     anchor = { ...place, presentationId, slideId };
-    s.setUI({ selectedSlideIds: current.includes(slideId) ? current.filter((id) => id !== slideId) : [...current, slideId] });
+    selectToWorkOn(current.includes(slideId) ? current.filter((id) => id !== slideId) : [...current, slideId]);
     return false;
   }
   if (e.shiftKey) {
@@ -69,7 +82,7 @@ export function clickSlide(
     const to = place.index !== undefined && order[place.index] === slideId ? place.index : order.indexOf(slideId);
     const from = rangeStart(s, p, order, to, place.item ?? null);
     anchor = { ...place, presentationId, slideId: order[from], index: from };
-    s.setUI({ selectedSlideIds: [...new Set(order.slice(Math.min(from, to), Math.max(from, to) + 1))] });
+    selectToWorkOn([...new Set(order.slice(Math.min(from, to), Math.max(from, to) + 1))]);
     return false;
   }
   anchor = { ...place, presentationId, slideId };
@@ -83,7 +96,7 @@ export function selectForMenu(presentationId: string, slideId: string, place: Sl
   const chosen = s.selectedSlideIds.includes(slideId);
   if (chosen && s.selectedSlideIds.length > 1) return;
   anchor = { ...place, presentationId, slideId };
-  if (!chosen) s.setUI({ selectedSlideIds: [slideId] });
+  selectToWorkOn([slideId]);
 }
 
 /** Those of some slides that are a presentation's own. */
