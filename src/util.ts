@@ -69,7 +69,8 @@ export const foldLetters = (text: string) =>
     .toLowerCase();
 
 /** Everything that's no letter or digit, where songs are written (asking \p{L} about each letter takes three times as long). */
-const PUNCTUATION = /[\0-\x09\x0b-\x2f\x3a-\x60\x7b-\xbf\xd7\xf7\u060c\u061b\u061f\u2000-\u209f\u3000-\u303f\uff01-\uff0f\uff1a-\uff20]+/g;
+export const PUNCTUATION =
+  /[\0-\x09\x0b-\x2f\x3a-\x60\x7b-\xbf\xd7\xf7\u060c\u061b\u061f\u2000-\u209f\u3000-\u303f\uff01-\uff0f\uff1a-\uff20]+/g;
 /**
  * Text for matching a search: its words, in lowercase and without accents or punctuation, so "cancion" finds
  * "Canción", "santo santo" finds "Santo, santo" and "10000" finds "10,000". Each line stays a line.

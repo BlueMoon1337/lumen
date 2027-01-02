@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KJV, loadBibleText, RV1909 } from './bible';
-import { searchBible, searchPresentations } from './search';
+import { enoughToSearch, searchBible, searchPresentations, type BibleMatches } from './search';
 import { useStore } from './store';
 
 const s = () => useStore.getState();
@@ -65,8 +65,9 @@ describe('Search', () => {
 
 describe('The Bible’s search', async () => {
   const [kjv, rv] = await Promise.all([KJV, RV1909].map((b) => loadBibleText(b.id)));
-  const kjvHas = (q: string, limit?: number) => searchBible(KJV, kjv!, q, limit).map((r) => r.reference);
-  const rvHas = (q: string, limit?: number) => searchBible(RV1909, rv!, q, limit).map((r) => r.reference);
+  const references = (found: BibleMatches, n = 60) => found.first(n).map((r) => r.reference);
+  const kjvHas = (q: string, n?: number) => references(searchBible(KJV, kjv!, q), n);
+  const rvHas = (q: string, n?: number) => references(searchBible(RV1909, rv!, q), n);
 
   it('finds the verses that have every word, whatever their accents, apostrophes and marks', () => {
     expect(kjvHas("The earth is the LORD's, fulness; dwell")).toEqual(['Psalms 24:1']);
@@ -83,19 +84,57 @@ describe('The Bible’s search', async () => {
     expect(kjvHas('Beth-el', 1)).toEqual(['Genesis 12:8']);
   });
 
-  it('stops at as many as it shows', () => {
-    expect(kjvHas('the')).toHaveLength(60);
-    expect(kjvHas('…')).toEqual([]);
+  it('says how many there are, and gives as many as asked', () => {
+    const the = searchBible(KJV, kjv!, 'the');
+    expect(the.count).toBeGreaterThan(20000);
+    expect(the.first(60)).toHaveLength(60);
+    expect(the.first(the.count)).toHaveLength(the.count);
+    expect(new Set(references(the, the.count)).size).toBe(the.count);
+    expect(searchBible(KJV, kjv!, '…').count).toBe(0);
+  });
+
+  it('puts the words as typed first, then the words anywhere, then longer words', () => {
+    // “Dios es amor” is in 1 Juan; verses in Génesis have the three words apart.
+    expect(rvHas('Dios es amor').slice(0, 2)).toEqual(['1 Juan 4:8', '1 Juan 4:16']);
+    expect(kjvHas('god is love').slice(0, 2)).toEqual(['1 John 4:8', '1 John 4:16']);
+    const text = {
+      books: {
+        GEN: [
+          [
+            'Un enamorado',
+            'De mucho amoroso canto',
+            'Amor, y canto de paz',
+            'El canto de amor',
+            'Nada',
+            'El canto de  amor.',
+            'canto de amores',
+          ],
+        ],
+      },
+    };
+    const in1 = (q: string) =>
+      references(searchBible({ ...RV1909, id: 'x', books: RV1909.books.slice(0, 1) }, text, q)).map((r) => r.slice(-1));
+    expect(in1('canto de amor')).toEqual(['4', '6', '7', '3', '2']);
+    expect(in1('amor')).toEqual(['3', '4', '6', '2', '7', '1']);
+  });
+
+  it('finds words of two letters, at the start of a word', () => {
+    expect(rvHas('fe', 3000)).toContain('Hebreos 11:1');
+    for (const { text } of searchBible(RV1909, rv!, 'fe').first(3000)) expect(text).toMatch(/(^|[^\p{L}])f[eé]/iu);
+    expect(['fe', 'Fé', 'yo soy', '神', '12'].map(enoughToSearch)).toEqual([true, true, true, true, true]);
+    expect(['', 'f', ' y ', '…'].map(enoughToSearch)).toEqual([false, false, false, false]);
+  });
+
+  it('finds the words of a Bible written without spaces', () => {
+    const text = { books: { GEN: [['起初，神創造天地。', '地是空虛混沌']] } };
+    expect(searchBible({ ...RV1909, id: 'x', books: RV1909.books.slice(0, 1) }, text, '神').count).toBe(1);
+    expect(searchBible({ ...RV1909, id: 'x', books: RV1909.books.slice(0, 1) }, text, '天地').count).toBe(1);
   });
 
   it('finds a number however it’s written', () => {
     const bible = { ...RV1909, id: 'x', books: RV1909.books.slice(0, 1) };
     const text = { books: { GEN: [['Había 12,000 faroles', 'Y 12 000 barcos', 'Y 12 remos']] } };
-    for (const q of ['12000', '12,000', '12.000'])
-      expect(
-        searchBible(bible, text, q).map((r) => r.reference),
-        q,
-      ).toHaveLength(2);
-    expect(searchBible(bible, text, '12 remos')).toHaveLength(1);
+    for (const q of ['12000', '12,000', '12.000']) expect(searchBible(bible, text, q).count, q).toBe(2);
+    expect(searchBible(bible, text, '12 remos').count).toBe(1);
   });
 });

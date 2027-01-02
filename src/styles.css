@@ -3449,10 +3449,25 @@ body.resizing-y * {
   margin: 0;
 }
 
+/* How many verses stays above the list, which scrolls. */
 .popover.bible-search-pop {
+  display: flex;
+  flex-direction: column;
   width: 420px;
   max-height: 60vh;
-  overflow-y: auto;
+  overflow: hidden;
+}
+
+.bible-search-pop .pop-results {
+  min-height: 0;
+  max-height: none;
+}
+
+.pop-count {
+  flex: none;
+  margin: 2px 8px 0;
+  color: var(--text-2);
+  font-size: 11.5px;
 }
 
 /* The verses found have no icon as the toolbar's results do: the reference, and up to two lines of the verse under it. */

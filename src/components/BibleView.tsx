@@ -22,8 +22,8 @@ import {
   type Passage,
   type PassageRange,
 } from '../bible';
-import { searchBible } from '../search';
-import { count, foldText } from '../util';
+import { enoughToSearch, searchBible, type BibleMatches } from '../search';
+import { count } from '../util';
 import {
   BIBLE_DRAFT_ID,
   BIBLE_LIVE_ID,
@@ -716,16 +716,21 @@ export function BibleView() {
   );
 }
 
+/** How many of the verses found are listed at first, and how many more each time the list is scrolled near its end. */
+const AT_A_TIME = 60;
+
 /** Finds verses containing every word typed, in a Bible on this computer. */
 function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: string) => void }) {
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<{ reference: string; text: string }[]>([]);
+  const [found, setFound] = useState<BibleMatches | null>(null);
+  const [listed, setListed] = useState(AT_A_TIME);
   const [open, setOpen] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
   const meta = source.local;
 
   useEffect(() => {
-    if (!meta || foldText(query).replace(/ /g, '').length < 3) {
-      setResults([]);
+    if (!meta || !enoughToSearch(query)) {
+      setFound(null);
       setOpen(false);
       return;
     }
@@ -733,7 +738,9 @@ function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: s
     const t = setTimeout(() => {
       void loadBibleText(meta.id).then((text) => {
         if (!alive || !text) return;
-        setResults(searchBible(meta, text, query));
+        setFound(searchBible(meta, text, query));
+        setListed(AT_A_TIME);
+        list.current?.scrollTo(0, 0);
         setOpen(true);
       });
     }, 250);
@@ -742,6 +749,7 @@ function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: s
       clearTimeout(t);
     };
   }, [query, meta]);
+  const results = useMemo(() => found?.first(listed) ?? [], [found, listed]);
 
   return (
     <div className="popover-anchor bible-search">
@@ -749,29 +757,39 @@ function BibleSearch({ source, onPick }: { source: Source; onPick: (reference: s
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          onFocus={() => results.length && setOpen(true)}
+          onFocus={() => found?.count && setOpen(true)}
           placeholder={meta ? 'Search' : 'Online Bibles can’t be searched'}
           disabled={!meta}
           aria-label="Search the Bible"
         />
       </label>
       <Popover open={open && !!query.trim()} onClose={() => setOpen(false)} className="bible-search-pop">
-        {results.length ? (
-          <ul className="pop-results">
-            {results.map((r) => (
-              <li key={r.reference}>
-                <button
-                  onClick={() => {
-                    onPick(r.reference);
-                    setOpen(false);
-                  }}
-                >
-                  <span className="pop-result-title">{r.reference}</span>
-                  <span className="pop-result-line">{r.text}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        {found?.count ? (
+          <>
+            <p className="pop-count">{found.count === 1 ? '1 verse' : `${found.count.toLocaleString()} verses`}</p>
+            <ul
+              ref={list}
+              className="pop-results"
+              onScroll={({ currentTarget: el }) => {
+                if (listed < found.count && el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight)
+                  setListed(listed + AT_A_TIME);
+              }}
+            >
+              {results.map((r) => (
+                <li key={r.reference}>
+                  <button
+                    onClick={() => {
+                      onPick(r.reference);
+                      setOpen(false);
+                    }}
+                  >
+                    <span className="pop-result-title">{r.reference}</span>
+                    <span className="pop-result-line">{r.text}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : (
           <p className="pop-empty">No verses contain all of those words.</p>
         )}
