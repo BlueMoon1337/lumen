@@ -2653,6 +2653,8 @@ body.resizing-y * {
   inset: 0;
   background: rgba(0, 0, 0, 0.6);
   display: grid;
+  /* As wide as the window, no wider: with long names in a dialog, the Mac app's web view put it off to the side otherwise. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   z-index: 100;
   padding: 16px;
