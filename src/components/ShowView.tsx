@@ -1,10 +1,11 @@
 import { moveSlides } from '../slideOps';
-import { memo, useEffect, useMemo, useRef, type DragEvent, type MouseEvent as ReactMouseEvent, type Ref } from 'react';
+import { memo, useEffect, useMemo, useRef, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { splitVerseColors, verseTag, verseTagColor } from '../bibleSlides';
 import { newSlideAfter } from '../deckSlides';
 import { getSequence } from '../lyrics';
 import { notify } from '../notices';
-import { placeOf, shownSelection, useStore } from '../store';
+import { placeOf, playlistOnView, shownSelection, useStore } from '../store';
 import { count } from '../util';
 import { inkFor, resolveTheme, slideTheme } from '../theme';
 import type { ColorLabel, Group, Playlist, Presentation, Slide, Theme } from '../types';
@@ -12,6 +13,7 @@ import { isSlideshow, slideWords } from '../slideshows';
 import { SlidePreview } from './Canvas';
 import { openContextMenu, openPopupBelow } from './ContextMenu';
 import { clickSlide, selectForMenu } from './editCommands';
+import { pickingHere, showPlace, useListPlace } from './listPlace';
 import { slideMenu } from './menus';
 import { TargetTransitionPicker, TransitionButton, TransitionGlyph } from './TransitionPicker';
 import { importMediaFiles } from './MediaBin';
@@ -237,21 +239,34 @@ function slideContextMenu(
 
 /** Show mode's slides: the selected presentation's, or with View ▸ Continuous Playlist, every presentation in the playlist. */
 export function ShowView() {
+  const root = useRef<HTMLDivElement>(null);
+  const view = useStore((s) => s.settings.slideView);
+  const gridSize = useStore((s) => s.settings.gridSize);
+  const entries = useStore((s) => playlistOnView(s)?.items);
+  useListPlace(
+    root,
+    useStore(useShallow(showPlace)),
+    useMemo(() => ({ view, gridSize, entries }), [view, gridSize, entries]),
+  );
+  return (
+    <div ref={root} className="show-view">
+      <ShowSlides />
+    </div>
+  );
+}
+
+const ShowSlides = memo(function ShowSlides() {
   const p = useStore((s) => (s.selectedPresentationId ? s.presentations[s.selectedPresentationId] : undefined));
   const view = useStore((s) => s.settings.slideView);
   const gridSize = useStore((s) => s.settings.gridSize);
-  const playlist = useStore((s) =>
-    s.settings.continuousPlaylist !== false && s.sidebar === 'playlist'
-      ? s.playlists.find((pl) => pl.id === s.activePlaylistId)
-      : undefined,
-  );
+  const playlist = useStore(playlistOnView);
   const s = useStore.getState();
   // What the footer's + and transition are for: the selected presentation, if it's on view here.
   const shown = useStore(shownSelection);
   const target = p && shown === p.id ? p : undefined;
 
   return (
-    <div className="show-view">
+    <>
       {playlist ? (
         <ContinuousPlaylist playlist={playlist} />
       ) : (
@@ -303,9 +318,9 @@ export function ShowView() {
           title="Slide size"
         />
       </div>
-    </div>
+    </>
   );
-}
+});
 
 const PresentationBar = memo(function PresentationBar({
   presentation: p,
@@ -318,7 +333,11 @@ const PresentationBar = memo(function PresentationBar({
   const selected = useStore((s) => playlistItemId !== undefined && s.selectedPlaylistItemId === playlistItemId);
   const s = useStore.getState();
   // In a continuous playlist, the bar picks its presentation (for Edit, the Text and Theme panels…).
-  const pick = () => playlistItemId !== undefined && s.select(p.id, playlistItemId);
+  const pick = () => {
+    if (playlistItemId === undefined) return;
+    pickingHere(playlistItemId);
+    s.select(p.id, playlistItemId);
+  };
   return (
     <div className={`pres-bar ${playlistItemId !== undefined ? 'cp-bar' : ''} ${selected ? 'selected' : ''}`} onClick={pick}>
       <Icon name={p.destination === 'announcements' ? 'megaphone' : p.category === 'scripture' ? 'bible' : 'slides'} size={16} />
@@ -364,23 +383,16 @@ const Slides = memo(function Slides({ presentation: p, playlistItemId }: { prese
 
 /**
  * View ▸ Continuous Playlist: the playlist's presentations one after another, each under its own
- * bar, with the playlist's headers between them. Picking an item in the sidebar scrolls to it.
+ * bar, with the playlist's headers between them. Picking an item in the sidebar scrolls to it
+ * (src/components/listPlace.ts).
  */
 function ContinuousPlaylist({ playlist }: { playlist: Playlist }) {
   const presentations = useStore((s) => s.presentations);
-  const selectedItem = useStore((s) => s.selectedPlaylistItemId);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!selectedItem) return;
-    const section = ref.current?.querySelector(`[data-item="${CSS.escape(selectedItem)}"]`);
-    // Unless a slide in it is already showing (clicking a slide selects its item too).
-    if (section && !section.contains(document.activeElement)) section.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }, [selectedItem]);
   const items = playlist.items.filter(
     (it) => it.type === 'header' || (presentations[it.presentationId] && !presentations[it.presentationId].hidden),
   );
   return (
-    <div ref={ref} className="continuous-playlist">
+    <div className="continuous-playlist">
       {items.map((it) =>
         it.type === 'header' ? (
           <div key={it.id} className="cp-header">
@@ -418,6 +430,7 @@ function useMarquee(presentationId: string, playlistItemId: string | null, conti
     onStart: () => {
       const s = useStore.getState();
       if (s.selectedPresentationId === presentationId) return;
+      if (continuous) pickingHere(playlistItemId);
       s.select(presentationId, continuous ? playlistItemId : s.selectedPlaylistItemId);
       s.setUI({ selectedSlideIds: [] });
     },
@@ -437,6 +450,7 @@ function clickToShow(
   const s = useStore.getState();
   if (continuous && (s.selectedPresentationId !== presentationId || s.selectedPlaylistItemId !== playlistItemId)) {
     const here = s.selectedPresentationId === presentationId;
+    pickingHere(playlistItemId);
     s.select(presentationId, playlistItemId);
     // A ⌘-click in another presentation selects that slide, not with the one it was at.
     if (!here) s.setUI({ selectedSlideIds: [] });
@@ -466,13 +480,8 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
   const gridSize = useStore((s) => s.settings.gridSize);
   const playlistItemId = useItemId(own);
   const { base, seq, liveIndex, lastIndex } = useSlides(p, playlistItemId ?? undefined);
-  const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
   const { lineAt, handlers: gapDrop } = useSlideGapDrop(p.id);
-
-  useEffect(() => {
-    liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [liveIndex]);
 
   if (seq.length === 0) return <NoSlides presentationId={p.id} playlistItemId={playlistItemId} />;
 
@@ -488,7 +497,6 @@ function SlideGrid({ presentation: p, playlistItemId: own, easy }: { presentatio
       {seq.map((entry, i) => (
         <SlideThumb
           key={`${entry.group.id}:${entry.slide.id}:${i}`}
-          ref={i === liveIndex ? liveRef : undefined}
           group={entry.group}
           slide={entry.slide}
           first={entry.indexInGroup === 0}
@@ -539,7 +547,6 @@ const SlideThumb = memo(function SlideThumb({
   continuous,
   easy,
   gapLine,
-  ref,
 }: {
   group: Group;
   slide: Slide;
@@ -557,7 +564,6 @@ const SlideThumb = memo(function SlideThumb({
   easy: boolean;
   /** Slides dragged into the open space beside this one would land on this side of it. */
   gapLine?: 'before' | 'after' | null;
-  ref?: Ref<HTMLDivElement>;
 }) {
   // A saved Bible passage's slides show their verse numbers, in their colors, as in Bible mode.
   const verse = useStore((s) => verseTag(s.presentations[presentationId], group.name, slide));
@@ -567,7 +573,6 @@ const SlideThumb = memo(function SlideThumb({
   const selected = useStore((s) => s.selectedSlideIds.includes(slide.id));
   return (
     <div
-      ref={ref}
       role="button"
       tabIndex={-1}
       data-slide-id={slide.id}
@@ -607,14 +612,8 @@ const SlideThumb = memo(function SlideThumb({
 function SlideList({ presentation: p, playlistItemId: own }: { presentation: Presentation; playlistItemId?: string }) {
   const playlistItemId = useItemId(own);
   const { base, seq, liveIndex, lastIndex } = useSlides(p, playlistItemId ?? undefined);
-  const liveRef = useRef<HTMLDivElement>(null);
   const marquee = useMarquee(p.id, playlistItemId, !!own);
   const { lineAt, handlers: gapDrop } = useSlideGapDrop(p.id);
-
-  // As in the grid: the row on screen stays in view as the arrows move through a long song.
-  useEffect(() => {
-    liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [liveIndex]);
 
   if (seq.length === 0) return <NoSlides presentationId={p.id} playlistItemId={playlistItemId} />;
   return (
@@ -623,7 +622,6 @@ function SlideList({ presentation: p, playlistItemId: own }: { presentation: Pre
       {seq.map((entry, i) => (
         <SlideRow
           key={`${entry.group.id}:${entry.slide.id}:${i}`}
-          ref={i === liveIndex ? liveRef : undefined}
           presentationId={p.id}
           group={entry.group}
           slide={entry.slide}
@@ -653,7 +651,6 @@ const SlideRow = memo(function SlideRow({
   playlistItemId,
   continuous,
   gapLine,
-  ref,
 }: {
   presentationId: string;
   group: Group;
@@ -669,7 +666,6 @@ const SlideRow = memo(function SlideRow({
   continuous: boolean;
   /** Slides dragged into the open space beside this one would land on this side of it. */
   gapLine?: 'before' | 'after' | null;
-  ref?: Ref<HTMLDivElement>;
 }) {
   const verse = useStore((s) => verseTag(s.presentations[presentationId], group.name, slide));
   const verseColor = useStore((s) => verseTagColor(s.presentations[presentationId], group, slide, splitVerseColors(s.settings)));
@@ -678,7 +674,6 @@ const SlideRow = memo(function SlideRow({
   const selected = useStore((s) => s.selectedSlideIds.includes(slide.id));
   return (
     <div
-      ref={ref}
       role="button"
       tabIndex={-1}
       data-slide-id={slide.id}

@@ -562,6 +562,16 @@ export function placeOf(
   return isOf(last, presentationId, playlistItemId) ? { ref: last, live: false } : null;
 }
 
+/** The live slides the operator brought up, with a click or a key. */
+const broughtUp = new WeakSet<LiveSlideRef>();
+
+/**
+ * Whether the operator brought a live slide up. Not one that came by itself (Auto-Advance), nor one
+ * whose place changed as its presentation was edited: those don't take the operator's list of slides
+ * and highlight along with them.
+ */
+export const isBroughtUp = (ref: LiveSlideRef | null | undefined): boolean => !!ref && broughtUp.has(ref);
+
 /** What the arrow keys go on from: the presentation on view in the operator window, or with none there, the one on screen. */
 const steppedFrom = (s: AppState, selected: string | null) =>
   selected ? placeOf(s, selected, s.selectedPlaylistItemId) : s.live.slide && { ref: s.live.slide, live: true };
@@ -590,6 +600,25 @@ const withMedia = (live: LiveState, id: string | null, from: string | null): Liv
   mediaRestart: live.mediaRestart + (id && id === live.mediaId && standsStill(live) ? 1 : 0),
 });
 
+/** What's live once a slide is put on its layer, with its media. */
+function withSlide(s: Pick<AppState, 'live' | 'presentations' | 'media'>, ref: LiveSlideRef): LiveState {
+  const { presentationId, index } = ref;
+  const last = presentationId === BIBLE_LIVE_ID ? { lastVerse: null } : { lastSlide: null };
+  const announced = layerOf(s.presentations[presentationId]) === 'announcement';
+  const live: LiveState = announced
+    ? { ...s.live, announcement: ref, lastAnnouncement: null }
+    : { ...s.live, ...slideOff(s.live), ...last, logo: false, slide: ref, stageSlide: null };
+  // A slide with a media cue starts its media on the Media layer. Playing there already, it plays on; at its
+  // end (or paused) it starts over, but not for the next slide with the same one: a background that plays
+  // once, set on each slide of a song, holds its last frame.
+  const cue = cueAt(s, ref);
+  if (!cue || !s.media.some((m) => m.id === cue)) return live;
+  const before = announced ? (s.live.announcement ?? s.live.lastAnnouncement) : (s.live.slide ?? s.live.lastSlide);
+  const again = before?.presentationId === presentationId && before.index === index;
+  const plays = cue === s.live.mediaId && (!standsStill(s.live) || (!again && cueAt(s, before) === cue));
+  return plays ? live : withMedia(live, cue, null);
+}
+
 /** The live slides, and the ones that were before a clear: each keeps to its slide as its presentation is edited. */
 const ON_SCREEN = ['slide', 'announcement', 'stageSlide'] as const;
 const LAST_ON_SCREEN = ['lastSlide', 'lastAnnouncement'] as const;
@@ -599,17 +628,23 @@ const LAST_ON_SCREEN = ['lastSlide', 'lastAnnouncement'] as const;
  * or in another translation, or made again as one of its translations came in, it's `remade`: its place
  * is where it has the verse on screen.
  */
-export function versePlace(s: Pick<AppState, 'live' | 'presentations'>): { index: number; live: boolean; remade: boolean } | null {
+export function versePlace(
+  s: Pick<AppState, 'live' | 'presentations'>,
+): { ref: LiveSlideRef; index: number; live: boolean; remade: boolean } | null {
   const passage = s.presentations[BIBLE_DRAFT_ID];
   const shown = s.presentations[BIBLE_LIVE_ID];
   const live = isOf(s.live.slide, BIBLE_LIVE_ID);
   const ref = live ? s.live.slide : s.live.lastVerse;
   const verse = ref && shown && getSequence(shown)[ref.index];
   if (!passage || !verse) return null;
-  if (passage.updatedAt === shown.updatedAt) return { index: ref.index, live, remade: false };
+  if (passage.updatedAt === shown.updatedAt) return { ref, index: ref.index, live, remade: false };
   const index = getSequence(passage).findIndex((e) => e.group.name === verse.group.name && e.indexInGroup === verse.indexInGroup);
-  return index < 0 ? null : { index, live, remade: true };
+  return index < 0 ? null : { ref, index, live, remade: true };
 }
+
+/** The playlist Show lists whole (View ▸ Continuous Playlist), if it does. */
+export const playlistOnView = (s: Pick<AppState, 'settings' | 'sidebar' | 'playlists' | 'activePlaylistId'>): Playlist | undefined =>
+  s.settings.continuousPlaylist !== false && s.sidebar === 'playlist' ? s.playlists.find((pl) => pl.id === s.activePlaylistId) : undefined;
 
 /**
  * The selected presentation, if Show has it on view: with View ▸ Continuous Playlist showing a
@@ -620,8 +655,7 @@ export function shownSelection(
   s: Pick<AppState, 'selectedPresentationId' | 'settings' | 'sidebar' | 'playlists' | 'activePlaylistId'>,
 ): string | null {
   const id = s.selectedPresentationId;
-  if (!id || s.settings.continuousPlaylist === false || s.sidebar !== 'playlist') return id;
-  const playlist = s.playlists.find((pl) => pl.id === s.activePlaylistId);
+  const playlist = id ? playlistOnView(s) : undefined;
   return !playlist || playlist.items.some((it) => it.type === 'presentation' && it.presentationId === id) ? id : null;
 }
 
@@ -2032,33 +2066,19 @@ export const useStore = create<AppState>()(
 
         updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
 
-        goLive: (presentationId, index, playlistItemId = null) =>
-          set((s) => {
-            const p = s.presentations[presentationId];
-            const ref = { presentationId, index, playlistItemId: playlistItemId ?? undefined };
-            const last = presentationId === BIBLE_LIVE_ID ? { lastVerse: null } : { lastSlide: null };
-            const announced = layerOf(p) === 'announcement';
-            const live: LiveState = announced
-              ? { ...s.live, announcement: ref, lastAnnouncement: null }
-              : { ...s.live, ...slideOff(s.live), ...last, logo: false, slide: ref, stageSlide: null };
-            // A slide with a media cue starts its media on the Media layer. Playing there already, it plays on; at its
-            // end (or paused) it starts over, but not for the next slide with the same one: a background that plays
-            // once, set on each slide of a song, holds its last frame.
-            const cue = cueAt(s, ref);
-            if (!cue || !s.media.some((m) => m.id === cue)) return { live };
-            const before = announced ? (s.live.announcement ?? s.live.lastAnnouncement) : (s.live.slide ?? s.live.lastSlide);
-            const again = before?.presentationId === presentationId && before.index === index;
-            const plays = cue === s.live.mediaId && (!standsStill(s.live) || (!again && cueAt(s, before) === cue));
-            return { live: plays ? live : withMedia(live, cue, null) };
-          }),
+        goLive: (presentationId, index, playlistItemId = null) => {
+          const ref = { presentationId, index, playlistItemId: playlistItemId ?? undefined };
+          broughtUp.add(ref);
+          set((s) => ({ live: withSlide(s, ref) }));
+        },
         advanceLayer: (layer) => {
           const s = get();
           const ref = s.live[layer];
           const p = ref && s.presentations[ref.presentationId];
           if (!ref || !p?.autoAdvance) return;
           const length = getSequence(p).length;
-          if (ref.index + 1 < length) s.goLive(p.id, ref.index + 1, ref.playlistItemId);
-          else if (p.autoAdvance.loop && length) s.goLive(p.id, 0, ref.playlistItemId);
+          const index = ref.index + 1 < length ? ref.index + 1 : p.autoAdvance.loop && length ? 0 : null;
+          if (index !== null) set({ live: withSlide(s, { ...ref, index }) });
         },
         playAudio: (mediaId, playlistId = null) =>
           set((s) => {

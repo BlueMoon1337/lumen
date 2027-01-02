@@ -367,7 +367,7 @@ In the desktop app it's in the menu bar, after Screens; in a browser it's under 
 | Slide View ▸ Easy View  |      | Just the words, large, white on black, for reading at a glance                                                                                                              |
 | Slide View ▸ Table View |      | A row per slide: number and group, a picture of it, and its words                                                                                                           |
 
-The three views are also the buttons under the slides. In a continuous playlist, clicking a slide shows it and selects its presentation; picking a presentation in the sidebar scrolls to it, and the same song twice in a playlist lights up only where it was shown from. In a browser, ⌃E, ⌃R and ⌃B do nothing while you type in a text field (⌃E is end of line on a Mac); the desktop app's menu takes them everywhere, as ProPresenter's does.
+The three views are also the buttons under the slides. In a continuous playlist, clicking a slide shows it and selects its presentation; picking a presentation in the sidebar scrolls to it (and clicking it there again goes back to it), and the same song twice in a playlist lights up only where it was shown from. The list follows the presentation you're working with: announcements that advance by themselves further up don't pull it away. In a browser, ⌃E, ⌃R and ⌃B do nothing while you type in a text field (⌃E is end of line on a Mac); the desktop app's menu takes them everywhere, as ProPresenter's does.
 
 ## The Window menu
 

@@ -227,7 +227,6 @@ function moveToSlideBelow(by: 1 | -1) {
     Math.abs(a.r.left + a.r.width / 2 - middle) < Math.abs(best.r.left + best.r.width / 2 - middle) ? a : best,
   );
   target.el.click();
-  target.el.scrollIntoView({ block: 'nearest' });
 }
 
 /**

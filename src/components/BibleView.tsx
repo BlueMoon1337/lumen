@@ -48,6 +48,7 @@ import type { BibleReferences, BibleSettings, BibleSlot, BibleTranslation, Categ
 import { SlidePreview } from './Canvas';
 import { openContextMenu, type ContextEntries } from './ContextMenu';
 import { deleteBible } from './deleting';
+import { useListPlace } from './listPlace';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { LibraryOptions } from './Sidebar';
 import { VerseNumber } from './ShowView';
@@ -321,8 +322,11 @@ export function BibleView() {
     const first = found?.find((p) => p);
     if (!found || !first) return null;
     const { verses } = first;
+    const last = verses[verses.length - 1];
     return {
       title: `${first.reference} (${first.translation_id})`,
+      // Which verses they are, in whatever translation.
+      verses: `${first.range?.book.code ?? verses[0].book_name} ${verses[0].chapter}:${verses[0].verse}-${last.chapter}:${last.verse} ${verses.length}`,
       slides: buildBibleSlides(found, b, slideCapacity(template)),
       // The whole passage, for the thumbnails; a single verse is named on its own.
       passage: verses.length > 1 || verses[0].end ? rangeLabel(verses) : null,
@@ -344,12 +348,27 @@ export function BibleView() {
   const liveIndex = live?.presentationId === BIBLE_LIVE_ID && liveCopy && draft && liveCopy.updatedAt === draft.updatedAt ? live.index : -1;
   // With none of these slides on screen, the one the arrow keys go on from is highlighted: the last one there before a
   // clear, or the verse that is there, in the passage looked up again.
-  const lastIndex = useStore((st) => versePlace(st)?.index ?? -1);
+  const { at, lastIndex } = useStore(
+    useShallow((st) => {
+      const place = versePlace(st);
+      return { at: place?.ref ?? null, lastIndex: place?.index ?? -1 };
+    }),
+  );
   const mark = (i: number) => (i === liveIndex ? 'live' : liveIndex < 0 && i === lastIndex ? 'selected' : '');
-  const liveRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    liveRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [liveIndex]);
+  const root = useRef<HTMLDivElement>(null);
+  const table = view === 'list';
+  useListPlace(
+    root,
+    // A passage just found has its slides a moment later: until then, the list shows the last one's.
+    {
+      list: seq.length && draft?.title === content?.title ? (content?.verses ?? null) : null,
+      part: null,
+      picked: true,
+      at,
+      index: lastIndex,
+    },
+    useMemo(() => ({ table, gridSize }), [table, gridSize]),
+  );
 
   const setRow = (i: number, patch: Partial<BibleTranslation>) =>
     update({ translations: b.translations.map((row, j) => (j === i ? { ...row, ...patch } : row)) });
@@ -481,7 +500,7 @@ export function BibleView() {
   };
 
   return (
-    <div className="show-view bible-view">
+    <div ref={root} className="show-view bible-view">
       <div className="bible-bar">
         <div className="bible-ref">
           <input
@@ -599,12 +618,11 @@ export function BibleView() {
         <div className={`bible-status ${status.error ? 'error' : ''}`}>{status.error ?? status.loading}</div>
       ) : null}
       {seq.length ? (
-        view === 'list' ? (
+        table ? (
           <div className="slide-list">
             {seq.map(({ group, slide }, i) => (
               <div
                 key={slide.id}
-                ref={i === liveIndex ? liveRef : undefined}
                 role="button"
                 tabIndex={-1}
                 className={`slide-row ${mark(i)}`}
@@ -621,7 +639,6 @@ export function BibleView() {
             {seq.map(({ group, slide }, i) => (
               <div
                 key={slide.id}
-                ref={i === liveIndex ? liveRef : undefined}
                 role="button"
                 tabIndex={-1}
                 className={`slide-thumb ${mark(i)}`}

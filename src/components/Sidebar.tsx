@@ -17,6 +17,7 @@ import type { Category } from '../types';
 import { openContextMenu, type ContextEntries } from './ContextMenu';
 import { deleteLibrary, deletePlaylist, removePlaylistItem } from './deleting';
 import { dropFiles, importFileCommand, newLibrary, newPlaylist, newPresentationNamed } from './fileCommands';
+import { goToPicked } from './listPlace';
 import {
   libraryMenu,
   playlistHeaderMenu,
@@ -353,6 +354,29 @@ function ItemIcon({ category, announcements }: { category?: Category; announceme
   );
 }
 
+/** Opens a presentation from its row. Open already, its slides go back to where it is, if they were scrolled away. */
+function pick(presentationId: string, playlistItemId: string | null = null) {
+  const s = useStore.getState();
+  const open = s.mode === 'show' && s.selectedPresentationId === presentationId && s.selectedPlaylistItemId === playlistItemId;
+  s.select(presentationId, playlistItemId);
+  if (open) goToPicked();
+}
+
+/**
+ * Brings the open presentation's row into view as a library or playlist comes up (otherwise it starts at its
+ * top), or as one is opened another way than with its row, which `opened` tells: a row that's clicked stays
+ * under the mouse.
+ */
+function useOpenRow(rows: RefObject<HTMLUListElement | null>, id: string | null, list: string | undefined, opened: () => boolean) {
+  const shown = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const another = shown.current !== list;
+    shown.current = list;
+    if (another) rows.current?.scrollTo({ top: 0 });
+    if (opened() || another) rows.current?.querySelector(`[data-item-id="${CSS.escape(id ?? '')}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [id, list]);
+}
+
 function LibraryItems() {
   const category = useStore((s) => s.libraryCategory);
   const presentations = useStore((s) => s.presentations);
@@ -382,6 +406,14 @@ function LibraryItems() {
     const shown = sel.ids.filter((id) => there.has(id));
     if (shown.length !== sel.ids.length) useLibrarySelection.setState({ ids: shown });
   }, [list]);
+  // One opened another way (Search, or its name in the live panel) is the highlight, and comes into view.
+  const rows = useRef<HTMLUListElement>(null);
+  const openId = selectedItem ? null : selectedId;
+  useOpenRow(rows, openId, category, () => {
+    if (!openId || !order.current.includes(openId) || useLibrarySelection.getState().ids.includes(openId)) return false;
+    useLibrarySelection.setState({ ids: [openId], anchor: openId });
+    return true;
+  });
   const several = useMemo(() => (highlighted.length > 1 ? new Set(highlighted) : null), [highlighted]);
 
   return (
@@ -406,7 +438,7 @@ function LibraryItems() {
         onAdd={() => void newPresentationNamed(category)}
         addTitle="New presentation"
       />
-      <ul className="item-list" tabIndex={-1} data-edit-scope="library">
+      <ul ref={rows} className="item-list" tabIndex={-1} data-edit-scope="library">
         {list.map((p) => (
           <LibraryRow
             key={p.id}
@@ -455,6 +487,7 @@ const LibraryRow = memo(function LibraryRow({
   return (
     <li
       className={`item-row ${selected ? 'selected' : ''}`}
+      data-item-id={id}
       draggable
       onDragStart={(e) => {
         // A highlighted presentation takes the rest of the highlight with it.
@@ -466,7 +499,7 @@ const LibraryRow = memo(function LibraryRow({
       onClick={(e) => {
         useLibrarySelection.setState(clickSelection(useLibrarySelection.getState(), order.current, id, e));
         // ⌘- and ⇧-clicks only highlight; a plain click opens it, as before.
-        if (!isExtending(e)) s.select(id);
+        if (!isExtending(e)) pick(id);
       }}
       onContextMenu={(e) => {
         if (!useLibrarySelection.getState().ids.includes(id)) useLibrarySelection.setState({ ids: [id], anchor: id });
@@ -527,11 +560,13 @@ function PlaylistItems() {
     if (shown.length !== sel.ids.length)
       usePlaylistSelection.setState({ ids: shown, anchor: shown.includes(sel.anchor ?? '') ? sel.anchor : null });
   }, [orderKey]);
-  // An entry opened another way (the arrow keys, going on through the playlist) is the highlight.
-  useEffect(() => {
-    if (selectedItem && !usePlaylistSelection.getState().ids.includes(selectedItem))
-      usePlaylistSelection.setState({ ids: [selectedItem], anchor: selectedItem });
-  }, [selectedItem]);
+  // An entry opened another way (the arrow keys, going on through the playlist) is the highlight, and comes into view.
+  const rows = useRef<HTMLUListElement>(null);
+  useOpenRow(rows, selectedItem, playlist?.id, () => {
+    if (!selectedItem || usePlaylistSelection.getState().ids.includes(selectedItem)) return false;
+    usePlaylistSelection.setState({ ids: [selectedItem], anchor: selectedItem });
+    return true;
+  });
 
   if (!playlist) return null;
   const count = items.filter((it) => it.type === 'presentation').length;
@@ -584,7 +619,7 @@ function PlaylistItems() {
         addTitle="Add header"
       />
       {/* Delete takes the selected entry out of the playlist; the presentation stays in the library. */}
-      <ul className="item-list" tabIndex={-1} data-edit-scope="playlist">
+      <ul ref={rows} className="item-list" tabIndex={-1} data-edit-scope="playlist">
         {items.map((item, index) => {
           if (!visible(index)) return null;
           const drop = dropIndex === index ? 'drop-before' : dropIndex === index + 1 && index === items.length - 1 ? 'drop-after' : '';
@@ -646,7 +681,7 @@ function PlaylistItems() {
               onClick={(e) => {
                 highlight(e, item.id);
                 // ⌘- and ⇧-clicks only highlight; a plain click opens it, as before.
-                if (!isExtending(e)) s.select(item.presentationId, item.id);
+                if (!isExtending(e)) pick(item.presentationId, item.id);
               }}
               onContextMenu={(e) => {
                 const ids = menuFor(item.id);

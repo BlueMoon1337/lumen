@@ -15,6 +15,7 @@ import type { ClearLayer, LiveSlideRef } from '../types';
 import { isTypingTarget, shortcutKey, typesCharacter } from '../util';
 import type { ContextEntries } from './ContextMenu';
 import { selectedSlides } from './editCommands';
+import { goToPicked } from './listPlace';
 import { shortcut } from './ui';
 
 const st = () => useStore.getState();
@@ -39,7 +40,10 @@ function showTriggered(ref: LiveSlideRef | null) {
   const s = st();
   if (!ref || !s.presentations[ref.presentationId]) return;
   // A Bible passage on screen is Bible mode's copy, not a presentation in the library.
-  if (ref.presentationId === BIBLE_LIVE_ID) return s.setUI({ mode: 'bible' });
+  if (ref.presentationId === BIBLE_LIVE_ID) {
+    s.setUI({ mode: 'bible' });
+    return revealSelected();
+  }
   if (s.presentations[ref.presentationId].hidden) return;
   const playlist = ref.playlistItemId ? s.playlists.find((pl) => pl.items.some((it) => it.id === ref.playlistItemId)) : undefined;
   if (playlist) {
@@ -50,12 +54,15 @@ function showTriggered(ref: LiveSlideRef | null) {
     s.setUI({ sidebar: 'library', libraryCategory: s.presentations[ref.presentationId].category, mode: 'show' });
     s.select(ref.presentationId);
   }
-  revealSelectedRow();
+  revealSelected();
 }
 
-/** Scrolls the sidebar to the selected presentation once it's drawn. */
-const revealSelectedRow = () =>
-  requestAnimationFrame(() => document.querySelector('.items .item-row.selected')?.scrollIntoView({ block: 'nearest' }));
+/** Scrolls the sidebar to the selected presentation, and its slides to the one on screen, once they're drawn. */
+const revealSelected = () =>
+  requestAnimationFrame(() => {
+    document.querySelector('.items .item-row.selected')?.scrollIntoView({ block: 'nearest' });
+    goToPicked();
+  });
 
 /** Whether a command can run now. */
 export function canRun(id: string, s: AppState = st()): boolean {
@@ -145,7 +152,7 @@ export function runPresentationCommand(id: string): boolean {
       if (!sel) break;
       s.setUI({ sidebar: 'library', libraryCategory: sel.category });
       s.select(sel.id);
-      revealSelectedRow();
+      revealSelected();
       break;
     }
     case 'stage-only': {
