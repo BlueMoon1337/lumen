@@ -397,7 +397,7 @@ function PaneSplitters({
 /**
  * Files dropped where nothing else takes them (the slides' background, the live panel, the
  * toolbar…) come in as they would dropped on the library: Lumen files ask which library.
- * Not while a window or question is open over Lumen.
+ * Not while a window or question is open over Lumen (src/main.tsx turns those away).
  */
 function useWindowFileDrop() {
   useEffect(() => {
@@ -418,11 +418,11 @@ function useWindowFileDrop() {
       e.preventDefault();
       void dropFiles(Array.from(e.dataTransfer!.files));
     };
-    window.addEventListener('dragover', over);
-    window.addEventListener('drop', drop);
+    document.addEventListener('dragover', over);
+    document.addEventListener('drop', drop);
     return () => {
-      window.removeEventListener('dragover', over);
-      window.removeEventListener('drop', drop);
+      document.removeEventListener('dragover', over);
+      document.removeEventListener('drop', drop);
     };
   }, []);
 }
