@@ -1,4 +1,14 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type SyntheticEvent,
+} from 'react';
 import { screenPlace, shownTimer, shownVideoClock, useNow } from '../clock';
 import { countdownVolume } from '../countdowns';
 import { useFontsVersion } from '../fonts';
@@ -445,6 +455,15 @@ function sidesOf(width: number, height: number, color: string) {
  */
 export const SmallCopies = createContext(false);
 
+/**
+ * A picture that can't be shown (its file damaged, or in a format this computer can't read) leaves its place
+ * empty: the web view's sign for a broken picture is nothing for the congregation to see.
+ */
+const hideBroken = {
+  onLoad: (e: SyntheticEvent<HTMLImageElement>) => void (e.currentTarget.style.visibility = ''),
+  onError: (e: SyntheticEvent<HTMLImageElement>) => void (e.currentTarget.style.visibility = 'hidden'),
+};
+
 /** An image, or an imported slide's picture. */
 function Picture({ mediaId, media, className }: { mediaId: string; media: LoadedMedia; className: string }) {
   const width = useContext(Zoom) * CANVAS_W * window.devicePixelRatio;
@@ -467,6 +486,7 @@ function Picture({ mediaId, media, className }: { mediaId: string; media: Loaded
       decoding={instead && copy ? 'sync' : undefined}
       alt=""
       draggable={false}
+      {...hideBroken}
     />
   );
 }
@@ -492,7 +512,11 @@ function ImageFill({ mediaId, media, live = false }: { mediaId: string; media: L
       src={live && media.stops ? anew(media.url, showing) : media.url}
       alt=""
       draggable={false}
-      onLoad={(e) => setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight])}
+      {...hideBroken}
+      onLoad={(e) => {
+        hideBroken.onLoad(e);
+        setSize([e.currentTarget.naturalWidth, e.currentTarget.naturalHeight]);
+      }}
     />
   );
 }
