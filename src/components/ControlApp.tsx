@@ -32,6 +32,7 @@ import { usePresentationKeys, usePresentationMenu } from './presentationCommands
 import { dropFiles, exportTarget, importFileCommand, newPresentationCommand, runFileCommand, useLibraryChoice } from './fileCommands';
 import { AudioLibraryDialog } from './AudioTab';
 import { ExportThemesDialog, ImportLibraryDialog, SlideImagesDialog, TextImportDialog } from './FileDialogs';
+import { showPlace } from './listPlace';
 import { LivePanel } from './LivePanel';
 import { LooksDialog } from './LooksDialog';
 import { MediaContent, MediaSidebar, mediaKeys } from './MediaBin';
@@ -205,10 +206,14 @@ function moveToSlideBelow(by: 1 | -1) {
   const s = useStore.getState();
   const view = document.querySelector('main.center') ?? document;
   const slides = [...view.querySelectorAll<HTMLElement>('.slide-thumb[data-slide-id], .slide-row[data-slide-id]')];
+  // In a playlist listed whole, from the presentation the other arrows go through too, not from the
+  // announcements (say) that are on screen further up.
+  const { part } = showPlace(s);
+  const own = part === null ? slides : slides.filter((el) => el.closest<HTMLElement>('.cp-item')?.dataset.item === part);
   const from =
-    slides.find((el) => el.classList.contains('live')) ??
-    slides.find((el) => el.dataset.last) ??
-    slides.find((el) => el.classList.contains('selected'));
+    own.find((el) => el.classList.contains('live')) ??
+    own.find((el) => el.dataset.last) ??
+    own.find((el) => el.classList.contains('selected'));
   if (!from) return by > 0 ? s.next() : s.prev();
   const r = from.getBoundingClientRect();
   const middle = r.left + r.width / 2;
