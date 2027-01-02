@@ -43,7 +43,7 @@ import {
   TAB_NAMES,
   type SpecialTab,
 } from './deleting';
-import { selectedSlides } from './editCommands';
+import { selectedSlides } from './slideSelection';
 import {
   exportBundle,
   exportPlaylist,

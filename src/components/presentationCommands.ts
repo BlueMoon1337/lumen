@@ -8,22 +8,21 @@ import { useEffect } from 'react';
 import { BIBLE_LIVE_ID } from '../bibleSlides';
 import { newSlideAfter } from '../deckSlides';
 import { clearGroupsOf } from '../layers';
-import { getSequence } from '../lyrics';
 import { notify } from '../notices';
 import { useStore, type AppState } from '../store';
 import type { ClearLayer, LiveSlideRef } from '../types';
 import { isTypingTarget, shortcutKey, typesCharacter } from '../util';
 import type { ContextEntries } from './ContextMenu';
-import { selectedSlides } from './editCommands';
 import { goToPicked } from './listPlace';
+import { editSlide, highlighted, placeInShow } from './slideSelection';
 import { shortcut } from './ui';
 
 const st = () => useStore.getState();
 
-/** The presentation Presentation ▸ New Slide and Show Slide on Stage Screens Only work on. */
+/** The presentation Presentation ▸ New Slide and Show Slide on Stage Screens Only work on, with its highlighted slides. */
 function current(s: AppState) {
-  const p = s.selectedPresentationId ? s.presentations[s.selectedPresentationId] : undefined;
-  return p && !p.hidden && (s.mode === 'show' || s.mode === 'edit') ? p : undefined;
+  const at = s.mode === 'show' || s.mode === 'edit' ? highlighted(s) : null;
+  return at && !at.presentation.hidden ? at : undefined;
 }
 
 const CLEARS: Record<string, ClearLayer[]> = {
@@ -67,10 +66,10 @@ const revealSelected = () =>
 /** Whether a command can run now. */
 export function canRun(id: string, s: AppState = st()): boolean {
   if (id.startsWith('clear-group:')) return true;
-  const p = current(s);
+  const at = current(s);
   switch (id) {
     case 'new-slide':
-      return !!p;
+      return !!at;
     case 'next-background':
     case 'prev-background':
       return s.media.some((m) => m.kind !== 'audio');
@@ -85,7 +84,7 @@ export function canRun(id: string, s: AppState = st()): boolean {
       return !!sel && !sel.hidden;
     }
     case 'stage-only':
-      return !!p && selectedSlides(s, p).length > 0;
+      return !!at?.ids.length;
     default:
       return true;
   }
@@ -105,14 +104,13 @@ export function runPresentationCommand(id: string): boolean {
   }
   if (!KNOWN.has(id)) return false;
   if (!canRun(id, s)) return true;
-  const p = current(s);
+  const at = current(s);
   switch (id) {
     case 'new-slide': {
-      if (!p) break;
-      const after = selectedSlides(s, p).at(-1) ?? null;
+      if (!at) break;
       // In a PowerPoint or Keynote presentation, a blank slide in its design.
-      void newSlideAfter(p.id, after).then(
-        (slide) => slide && st().openEditor(slide),
+      void newSlideAfter(at.presentation.id, at.ids.at(-1) ?? null).then(
+        (slide) => slide && editSlide(slide, at),
         (e: unknown) => notify(`Couldn’t add a slide: ${e instanceof Error ? e.message : String(e)}`, 'error'),
       );
       break;
@@ -156,11 +154,10 @@ export function runPresentationCommand(id: string): boolean {
       break;
     }
     case 'stage-only': {
-      if (!p) break;
-      const id0 = selectedSlides(s, p)[0];
-      const index = getSequence(p).findIndex((e) => e.slide.id === id0);
+      if (!at?.ids.length) break;
+      const index = placeInShow(at.presentation, at.ids[0]);
       if (index < 0) break;
-      s.showOnStage(p.id, index);
+      s.showOnStage(at.presentation.id, index);
       notify(`Slide ${index + 1} is on the stage screens only. The audience screens are unchanged.`, 'info', 3500);
       break;
     }

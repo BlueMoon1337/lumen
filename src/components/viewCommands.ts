@@ -11,7 +11,7 @@ import type { Settings } from '../types';
 import { boldFromMenu } from '../richText';
 import { isTypingTarget, shortcutKey } from '../util';
 import type { ContextEntries } from './ContextMenu';
-import { enterEditMode } from './editCommands';
+import { enterEditMode } from './slideSelection';
 
 const st = () => useStore.getState();
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);

@@ -227,7 +227,7 @@ Anything else can be undone with ⌘Z, and the note at the bottom of the window 
 
 In the desktop app it's in the menu bar; in a browser it's under **More ▸ Edit**. As in ProPresenter, what each command works on depends on where you are: in a text field, the text; in the library or a playlist, the presentation or entry selected there; anywhere else, the **selected slides**.
 
-Click a slide to select it (in Show mode it also goes live, and the selection follows the slides as you advance). **⌘-click** (Ctrl-click) adds or removes a slide, and **⇧-click** selects the run from the last slide clicked. Selected slides have a blue ring; the live one is orange. Edit mode's slide list selects the same way.
+Click a slide to select it (in Show mode it also goes live, and the selection follows the slides as you advance). **⌘-click** (Ctrl-click) adds or removes a slide, and **⇧-click** selects the run from the last slide clicked, or from the one the arrow keys have gone on to since, in the order you see them (a repeated chorus too); neither ever puts a slide on the screens. Selected slides have a blue ring; the live one is orange. Slides that advance by themselves leave the ring where you put it. In a continuous playlist, a slide right-clicked in another song is the one Copy, Paste, Delete and the Edit button work on, and the arrow keys still go on in the song they were in. Edit mode's slide list selects the same way.
 
 | Command                       | Keys    | On slides                                                                               | In a text field                                                              |
 | ----------------------------- | ------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -240,7 +240,7 @@ Click a slide to select it (in Show mode it also goes live, and the selection fo
 | Paste ▸ Paste Text Style      | ⌥⌘V     | The copied text style onto every selected slide                                         |                                                                              |
 | Duplicate                     | ⌘D      | Each selected slide, the copy after it                                                  |                                                                              |
 | Delete                        | ⌫       | The selected slides, straight away (Undo brings them back)                              | The selected text                                                            |
-| Select All, Deselect All      | ⌘A, ⇧⌘A | Every slide of the presentation, or none                                                | The field's text                                                             |
+| Select All, Deselect All      | ⌘A, ⇧⌘A | Every slide of the presentation (in Show mode, those it shows), or none                 | The field's text                                                             |
 | Search                        | ⌘F      | Opens Search, for titles and lyrics                                                     | Opens Search                                                                 |
 | Spelling and Grammar ▸        |         |                                                                                         | Check Spelling While Typing, and on a Mac the rest of macOS's spelling tools |
 | Transformations ▸             |         |                                                                                         | Make Upper Case, Make Lower Case, Capitalize the selected words              |
@@ -682,13 +682,15 @@ src/
     StageLayoutsEditor  the stage layout editor (Edit Layouts…)
     CaptureDialog  Capture Settings, and the capture's time
     editCommands   the Edit menu: what each command does in a text field, a list or the selected slides; its keys;
-                   slide selection; keeping the desktop menu's items on and off
+                   keeping the desktop menu's items on and off
     FileDialogs    Text from Clipboard, Export Slide Images and Export Themes windows
     Ask            Lumen's own confirm, prompt and alert boxes (the desktop web view has none)
     deleting       deleting each kind of thing: what it asks, and the Delete key's notes
     Toolbar        ProPresenter-style toolbar with Search / Text / Theme popovers and the More menu
     Sidebar        Library and Playlist collections with their items
     ShowView       slides in Grid, Easy or Table View, and the continuous playlist
+    slideSelection ⌘-click and ⇧-click on slides, and which ones the commands work on
+    listPlace      where Show's and Bible mode's lists of slides scroll: to what's picked or brought on screen, and no more
     MediaBin       media sidebar (media, playlists, video inputs) and bin, importing with a playability check
     MediaClock     keeps time for the live video in the operator window: transport and what happens at its end
     LivePanel      preview, clear column, transport, Audio / Timers / Stage / Messages / Props

@@ -14,7 +14,7 @@ import { undoBatch } from '../history';
 import { notify } from '../notices';
 import { oneStep } from '../richText';
 import { useLibrarySelection, useMediaSelection, usePlaylistSelection } from '../selection';
-import { useStore, type AppState } from '../store';
+import { useStore } from '../store';
 import { isSlideshow, slideWords } from '../slideshows';
 import { TAB_NAMES, type Presentation, type SpecialTab } from '../types';
 import { newlines, shortcutKey, typesCharacter } from '../util';
@@ -31,6 +31,8 @@ import {
   removePlaylistItems,
 } from './deleting';
 import { readClipboard } from './fileCommands';
+import { showAdded } from './listPlace';
+import { highlighted, listed } from './slideSelection';
 import { openSearch } from './toolbarState';
 import { shortcut } from './ui';
 
@@ -218,45 +220,6 @@ async function runOnText(cmd: EditCommand, el: TextElement, saved: SavedSelectio
   }
 }
 
-// ---- Selecting slides -------------------------------------------------------------------------
-
-let anchor: string | null = null;
-
-/**
- * A click on a slide: ⌘-click (Ctrl-click) adds it to the selection or takes it out, ⇧-click
- * selects the slides from the last one clicked; a plain click selects just it and returns true,
- * so the slide can go live (Show mode) or open on the canvas (Edit mode).
- */
-export function clickSlide(e: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }, presentationId: string, slideId: string): boolean {
-  const s = st();
-  const p = s.presentations[presentationId];
-  if (!p) return false;
-  const order = p.groups.flatMap((g) => g.slides.map((sl) => sl.id));
-  const current = s.selectedPresentationId === presentationId ? s.selectedSlideIds : [];
-  if (e.metaKey || e.ctrlKey) {
-    anchor = slideId;
-    s.setUI({ selectedSlideIds: current.includes(slideId) ? current.filter((id) => id !== slideId) : [...current, slideId] });
-    return false;
-  }
-  if (e.shiftKey && anchor && order.includes(anchor)) {
-    const [from, to] = [order.indexOf(anchor), order.indexOf(slideId)].sort((a, b) => a - b);
-    s.setUI({ selectedSlideIds: order.slice(from, to + 1) });
-    return false;
-  }
-  anchor = slideId;
-  s.setUI({ selectedSlideIds: [slideId] });
-  return true;
-}
-
-/** Right-clicking a slide that isn't selected selects it, so the menu is about it. */
-export function selectForMenu(slideId: string) {
-  const s = st();
-  if (!s.selectedSlideIds.includes(slideId)) {
-    anchor = slideId;
-    s.setUI({ selectedSlideIds: [slideId] });
-  }
-}
-
 // ---- Where the focus is -----------------------------------------------------------------------
 
 /** What Edit's commands work on, from where the focus is. */
@@ -283,28 +246,6 @@ let canvas: CanvasCommands | null = null;
 /** A slide editor says what Edit's commands do while the focus is on its canvas (null: nothing selected there). */
 export function setCanvasCommands(commands: CanvasCommands | null) {
   canvas = commands;
-}
-
-/** The selected slides of a presentation, in order; in Edit mode, at least the slide being edited. */
-export function selectedSlides(s: AppState, p: Presentation): string[] {
-  const chosen = new Set(s.selectedSlideIds);
-  const ids = p.groups.flatMap((g) => g.slides.map((sl) => sl.id)).filter((id) => chosen.has(id));
-  if (!ids.length && s.mode === 'edit' && s.editSlideId && p.groups.some((g) => g.slides.some((sl) => sl.id === s.editSlideId)))
-    return [s.editSlideId];
-  return ids;
-}
-
-/**
- * Edit mode from Show (or Reflow): the first slide selected there opens on the canvas, as in
- * ProPresenter, so the slides Edit's commands work on are the one being edited, not Show's.
- */
-export function enterEditMode() {
-  const s = st();
-  if (s.mode === 'edit') return;
-  const p = s.selectedPresentationId ? s.presentations[s.selectedPresentationId] : undefined;
-  const first = p && selectedSlides(s, p)[0];
-  if (first) s.openEditor(first);
-  else s.setUI({ mode: 'edit', selectedSlideIds: [] });
 }
 
 /** Whether an entry of the open playlist is a header. */
@@ -345,9 +286,9 @@ export function editContext(active: Element | null = document.activeElement): Ed
   // The media bin's sidebar and the live panel (its audio, timers, messages…) have none.
   if (scope === 'media-sidebar' || scope === 'live') return { kind: 'none' };
   if (scope === 'canvas' && canvas && s.mode === 'edit') return { kind: 'canvas', commands: canvas };
-  const p = s.selectedPresentationId ? s.presentations[s.selectedPresentationId] : undefined;
-  if (!p || p.hidden || (s.mode !== 'show' && s.mode !== 'edit')) return { kind: 'none' };
-  return { kind: 'slides', presentation: p, ids: selectedSlides(s, p) };
+  const at = s.mode === 'show' || s.mode === 'edit' ? highlighted(s) : null;
+  if (!at || at.presentation.hidden) return { kind: 'none' };
+  return { kind: 'slides', presentation: at.presentation, ids: at.ids };
 }
 
 /** Puts the focus (and selection) back in the text field a context was taken in, for its own Undo. */
@@ -387,7 +328,7 @@ export function enabledCommands(ctx: EditContext): Set<EditCommand> {
       // A picture copied in another app goes on the selected slides (or, none selected, in the media bin).
       else if (canPasteMedia() && !isSlideshow(ctx.presentation)) on.add('paste');
       if (any && s.styleClipboard) on.add('paste-style');
-      if (ctx.presentation.groups.some((g) => g.slides.length)) on.add('select-all');
+      if (listed(ctx.presentation, s.mode === 'show').length) on.add('select-all');
       break;
     }
     case 'media':
@@ -424,6 +365,8 @@ function runOnSlides(cmd: EditCommand, p: Presentation, ids: string[]) {
         if (cmd === 'paste' && !isSlideshow(p) && (await pasteMedia({ presentationId: p.id, slideIds: ids }))) return;
         const first = st().pasteSlides(p.id, last, { matchStyle: cmd === 'paste-plain' });
         if (first && editing) st().setUI({ editSlideId: first, editTextSelected: false });
+        // With none selected they're at the end, which can be out of view.
+        else if (first) showAdded(first);
       })();
     case 'paste-style':
       return s.pasteTextStyle(p.id, { slideIds: ids });
@@ -445,7 +388,7 @@ function runOnSlides(cmd: EditCommand, p: Presentation, ids: string[]) {
         return s.updateSlide(p.id, ids[0], { text: '' });
       return deleteSlides(p.id, ids);
     case 'select-all':
-      return s.setUI({ selectedSlideIds: p.groups.flatMap((g) => g.slides.map((sl) => sl.id)) });
+      return s.setUI({ selectedSlideIds: [...new Set(listed(p, !editing))] });
     case 'deselect-all':
       // In Edit mode the slide on the canvas stays; its text box is let go.
       return s.setUI({ selectedSlideIds: [], editTextSelected: false });

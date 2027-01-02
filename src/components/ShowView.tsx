@@ -12,8 +12,8 @@ import type { ColorLabel, Group, Playlist, Presentation, Slide, Theme } from '..
 import { isSlideshow, slideWords } from '../slideshows';
 import { SlidePreview } from './Canvas';
 import { openContextMenu, openPopupBelow } from './ContextMenu';
-import { clickSlide, selectForMenu } from './editCommands';
 import { pickingHere, showPlace, useListPlace } from './listPlace';
+import { clickSlide, highlightAt, ownSlides, selectForMenu } from './slideSelection';
 import { slideMenu } from './menus';
 import { TargetTransitionPicker, TransitionButton, TransitionGlyph } from './TransitionPicker';
 import { importMediaFiles } from './MediaBin';
@@ -231,7 +231,7 @@ function slideContextMenu(
 ) {
   const p = useStore.getState().presentations[presentationId];
   if (!p) return;
-  selectForMenu(slide.id);
+  selectForMenu(presentationId, slide.id, { index, item: playlistItemId });
   // Panels from the menu (Label ▸ Edit…) open under the slide.
   const anchor = e.currentTarget as Element;
   openContextMenu(e, slideMenu(p, slide, group, { index, playlistItemId, anchor }));
@@ -416,7 +416,7 @@ function useMarquee(presentationId: string, playlistItemId: string | null, conti
   return useMarqueeSelect({
     items: '[data-slide-id]',
     idOf: (el) => el.dataset.slideId!,
-    selected: () => useStore.getState().selectedSlideIds,
+    selected: () => ownSlides(useStore.getState().presentations[presentationId], useStore.getState().selectedSlideIds),
     select: (ids) => useStore.getState().setUI({ selectedSlideIds: ids }),
     onStart: () => {
       const s = useStore.getState();
@@ -446,7 +446,8 @@ function clickToShow(
     // A ⌘-click in another presentation selects that slide, not with the one it was at.
     if (!here) s.setUI({ selectedSlideIds: [] });
   }
-  if (clickSlide(e, presentationId, slideId)) useStore.getState().goLive(presentationId, index, playlistItemId);
+  if (clickSlide(e, presentationId, slideId, { index, item: playlistItemId }))
+    useStore.getState().goLive(presentationId, index, playlistItemId);
 }
 
 function useSlides(p: Presentation, playlistItemId?: string) {
@@ -465,12 +466,15 @@ function useSlides(p: Presentation, playlistItemId?: string) {
     const s = useStore.getState();
     // Not in Edit mode, where it's the slide being edited.
     if (!liveId || s.selectedPresentationId !== p.id || s.mode === 'edit') return;
-    if (s.selectedSlideIds.length > 1 || s.selectedSlideIds[0] === liveId) return;
+    if (s.selectedSlideIds.length > 1) return;
     // The highlight goes with the operator to the next slide. As the slides move on by themselves (Auto-Advance),
     // one on another slide stays, for Delete, Copy and Edit to work on; only the one that was on screen has it go along.
     const [id] = s.selectedSlideIds;
     const moved = ref !== wasRef && isBroughtUp(ref);
-    if (moved || (id ? id === wasId : ref === wasRef || !seq.some((e) => e.slide.id === wasId))) s.setUI({ selectedSlideIds: [liveId] });
+    if (moved || (id ? id === wasId : ref === wasRef || !seq.some((e) => e.slide.id === wasId))) {
+      if (id !== liveId) s.setUI({ selectedSlideIds: [liveId] });
+      highlightAt(p.id, liveId, { index: liveIndex, item: playlistItemId });
+    }
   }, [ref, liveId, p.id]);
   // `lastIndex`: the slide that was on screen until a clear, which the arrow keys go on from.
   return { base, seq, liveIndex, lastIndex: live ? -1 : index };

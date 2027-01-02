@@ -49,7 +49,7 @@ import {
 import { useVideoClock } from './MediaClock';
 import { closePopup, NamePopup, openContextMenu, openPopupBelow } from './ContextMenu';
 import { deleteSlide } from './deleting';
-import { clickSlide, selectForMenu } from './editCommands';
+import { clickSlide, selectForMenu } from './slideSelection';
 import { MenuSelect, type MenuEntry } from './MenuSelect';
 import { ColorButton } from './ColorPicker';
 import { DeckEditor } from './DeckEditor';
@@ -256,7 +256,7 @@ const OutlineSlide = memo(function OutlineSlide({
         const inEdit = s.mode === 'edit';
         // Right-clicking a slide selects it, as in ProPresenter.
         const chosen = s.selectedSlideIds.includes(slide.id);
-        selectForMenu(slide.id);
+        selectForMenu(presentationId, slide.id);
         if (inEdit && !chosen) s.setUI({ editSlideId: slide.id, editTextSelected: false });
         openContextMenu(e, slideMenu(p, slide, group, { inEdit, anchor: e.currentTarget }));
       }}

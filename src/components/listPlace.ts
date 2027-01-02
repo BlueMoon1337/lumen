@@ -132,6 +132,11 @@ let again: (() => void) | null = null;
 /** Goes (back) to the presentation that's picked: its row in the sidebar was clicked again. */
 export const goToPicked = () => again?.();
 
+let added: ((slideId: string) => void) | null = null;
+
+/** Brings a slide that was just added in Show into view, once it's drawn. */
+export const showAdded = (slideId: string) => void requestAnimationFrame(() => added?.(slideId));
+
 /** `look`: a new value whenever the list is drawn another way (its view, its slides' size, a playlist's entries). */
 export function useListPlace(root: RefObject<HTMLElement | null>, place: Place, look: unknown) {
   const now = useRef(place);
@@ -230,10 +235,15 @@ export function useListPlace(root: RefObject<HTMLElement | null>, place: Place, 
       const list = listIn(el);
       if (list && !now.current.hidden) goTo(list, now.current, 'smooth');
     };
+    added = (slideId) => {
+      const list = listIn(el);
+      const slide = list?.querySelector<HTMLElement>(`[data-slide-id="${CSS.escape(slideId)}"]`);
+      if (list && slide && !now.current.hidden) bringIntoView(list, slide, 'smooth');
+    };
     return () => {
       el.removeEventListener('scroll', onScroll, { capture: true });
       resized.disconnect();
-      again = null;
+      again = added = null;
     };
   }, []);
 }

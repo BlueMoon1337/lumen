@@ -6,13 +6,14 @@
  */
 import { filesGoToo } from '../mediaFiles';
 import { undoBatch } from '../history';
-import { UNNAMED_GROUP } from '../lyrics';
+import { getSequence, UNNAMED_GROUP } from '../lyrics';
 import { useMissingMedia } from '../media';
 import { notify } from '../notices';
 import { useStore } from '../store';
 import { backgroundMedia } from '../theme';
-import type { MediaItem, Presentation, SpecialTab } from '../types';
+import type { MediaItem, Presentation, Slide, SpecialTab } from '../types';
 import { confirmThen } from './Ask';
+import { placeInShow } from './slideSelection';
 import { shortcut } from './ui';
 
 const st = () => useStore.getState();
@@ -79,17 +80,21 @@ function removeSlides(presentationId: string, slideIds: string[], remove: (ids: 
   const s = st();
   const p = s.presentations[presentationId];
   if (!p) return null;
-  const slides = slidesOf(p);
+  // In Show, by the order there, where a repeated group's slides come again: from the one that was clicked.
+  const inShow = s.mode === 'show';
+  const slides = inShow ? getSequence(p).map((e) => e.slide) : slidesOf(p);
   const gone = new Set(slideIds);
-  const positions = slides.flatMap((sl, i) => (gone.has(sl.id) ? [i] : []));
+  const ids = slidesOf(p).flatMap((sl) => (gone.has(sl.id) ? [sl.id] : []));
+  const positions = ids.map((id) => (inShow ? placeInShow(p, id) : slides.findIndex((sl) => sl.id === id))).filter((i) => i >= 0);
   if (!positions.length) return null;
-  const last = positions[positions.length - 1];
-  const neighbour = slides.slice(last + 1).find((sl) => !gone.has(sl.id)) ?? [...slides.slice(0, positions[0])].reverse()[0];
+  const first = Math.min(...positions);
+  const stays = (sl: Slide) => !gone.has(sl.id);
+  const neighbour = slides.slice(Math.max(...positions) + 1).find(stays) ?? slides.slice(0, first).reverse().find(stays);
   const editing = s.editSlideId !== null && gone.has(s.editSlideId);
-  remove(positions.map((i) => slides[i].id));
+  remove(ids);
   if (neighbour)
     st().setUI({ selectedSlideIds: [neighbour.id], ...(editing ? { editSlideId: neighbour.id, editTextSelected: false } : {}) });
-  return { count: positions.length, first: positions[0] };
+  return { count: ids.length, first };
 }
 
 /** Deletes slides straight away (Undo brings them back), and selects the slide after them. */
